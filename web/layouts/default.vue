@@ -55,10 +55,12 @@ async function onLoginSubmit(payload: { username: string; password: string }) {
                     </main>
                     <footer class="site-footer">
                         <p>
-                            Allgreen is an open-source project by
-                            <a href="https://github.com/itskovichanton/">Anton Itskovich</a>.
-                            Feel free to fork it on
-                            <a href="https://github.com/itskovichanton/allgreen">GitHub</a>.
+                            <span>Allgreen is an open-source project by</span>
+                            <a href="https://github.com/itskovichanton/" target="_blank" rel="noopener noreferrer">Anton Itskovich</a>
+                            <span aria-hidden="true">·</span>
+                            <a href="https://github.com/itskovichanton/allgreen" target="_blank" rel="noopener noreferrer">GitHub</a>
+                            <span aria-hidden="true">·</span>
+                            <a href="#" target="_blank" rel="noopener noreferrer">Donate</a>
                         </p>
                     </footer>
                 </div>
@@ -108,6 +110,11 @@ async function onLoginSubmit(payload: { username: string; password: string }) {
 
 .site-footer p {
     margin: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 0.35rem;
 }
 
 .site-footer a {

@@ -55,64 +55,92 @@ function submit() {
 
 <template>
     <div class="login-overlay">
-        <div class="login-card">
+        <svg class="login-ground" viewBox="0 0 1440 180" preserveAspectRatio="none" aria-hidden="true">
+            <path fill="#e7f7e4" d="M0 90c180 50 320-20 520 10s280 70 460 30 280-80 460-20v70H0z" />
+            <path fill="#f4fbf3" d="M0 120c220 40 360-30 560 0s300 60 480 20 240-50 400-10v50H0z" />
+        </svg>
+        <svg class="login-leaf" viewBox="0 0 80 120" aria-hidden="true">
+            <path fill="#c6ecc0" d="M48 112c-2-34 8-62 28-90-22 8-40 32-42 66-8 6-16 8-24 8 14 8 26 12 38 16z" />
+            <path fill="#d9f5d2" d="M58 108c6-28 22-52 18-84-20 22-28 50-26 82 4 2 6 2 8 2z" />
+        </svg>
+
+        <div class="login-stage">
             <div class="login-brand">
-                <img src="/logo.png" width="48" height="48" class="login-logo" alt="" />
-                <span class="login-app-name">Allgreen</span>
+                <img src="/logo.png" width="76" height="76" class="login-logo" alt="" />
+                <span class="login-app-name">All<span class="login-app-name-accent">Green</span></span>
                 <p class="login-tagline">Minimalistic PaaS for observable software</p>
             </div>
+
             <h1 class="login-title">Sign in</h1>
 
-            <label class="login-field">
-                <span class="login-label">Server</span>
-                <select v-model="serverChoice" class="login-input">
-                    <option v-for="(url, index) in serverUrls" :key="url" :value="String(index)">{{ url }}</option>
-                    <option value="custom">Custom address</option>
-                </select>
-            </label>
+            <div class="login-panels">
+            <section class="login-card">
+                <label class="login-field">
+                    <span class="login-label">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/></svg>
+                        Server
+                    </span>
+                    <select v-model="serverChoice" class="login-input">
+                        <option v-for="(url, index) in serverUrls" :key="url" :value="String(index)">{{ url }}</option>
+                        <option value="custom">Custom address</option>
+                    </select>
+                </label>
 
-            <label v-if="serverChoice === 'custom'" class="login-field">
-                <span class="login-label">Server address</span>
-                <input
-                    v-model="customUrl"
-                    type="text"
-                    class="login-input"
-                    placeholder="https://host:port"
-                    autocomplete="off"
-                    @keydown.enter="submit"
-                />
-            </label>
+                <label v-if="serverChoice === 'custom'" class="login-field">
+                    <span class="login-label">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.5 2.8 2.5 13.2 0 16M12 4c-2.5 2.8-2.5 13.2 0 16"/></svg>
+                        Server address
+                    </span>
+                    <input
+                        v-model="customUrl"
+                        type="text"
+                        class="login-input"
+                        placeholder="https://host:port"
+                        autocomplete="off"
+                        @keydown.enter="submit"
+                    />
+                </label>
 
-            <label class="login-field">
-                <span class="login-label">Username</span>
-                <input
-                    v-model="username"
-                    type="text"
-                    class="login-input"
-                    autocomplete="username"
-                    placeholder="Enter username"
-                    @keydown.enter="submit"
-                />
-            </label>
+                <label class="login-field">
+                    <span class="login-label">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.2"/><path d="M5 19c1.4-3.2 3.8-4.8 7-4.8s5.6 1.6 7 4.8"/></svg>
+                        Username
+                    </span>
+                    <input
+                        v-model="username"
+                        type="text"
+                        class="login-input"
+                        autocomplete="username"
+                        placeholder="Enter username"
+                        @keydown.enter="submit"
+                    />
+                </label>
+            </section>
 
-            <label class="login-field">
-                <span class="login-label">Password (PIN)</span>
-                <div class="login-pin-display">{{ pin ? '•'.repeat(pin.length) : '' }}</div>
-            </label>
+            <section class="login-card">
+                <label class="login-field">
+                    <span class="login-label">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="11" width="12" height="9" rx="1.6"/><path d="M8.5 11V8.2a3.5 3.5 0 0 1 7 0V11"/></svg>
+                        Password (PIN)
+                    </span>
+                    <div class="login-pin-display">{{ pin ? '•'.repeat(pin.length) : '' }}</div>
+                </label>
 
-            <div class="login-keypad">
-                <button type="button" class="login-key" @click="addDigit('7')">7</button>
-                <button type="button" class="login-key" @click="addDigit('8')">8</button>
-                <button type="button" class="login-key" @click="addDigit('9')">9</button>
-                <button type="button" class="login-key" @click="addDigit('4')">4</button>
-                <button type="button" class="login-key" @click="addDigit('5')">5</button>
-                <button type="button" class="login-key" @click="addDigit('6')">6</button>
-                <button type="button" class="login-key" @click="addDigit('1')">1</button>
-                <button type="button" class="login-key" @click="addDigit('2')">2</button>
-                <button type="button" class="login-key" @click="addDigit('3')">3</button>
-                <button type="button" class="login-key" @click="addDigit('0')">0</button>
-                <button type="button" class="login-key login-key--wide" @click="backspace">⌫</button>
-                <button type="button" class="login-key login-key--wide" @click="clearPin">C</button>
+                <div class="login-keypad">
+                    <button type="button" class="login-key" @click="addDigit('7')">7</button>
+                    <button type="button" class="login-key" @click="addDigit('8')">8</button>
+                    <button type="button" class="login-key" @click="addDigit('9')">9</button>
+                    <button type="button" class="login-key" @click="addDigit('4')">4</button>
+                    <button type="button" class="login-key" @click="addDigit('5')">5</button>
+                    <button type="button" class="login-key" @click="addDigit('6')">6</button>
+                    <button type="button" class="login-key" @click="addDigit('1')">1</button>
+                    <button type="button" class="login-key" @click="addDigit('2')">2</button>
+                    <button type="button" class="login-key" @click="addDigit('3')">3</button>
+                    <button type="button" class="login-key" @click="addDigit('0')">0</button>
+                    <button type="button" class="login-key" @click="backspace" aria-label="Backspace">⌫</button>
+                    <button type="button" class="login-key" @click="clearPin">C</button>
+                </div>
+            </section>
             </div>
 
             <p v-if="props.error" class="login-error">{{ props.error }}</p>
@@ -123,17 +151,27 @@ function submit() {
                 :disabled="!username.trim() || !pin || !chosenServer"
                 @click="submit"
             >
-                SIGN IN
+                Sign in
+                <span aria-hidden="true">→</span>
             </button>
+
+            <footer class="login-footer">
+                <p>
+                    <span>Allgreen is an open-source project by</span>
+                    <a href="https://github.com/itskovichanton/" target="_blank" rel="noopener noreferrer">Anton Itskovich</a>
+                    <span class="login-footer-dot" aria-hidden="true">·</span>
+                    <a class="login-footer-link" href="https://github.com/itskovichanton/allgreen" target="_blank" rel="noopener noreferrer">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.46-1.16-1.11-1.47-1.11-1.47-.9-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.63-1.33-2.22-.25-4.55-1.11-4.55-4.95 0-1.09.39-1.99 1.03-2.69-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.56 9.56 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.6 1.03 2.69 0 3.85-2.34 4.7-4.57 4.95.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2z"/></svg>
+                        GitHub
+                    </a>
+                    <span class="login-footer-dot" aria-hidden="true">·</span>
+                    <a class="login-footer-link" href="#" target="_blank" rel="noopener noreferrer">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.7-4.3-9.2-8C1 10.4 1.5 7 4.4 5.8c2-.8 3.9-.2 5.1 1.4L12 9.6l2.5-2.4c1.2-1.6 3.1-2.2 5.1-1.4 2.9 1.2 3.4 4.6 1.6 7.2-2.5 3.7-9.2 8-9.2 8z"/></svg>
+                        Donate
+                    </a>
+                </p>
+            </footer>
         </div>
-        <footer class="login-footer">
-            <p>
-                Allgreen is an open-source project by
-                <a href="https://github.com/itskovichanton/">Anton Itskovich</a>.
-                Feel free to fork it on
-                <a href="https://github.com/itskovichanton/allgreen">GitHub</a>.
-            </p>
-        </footer>
     </div>
 </template>
 
@@ -145,182 +183,263 @@ function submit() {
     align-items: center;
     justify-content: safe center;
     z-index: 2000;
-    padding: 1.25rem 1.5rem 5.5rem;
+    padding: 1.75rem 1.5rem 2.5rem;
     overflow: auto;
+    background: #fff;
+    font-family: 'Sora', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
-.login-overlay::before {
-    content: '';
+.login-ground {
     position: absolute;
-    inset: 0;
-
-    z-index: -1;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    height: 9rem;
+    pointer-events: none;
 }
 
-.login-card {
+.login-leaf {
+    position: absolute;
+    right: 4vw;
+    bottom: 1.25rem;
+    width: 4.5rem;
+    height: auto;
+    pointer-events: none;
+}
+
+.login-stage {
     position: relative;
     z-index: 1;
-    font-family: 'Sora', -apple-system, BlinkMacSystemFont, sans-serif;
     width: 100%;
-    max-width: 420px;
+    max-width: 760px;
+}
+
+.login-panels {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+    align-items: start;
 }
 
 .login-brand {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 0.4rem;
-    margin-bottom: 0.75rem;
+    gap: 0.35rem;
+    margin-bottom: 1.15rem;
 }
 
 .login-logo {
-    border-radius: 5px;
+    width: 76px;
+    height: 76px;
+    border-radius: 18px;
     display: block;
+    box-shadow: 0 8px 22px rgba(40, 120, 50, 0.12);
 }
 
 .login-app-name {
-    font-size: 1.25rem;
-    font-weight: 300;
+    font-size: 2rem;
+    font-weight: 700;
+    letter-spacing: -0.03em;
     color: #1a1a1c;
+    line-height: 1.1;
+}
+
+.login-app-name-accent {
+    color: #1fa84a;
 }
 
 .login-tagline {
     margin: 0;
-    max-width: 22rem;
-    font-size: 0.875rem;
+    max-width: 28rem;
+    font-size: 0.8125rem;
     font-weight: 300;
     line-height: 1.4;
     text-align: center;
-    color: #6b6b70;
+    color: #8a8a90;
 }
 
-.login-footer {
-    position: absolute;
-    left: 1rem;
-    right: 1rem;
-    bottom: 1.25rem;
-    z-index: 1;
-    margin: 0;
-    font-size: 0.8125rem;
-    font-weight: 300;
-    line-height: 1.45;
-    text-align: center;
-    color: #6b6b70;
-}
-
-.login-footer p {
-    margin: 0;
-}
-
-.login-footer a {
-    color: #1a1a1c;
-}
-
-.login-app-name-accent {
-    color: #6b6b70;
-    font-weight: 200;
+.login-card {
+    background: #fff;
+    border: 1px solid #eef3ee;
+    border-radius: 22px;
+    box-shadow: 0 16px 40px rgba(40, 90, 50, 0.06);
+    padding: 1.35rem 1.35rem 1.2rem;
 }
 
 .login-title {
-    margin: 0 0 1rem;
-    font-size: 1.5rem;
-    font-weight: 600;
+    margin: 0 0 1.15rem;
+    font-size: 1.25rem;
+    font-weight: 700;
     color: #1a1a1c;
     text-align: center;
 }
 
 .login-field {
     display: block;
-    margin-bottom: 1rem;
+    margin-bottom: 0.85rem;
+}
+
+.login-card .login-field:last-child {
+    margin-bottom: 0;
 }
 
 .login-label {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
     font-size: 0.8125rem;
     font-weight: 500;
     color: #6b6b70;
     margin-bottom: 0.35rem;
 }
 
+.login-label svg {
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: #3cba4a;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
 .login-input {
     width: 100%;
-    padding: 0.6rem 0.75rem;
-    font-size: 1rem;
-    border: 1px solid rgba(0, 0, 0, 0.15);
-    border-radius: 10px;
+    padding: 0.62rem 0.8rem;
+    font-size: 0.95rem;
+    font-family: inherit;
+    color: #1a1a1c;
+    background: #fff;
+    border: 1px solid #e4eee4;
+    border-radius: 12px;
     outline: none;
     box-sizing: border-box;
 }
 
 .login-input:focus {
-    border-color: #6b6b70;
+    border-color: #7dce86;
 }
 
 .login-pin-display {
-    min-height: 2.5rem;
-    padding: 0.6rem 0.75rem;
-    font-size: 1.25rem;
-    letter-spacing: 0.25em;
+    min-height: 2.55rem;
+    padding: 0.55rem 0.8rem;
+    font-size: 1.15rem;
+    letter-spacing: 0.28em;
     color: #1a1a1c;
-    background: rgba(0, 0, 0, 0.04);
-    border: 1px solid rgba(0, 0, 0, 0.15);
-    border-radius: 10px;
+    background: #fff;
+    border: 1px solid #e4eee4;
+    border-radius: 12px;
 }
 
 .login-keypad {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 0.5rem;
-    margin: 1.25rem 0 1rem;
+    gap: 0.45rem;
+    margin: 0.85rem 0 0;
 }
 
 .login-key {
-    padding: 0.75rem;
-    font-size: 1.25rem;
+    padding: 0.7rem 0.4rem;
+    font-size: 1.05rem;
     font-weight: 500;
-    color: #1a1a1c;
-    background: rgba(0, 0, 0, 0.06);
-    border: 1px solid rgba(0, 0, 0, 0.1);
-    border-radius: 10px;
+    font-family: inherit;
+    color: #3a3a3e;
+    background: #f3faf4;
+    border: none;
+    border-radius: 12px;
     cursor: pointer;
-    transition: background 0.15s;
 }
 
 .login-key:hover {
-    background: rgba(0, 0, 0, 0.1);
-}
-
-.login-key--wide {
-    grid-column: span 1;
-    font-size: 1rem;
+    background: #e7f6e9;
 }
 
 .login-error {
-    margin: 0 0 1rem;
+    margin: 0 0 0.75rem;
     font-size: 0.875rem;
     color: #dc2626;
     text-align: center;
 }
 
 .login-submit {
-    width: 100%;
-    padding: 0.75rem 1rem;
+    width: min(280px, 100%);
+    margin: 1.15rem auto 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    padding: 0.78rem 1rem;
     font-size: 1rem;
     font-weight: 600;
+    font-family: inherit;
     color: #fff;
-    background: #1a1a1c;
+    background: linear-gradient(90deg, #3dce55, #149a3c);
     border: none;
-    border-radius: 10px;
+    border-radius: 14px;
     cursor: pointer;
-    transition: opacity 0.2s;
+    box-shadow: 0 8px 16px rgba(24, 150, 60, 0.18);
 }
 
 .login-submit:hover:not(:disabled) {
-    opacity: 0.9;
+    filter: brightness(0.97);
 }
 
 .login-submit:disabled {
-    opacity: 0.5;
     cursor: not-allowed;
+    filter: saturate(0.85);
+    box-shadow: none;
+}
+
+.login-footer {
+    margin: 0.9rem 0 0;
+    font-size: 0.78rem;
+    font-weight: 300;
+    line-height: 1.45;
+    text-align: center;
+    color: #8a8a90;
+}
+
+.login-footer p {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+
+.login-footer a {
+    color: #1fa84a;
+    text-decoration: none;
+}
+
+.login-footer a:hover {
+    text-decoration: underline;
+}
+
+.login-footer-dot {
+    line-height: 1;
+}
+
+.login-footer-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.28rem;
+    line-height: 1;
+}
+
+.login-footer-link svg {
+    display: block;
+    width: 14px;
+    height: 14px;
+    fill: #1fa84a;
+}
+
+@media (max-width: 720px) {
+    .login-panels {
+        grid-template-columns: 1fr;
+    }
 }
 </style>
