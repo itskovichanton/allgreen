@@ -145,6 +145,13 @@ class CheckListAppBackendUseCase:
             items = [item for item in items if item.hasError]
         return items
 
+    def _validate_auth(self, auth):
+        header = auth.get("auth") if isinstance(auth, dict) else auth
+        token = (header or "").removeprefix("Bearer ").strip()
+        if not token:
+            raise CoreException(message="Access denied", reason=ERR_REASON_ACCESS_DENIED)
+        self.paas_admin.validate_jwt_token(token)
+
     def _push(self, a: Item):
 
         now = datetime.datetime.now()

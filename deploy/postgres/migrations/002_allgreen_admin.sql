@@ -2,7 +2,7 @@
 -- Identity columns match the source (GENERATED ALWAYS AS IDENTITY).
 -- The old service.cherkizon_service column is deploy_name.
 -- Inserted rows: status id 1 (the user.status_id default; the mapper loads it),
--- and the operator account admin / PIN 12345.
+-- the operator account admin / PIN 12345, and every permission for that account.
 -- PIN login compares quick_access.pin as plain text and requires updated_at.
 
 CREATE TABLE IF NOT EXISTS category (
@@ -97,6 +97,28 @@ ON CONFLICT (id) DO NOTHING;
 INSERT INTO "user" (username, password, email, name, role, telegram_username)
 VALUES ('admin', 'unused', 'admin@localhost', 'Admin', 'admin', 'admin')
 ON CONFLICT (username) DO NOTHING;
+
+INSERT INTO dict_user_permission (name)
+SELECT v.name
+FROM (VALUES
+    ('read_service'),
+    ('control_service'),
+    ('read_deploys'),
+    ('operate_deploys')
+) AS v(name)
+WHERE NOT EXISTS (
+    SELECT 1 FROM dict_user_permission d WHERE d.name = v.name
+);
+
+INSERT INTO user_permission (user_id, permission_id)
+SELECT u.id, p.id
+FROM "user" u
+CROSS JOIN dict_user_permission p
+WHERE u.username = 'admin'
+  AND NOT EXISTS (
+      SELECT 1 FROM user_permission up
+      WHERE up.user_id = u.id AND up.permission_id = p.id
+  );
 
 INSERT INTO quick_access (pin, updated_at, user_id)
 SELECT '12345', now(), id

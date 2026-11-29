@@ -30,7 +30,7 @@ class UserPermissionRepoImpl(UserPermissionRepo):
     def has_permission(self, account_id, *args) -> bool:
         return (UserPermissionM.select(UserPermissionM, DictUserPermissionM)
                 .join(DictUserPermissionM, on=(DictUserPermissionM.id == UserPermissionM.permission_id))
-                .where(UserPermissionM.user_id == account_id and DictUserPermissionM.name << args).count()) == len(args)
+                .where((UserPermissionM.user_id == account_id) & (DictUserPermissionM.name << args)).count()) == len(args)
     #
     # @to_real_entity
     # def get_permissions(self, account_id):
