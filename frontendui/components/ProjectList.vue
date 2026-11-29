@@ -1,0 +1,61 @@
+<script setup lang="ts">
+import type { Project, ProjectId } from '~/types/project'
+
+defineProps<{
+    projects: Project[]
+    updatedIds: Set<ProjectId>
+}>()
+
+const emit = defineEmits<{
+    select: [projectId: ProjectId]
+}>()
+
+function onSelect(projectId: ProjectId) {
+    emit('select', projectId)
+}
+</script>
+
+<template>
+    <TransitionGroup name="list" tag="ul" class="project-list" move-class="list-move">
+        <ProjectCard
+            v-for="project in projects"
+            :key="project.id"
+            :project="project"
+            :is-updated="updatedIds.has(project.id)"
+            @click="onSelect(project.id)"
+        />
+    </TransitionGroup>
+</template>
+
+<style scoped>
+.project-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    position: relative;
+}
+
+.list-move {
+    transition: transform 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+    will-change: transform;
+}
+
+.list-enter-active,
+.list-leave-active {
+    transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.list-enter-from,
+.list-leave-to {
+    opacity: 0;
+    transform: translateY(-8px);
+}
+
+.list-leave-active {
+    position: absolute;
+    width: 100%;
+}
+</style>

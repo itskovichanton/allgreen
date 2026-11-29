@@ -1,0 +1,51 @@
+[
+  {
+    "id": 7,
+    "name": "Проверки по КИБ Ишеним",
+    "country": "КГ",
+    "message": "Очередь пуста, последняя заявка обработана 10сек назад",
+    "hasError": false
+  },
+  {
+    "id": 1,
+    "name": "ПКБ-Отправки",
+    "country": "КЗ",
+    "message": "4 пакетов отправлены 1ч 33мин назад",
+    "hasError": false
+  },
+  {
+    "id": 5,
+    "name": "Машина КМП-КГ",
+    "country": "КГ",
+    "message": "Диск заполнен на 93%, необходимо очистить пространство",
+    "hasError": true
+  },
+  {
+    "id": 2,
+    "name": "Финцерт",
+    "country": "РФ",
+    "message": "ФИДы не обновлялись уже 9ч > 8ч",
+    "hasError": true
+  },
+  {
+    "id": 3,
+    "name": "Gamma Analytics",
+    "country": "United Kingdom",
+    "message": "All systems  in order",
+    "hasError": false
+  },
+  {
+    "id": 4,
+    "name": "ГКБ-Отправки",
+    "country": "КЗ",
+    "message": "Отправка пакетов от 14:30:00 завершилась с ошибкой:\nСервер ГКБ не отвечает: HTTPConnectionError when connecting to https://gkb.kz/api/upload (500 Internal Error)",
+    "hasError": true
+  },
+  {
+    "id": 6,
+    "name": "КМП-КГ-Сервер",
+    "country": "КГ",
+    "message": "Увеличилось время ответов от БД = 11сек > 2сек",
+    "hasError": true
+  }
+]

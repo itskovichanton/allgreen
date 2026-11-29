@@ -1,0 +1,325 @@
+import type { Project, ProjectId, ChangeHistoryEntry } from '~/types/project'
+import { expandHealthcheckItems } from '~/utils/expandHealthcheck'
+
+function detectBrowserName(): string {
+    if (typeof navigator === 'undefined') return 'unknown'
+    const ua = navigator.userAgent || ''
+    if (/Edg\//.test(ua)) return 'edge'
+    if (/OPR\//.test(ua)) return 'opera'
+    if (/Chrome\//.test(ua)) return 'chrome'
+    if (/Firefox\//.test(ua)) return 'firefox'
+    if (/Safari\//.test(ua)) return 'safari'
+    return 'unknown'
+}
+
+function clientUserAgentTag(): string {
+    return `mbulakpaaswebui-${detectBrowserName()}`
+}
+
+function describeProjectChange(prev: Project | undefined, next: Project): string {
+    const message = next.message?.trim()
+    if (!prev) {
+        return message ? `${next.name}: ${message}` : `${next.name}: появился в списке`
+    }
+    if (next.hasError && !prev.hasError) {
+        return message ? `${next.name}: ${message}` : `${next.name}: ошибка`
+    }
+    if (!next.hasError && prev.hasError) return `${next.name}: ошибка снята`
+    if (prev.message !== next.message) {
+        return message ? `${next.name}: ${message}` : `${next.name}: сообщение изменилось`
+    }
+    if (prev.name !== next.name) return `${prev.name}: теперь ${next.name}`
+    if (prev.country !== next.country) return `${next.name}: ${next.country}`
+    return `${next.name}: данные изменились`
+}
+
+const projects = ref<Project[]>([])
+const isLoading = ref(false)
+const lastUpdateTime = ref<Date | null>(null)
+const hasLoadError = ref(false)
+const updatedIds = ref<Set<ProjectId>>(new Set())
+const changeHistory = ref<Map<ProjectId, ChangeHistoryEntry[]>>(new Map())
+const voiceAlertsEnabled = ref(true)
+const soundAlertsEnabled = ref(true)
+const errorsOnlyEnabled = ref(false)
+
+let loadedErrorsOnly = false
+let fetchSeq = 0
+let prefsReady = false
+let pollIntervalId: ReturnType<typeof setInterval> | null = null
+let removeVisibilityListener: (() => void) | null = null
+let fetchProjectsImpl: (() => Promise<void>) | null = null
+
+const sortedProjects = computed(() => {
+    return [...projects.value].sort((a, b) => {
+        if (a.hasError !== b.hasError) return a.hasError ? -1 : 1
+        const aChanged = updatedIds.value.has(a.id)
+        const bChanged = updatedIds.value.has(b.id)
+        if (aChanged !== bChanged) return aChanged ? -1 : 1
+        return 0
+    })
+})
+
+function getHistory(projectId: ProjectId): ChangeHistoryEntry[] {
+    return changeHistory.value.get(projectId) ?? []
+}
+
+function hasChanged(prev: Project | undefined, next: Project): boolean {
+    if (!prev) return true
+    return (
+        prev.name !== next.name ||
+        prev.country !== next.country ||
+        prev.message !== next.message ||
+        prev.hasError !== next.hasError
+    )
+}
+
+function resetProjectsState() {
+    projects.value = []
+    updatedIds.value = new Set()
+    changeHistory.value = new Map()
+    lastUpdateTime.value = null
+    hasLoadError.value = false
+    isLoading.value = false
+    fetchSeq++
+}
+
+export function useProjects() {
+    const { fetchWithFailover } = useApiBaseUrl()
+    const { token, logout } = useAuth()
+    const { showServerError, showRequestFailed } = useToast()
+    const {
+        notifyServiceHealthChange,
+        browserNotificationsEnabled,
+        setBrowserNotificationsEnabled,
+    } = useBrowserNotifications()
+
+    if (import.meta.client && !prefsReady) {
+        prefsReady = true
+        const VOICE_KEY = 'voice-alerts-enabled'
+        const SOUND_KEY = 'sound-alerts-enabled'
+        const ERRORS_ONLY_KEY = 'errors-only-enabled'
+        try {
+            const rawVoice = localStorage.getItem(VOICE_KEY)
+            if (rawVoice !== null) voiceAlertsEnabled.value = rawVoice === '1'
+            const rawSound = localStorage.getItem(SOUND_KEY)
+            if (rawSound !== null) soundAlertsEnabled.value = rawSound === '1'
+            const rawErrorsOnly = localStorage.getItem(ERRORS_ONLY_KEY)
+            if (rawErrorsOnly !== null) errorsOnlyEnabled.value = rawErrorsOnly === '1'
+        } catch {}
+        loadedErrorsOnly = errorsOnlyEnabled.value
+        watch(voiceAlertsEnabled, (v) => {
+            try {
+                localStorage.setItem(VOICE_KEY, v ? '1' : '0')
+            } catch {}
+        })
+        watch(soundAlertsEnabled, (v) => {
+            try {
+                localStorage.setItem(SOUND_KEY, v ? '1' : '0')
+            } catch {}
+        })
+        watch(errorsOnlyEnabled, (v) => {
+            try {
+                localStorage.setItem(ERRORS_ONLY_KEY, v ? '1' : '0')
+            } catch {}
+            void fetchProjects()
+        })
+    }
+
+    function speakAttention(title: string) {
+        if (!voiceAlertsEnabled.value) return
+        if (typeof window === 'undefined' || typeof window.speechSynthesis === 'undefined') return
+        const phrase = `Внимание! ${title}`
+        const utterance = new SpeechSynthesisUtterance(phrase)
+        utterance.lang = 'ru-RU'
+        const voices = window.speechSynthesis.getVoices()
+        const femaleRu =
+            voices.find((v) => v.lang.startsWith('ru') && /female|жен|woman/i.test(v.name)) ??
+            voices.find((v) => v.lang.startsWith('ru'))
+        if (femaleRu) utterance.voice = femaleRu
+        window.speechSynthesis.speak(utterance)
+    }
+
+    if (!fetchProjectsImpl) {
+        fetchProjectsImpl = async function fetchProjects() {
+            const seq = ++fetchSeq
+            const errorsOnly = errorsOnlyEnabled.value
+            const isFirstLoad = projects.value.length === 0
+            if (isFirstLoad) isLoading.value = true
+            const wasInError = hasLoadError.value
+            hasLoadError.value = false
+            try {
+                const headers: HeadersInit = {
+                    ...(token.value ? { Authorization: `Bearer ${token.value}` } : {}),
+                    'X-User-Agent': clientUserAgentTag(),
+                }
+                const response = await fetchWithFailover(
+                    `/checklistapp/get_items?errors_only=${errorsOnly ? 'true' : 'false'}`,
+                    { cache: 'no-store', headers },
+                )
+                const json = await response.json().catch(() => ({}))
+                if (seq !== fetchSeq) return
+
+                if (response.status === 403 || json?.error?.reason === 'ERRCODE_ACCESS_DENIED') {
+                    const msg = json?.error?.message ?? 'Доступ запрещён'
+                    const reason = json?.error?.reason
+                    showServerError(msg, reason ? `Код: ${reason}` : undefined)
+                    logout()
+                    if (isFirstLoad) isLoading.value = false
+                    return
+                }
+                if (!response.ok) {
+                    const msg = json?.error?.message ?? `Ошибка ${response.status}`
+                    const reason = json?.error?.reason
+                    showServerError(msg, reason ? `Код: ${reason}` : undefined)
+                    hasLoadError.value = true
+                    const audio = new Audio('/sound/error.wav')
+                    await audio.play().catch(() => {})
+                    if (isFirstLoad) isLoading.value = false
+                    return
+                }
+                const data: Project[] = expandHealthcheckItems(json?.result || [])
+                const filterChanged = loadedErrorsOnly !== errorsOnly
+                loadedErrorsOnly = errorsOnly
+                const oldProjects = projects.value
+
+                lastUpdateTime.value = new Date()
+                if (wasInError) {
+                    const audio = new Audio('/sound/recover.mp3')
+                    await audio.play().catch(() => {})
+                }
+                if (isFirstLoad || filterChanged) {
+                    projects.value = data
+                } else {
+                    const oldMap = new Map(oldProjects.map((p) => [p.id, p]))
+                    const result: Project[] = []
+                    const changed = new Set<ProjectId>()
+
+                    for (const next of data) {
+                        const prev = oldMap.get(next.id)
+                        if (prev && !hasChanged(prev, next)) {
+                            result.push(prev)
+                        } else {
+                            result.push(next)
+                            if (prev) changed.add(next.id)
+                        }
+                    }
+
+                    const sameAsBefore =
+                        result.length === oldProjects.length &&
+                        result.every((p, i) => p === oldProjects[i])
+
+                    if (!sameAsBefore) {
+                        const notices: string[] = []
+                        const newErrorProjects: Project[] = []
+                        for (const id of changed) {
+                            const prev = oldMap.get(id)
+                            const next = result.find((p) => p.id === id)
+                            if (!prev || !next) continue
+                            notices.push(describeProjectChange(prev, next))
+                            if (next.hasError && !prev.hasError) newErrorProjects.push(next)
+                        }
+                        for (const next of result) {
+                            if (oldMap.has(next.id)) continue
+                            notices.push(describeProjectChange(undefined, next))
+                            if (next.hasError) newErrorProjects.push(next)
+                        }
+                        for (const prev of oldProjects) {
+                            if (!result.some((p) => p.id === prev.id)) {
+                                notices.push(`${prev.name}: пропал из списка`)
+                            }
+                        }
+                        if (notices.length > 0) void notifyServiceHealthChange(notices)
+
+                        const hasNewErrors = newErrorProjects.length > 0
+                        if (hasNewErrors || oldMap.size !== data.length) {
+                            if (soundAlertsEnabled.value) {
+                                const audio = new Audio('/sound/notification.mp3')
+                                await audio.play().catch(() => {})
+                            }
+                            if (hasNewErrors) {
+                                for (const p of newErrorProjects) {
+                                    setTimeout(() => speakAttention(p.name), 2000)
+                                }
+                            }
+                        }
+
+                        const prevMap = new Map(changeHistory.value)
+                        for (const id of changed) {
+                            const prev = oldMap.get(id)
+                            const next = result.find((p) => p.id === id)
+                            if (prev && next) {
+                                const history = prevMap.get(id) ?? []
+                                history.push({
+                                    prev: { ...prev },
+                                    next: { ...next },
+                                    timestamp: new Date(),
+                                })
+                                prevMap.set(id, history)
+                            }
+                        }
+                        projects.value = result
+                        if (changed.size > 0) {
+                            updatedIds.value = new Set([...updatedIds.value, ...changed])
+                            changeHistory.value = prevMap
+                        }
+                    }
+                }
+            } catch (error) {
+                console.error('Ошибка загрузки проектов:', error)
+                showRequestFailed('Не удалось загрузить проекты', error)
+                hasLoadError.value = true
+                const audio = new Audio('/sound/error.wav')
+                await audio.play().catch(() => {})
+            } finally {
+                if (isFirstLoad && seq === fetchSeq) isLoading.value = false
+            }
+        }
+    }
+
+    async function fetchProjects() {
+        if (fetchProjectsImpl) await fetchProjectsImpl()
+    }
+
+    function startProjectsWatch() {
+        if (!import.meta.client || pollIntervalId !== null) return
+        void fetchProjects()
+        pollIntervalId = setInterval(() => {
+            void fetchProjects()
+        }, 10000)
+        const onVisibility = () => {
+            if (document.visibilityState === 'visible') void fetchProjects()
+        }
+        document.addEventListener('visibilitychange', onVisibility)
+        removeVisibilityListener = () => document.removeEventListener('visibilitychange', onVisibility)
+    }
+
+    function stopProjectsWatch() {
+        if (pollIntervalId !== null) {
+            clearInterval(pollIntervalId)
+            pollIntervalId = null
+        }
+        removeVisibilityListener?.()
+        removeVisibilityListener = null
+        resetProjectsState()
+    }
+
+    return {
+        projects,
+        isLoading,
+        lastUpdateTime,
+        hasLoadError,
+        updatedIds,
+        changeHistory,
+        sortedProjects,
+        voiceAlertsEnabled,
+        soundAlertsEnabled,
+        errorsOnlyEnabled,
+        browserNotificationsEnabled,
+        setBrowserNotificationsEnabled,
+        getHistory,
+        fetchProjects,
+        startProjectsWatch,
+        stopProjectsWatch,
+    }
+}

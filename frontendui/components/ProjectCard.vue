@@ -1,0 +1,720 @@
+<script setup lang="ts">
+import type { Project } from '~/types/project'
+import { translateField } from '~/utils/fieldLabels'
+import { JsonViewer } from 'vue3-json-viewer'
+import 'vue3-json-viewer/dist/vue3-json-viewer.css'
+
+const props = defineProps<{
+    project: Project
+    isUpdated: boolean
+}>()
+
+defineEmits<{
+    click: []
+}>()
+
+const expanded = ref(false)
+
+function toggleExpanded(e: Event) {
+    e.stopPropagation()
+    expanded.value = !expanded.value
+}
+
+const { formatTimeAgo } = useFormatTime()
+
+type MessageSegment = { type: 'text'; value: string } | { type: 'json'; value: object }
+
+/** Находит конец JSON/Python-фрагмента (объект или массив), учитывая вложенность и строки в " и ' */
+function findJsonEnd(str: string, start: number): number | null {
+    const open = str[start]
+    if (open !== '{' && open !== '[') return null
+    const close = open === '{' ? '}' : ']'
+    let depth = 1
+    let i = start + 1
+    while (i < str.length && depth > 0) {
+        const c = str[i]
+        if (c === '"') {
+            i++
+            while (i < str.length) {
+                if (str[i] === '\\') i += 2
+                else if (str[i] === '"') { i++; break }
+                else i++
+            }
+            continue
+        }
+        if (c === "'") {
+            i++
+            while (i < str.length) {
+                if (str[i] === '\\') i += 2
+                else if (str[i] === "'") { i++; break }
+                else i++
+            }
+            continue
+        }
+        if (c === open) depth++
+        else if (c === close) depth--
+        i++
+    }
+    return depth === 0 ? i : null
+}
+
+/** Конвертирует Python-подобный литерал (одинарные кавычки, True/False/None) в валидный JSON */
+function pythonLiteralToJson(s: string): string {
+    let out = s
+        .replace(/\bTrue\b/g, 'true')
+        .replace(/\bFalse\b/g, 'false')
+        .replace(/\bNone\b/g, 'null')
+    // Одинарные кавычки в строковых литералах: '...' -> "..."
+    out = out.replace(/'([^'\\]|\\.)*'/g, (match) => {
+        const inner = match.slice(1, -1)
+            .replace(/\\'/g, "'")
+            .replace(/\\/g, '\\\\')
+            .replace(/"/g, '\\"')
+        return `"${inner}"`
+    })
+    // Убрать завершающие запятые перед ] или } (допустимы в Python, не в JSON)
+    out = out.replace(/,(\s*[}\]])/g, '$1')
+    return out
+}
+
+/** Разбивает message на сегменты: текст и валидные JSON (объекты/массивы) */
+function extractMessageSegments(message: string): MessageSegment[] {
+    const segments: MessageSegment[] = []
+    let textStart = 0
+    let i = 0
+    while (i < message.length) {
+        const c = message[i]
+        if (c === '{' || c === '[') {
+            const end = findJsonEnd(message, i)
+            if (end !== null) {
+                const slice = message.slice(i, end)
+                let parsed: unknown = null
+                try {
+                    parsed = JSON.parse(slice)
+                } catch {
+                    try {
+                        parsed = JSON.parse(pythonLiteralToJson(slice))
+                    } catch {
+                        // ни JSON, ни Python-литерал — оставляем как текст
+                    }
+                }
+                if (typeof parsed === 'object' && parsed !== null) {
+                    if (textStart < i) {
+                        segments.push({ type: 'text', value: message.slice(textStart, i) })
+                    }
+                    segments.push({ type: 'json', value: parsed })
+                    textStart = end
+                    i = end
+                    continue
+                }
+            }
+        }
+        i++
+    }
+    if (textStart < message.length) {
+        segments.push({ type: 'text', value: message.slice(textStart) })
+    }
+    return segments
+}
+
+const messageSegments = computed(() => extractMessageSegments(props.project.message))
+const hasMessageContent = computed(() => messageSegments.value.length > 0)
+
+/** Ключи, которые всегда рисуем таблицей */
+const TABLE_KEYS = ['most_long_requests', 'stats_by_url', 'basic_stats', 'extended_metrics']
+
+type DisplayPart =
+    | { type: 'text'; value: string }
+    | { type: 'table'; title?: string; columns: string[]; rows: unknown[][] }
+    | { type: 'json'; value: unknown }
+
+function isPlainObject(x: unknown): x is Record<string, unknown> {
+    return typeof x === 'object' && x !== null && !Array.isArray(x)
+}
+
+/** Объект с одной вложенностью: все значения — примитивы (не объекты/массивы) */
+function isFlatObject(x: unknown): x is Record<string, string | number | boolean | null> {
+    if (!isPlainObject(x)) return false
+    const obj = x as Record<string, unknown>
+    return Object.values(obj).every(
+        (v) => v === null || typeof v !== 'object'
+    )
+}
+
+function isArrayOfObjects(arr: unknown[]): boolean {
+    return arr.length === 0 || arr.every((x) => isPlainObject(x))
+}
+
+/**
+ * Массив вида [{ "длинная подпись": null }, { "другая подпись": null }].
+ * Ключи не общие, поэтому колонки таблицы разъезжаются вправо.
+ */
+function isSingletonLabelList(arr: unknown[]): arr is Record<string, unknown>[] {
+    if (arr.length === 0 || !arr.every((row) => isPlainObject(row))) return false
+    const names = (arr as Record<string, unknown>[]).map((row) => Object.keys(row))
+    if (!names.every((keys) => keys.length === 1)) return false
+    const labels = names.map((keys) => keys[0])
+    return new Set(labels).size === labels.length
+}
+
+function arrayToTableData(arr: unknown[]): { columns: string[]; rows: unknown[][] } {
+    if (arr.length === 0) return { columns: [], rows: [] }
+    if (isSingletonLabelList(arr)) {
+        const entries = arr.map((row) => Object.entries(row)[0])
+        const hasValue = entries.some(([, value]) => value !== null && value !== undefined && value !== '')
+        if (!hasValue) return { columns: [], rows: entries.map(([label]) => [label]) }
+        return { columns: [], rows: entries.map(([label, value]) => [label, value ?? '']) }
+    }
+    const first = arr[0]
+    if (isPlainObject(first)) {
+        const rawColumns = [...new Set(arr.flatMap((row) => (isPlainObject(row) ? Object.keys(row) : [])))]
+        const columns = rawColumns.map((c) => translateField(c))
+        const rows = arr.map((row) =>
+            isPlainObject(row) ? rawColumns.map((c) => row[c] ?? '') : rawColumns.map(() => '')
+        )
+        return { columns, rows }
+    }
+    return { columns: ['Значение'], rows: arr.map((v) => [v]) }
+}
+
+function isTableArray(arr: unknown[]): boolean {
+    return (
+        isArrayOfObjects(arr) ||
+        arr.every((x) => typeof x !== 'object' || x === null)
+    )
+}
+
+/** Объект считается "мапой однотипных объектов", если все значения — простые объекты (не массивы) */
+function isMapOfObjects(val: unknown): val is Record<string, Record<string, unknown>> {
+    if (!isPlainObject(val)) return false
+    const values = Object.values(val as Record<string, unknown>)
+    return values.length === 0 || values.every((x) => isPlainObject(x) && !Array.isArray(x))
+}
+
+/** Имя колонки для ключа мапы в зависимости от имени таблицы */
+const MAP_KEY_COLUMN: Record<string, string> = { stats_by_url: 'url' }
+
+function objectToTableData(
+    map: Record<string, Record<string, unknown>>,
+    tableKey: string
+): { columns: string[]; rows: unknown[][] } {
+    const entries = Object.entries(map)
+    if (entries.length === 0) return { columns: [], rows: [] }
+    const keyColumnName = MAP_KEY_COLUMN[tableKey] ?? 'key'
+    const keyColumn = translateField(keyColumnName)
+    const rawFieldColumns = [...new Set(entries.flatMap(([, v]) => Object.keys(v)))]
+    const fieldColumns = rawFieldColumns.map((c) => translateField(c))
+    const columns = [keyColumn, ...fieldColumns]
+    const rows = entries.map(([key, rowObj]) => [
+        key,
+        ...rawFieldColumns.map((c) => rowObj[c] ?? ''),
+    ])
+    return { columns, rows }
+}
+
+/** Рекурсивно собирает таблицы и строит "остаток" JSON без извлечённых ключей (на любой глубине) */
+function processValue(val: unknown): { parts: DisplayPart[]; rest: unknown } {
+    if (val === null || typeof val !== 'object') {
+        return { parts: [], rest: val }
+    }
+    if (Array.isArray(val)) {
+        if (isTableArray(val)) {
+            const { columns, rows } = arrayToTableData(val)
+            return { parts: [{ type: 'table', columns, rows }], rest: undefined }
+        }
+        return { parts: [], rest: val }
+    }
+    const obj = val as Record<string, unknown>
+    const parts: DisplayPart[] = []
+    const rest: Record<string, unknown> = {}
+    for (const k of Object.keys(obj)) {
+        const v = obj[k]
+        const isTableKey = TABLE_KEYS.includes(k)
+        const isArrayTable = Array.isArray(v) && isTableArray(v as unknown[])
+        const isObjectMap = isTableKey && isPlainObject(v) && !Array.isArray(v) && isMapOfObjects(v)
+        if (isTableKey && Array.isArray(v) && isTableArray(v as unknown[])) {
+            const { columns, rows } = arrayToTableData(v as unknown[])
+            parts.push({ type: 'table', title: translateField(k), columns, rows })
+        } else if (isObjectMap) {
+            const { columns, rows } = objectToTableData(v as Record<string, Record<string, unknown>>, k)
+            parts.push({ type: 'table', title: translateField(k), columns, rows })
+        } else if (!isTableKey && isArrayTable) {
+            const { columns, rows } = arrayToTableData(v as unknown[])
+            parts.push({ type: 'table', title: translateField(k), columns, rows })
+        } else {
+            const child = processValue(v)
+            parts.push(...child.parts)
+            if (child.rest !== undefined) rest[k] = child.rest
+        }
+    }
+    const restVal = Object.keys(rest).length ? rest : undefined
+    return { parts, rest: restVal }
+}
+
+const MAX_FLAT_TABLE_ROWS = 5
+
+/** Строит таблицу "поле | значение" с макс. 5 строками; при необходимости — несколько пар колонок (поле, значение) */
+function flatObjectToTable(rest: Record<string, string | number | boolean | null>): { columns: string[]; rows: unknown[][] } {
+    const entries = Object.entries(rest)
+    const N = entries.length
+    if (N === 0) return { columns: [], rows: [] }
+    const pairsPerRow = Math.ceil(N / MAX_FLAT_TABLE_ROWS)
+    const columns = Array.from({ length: pairsPerRow }, () => ['поле', 'значение']).flat()
+    const rowCount = Math.min(MAX_FLAT_TABLE_ROWS, Math.ceil(N / pairsPerRow))
+    const rows: unknown[][] = []
+    for (let r = 0; r < rowCount; r++) {
+        const row: unknown[] = []
+        for (let c = 0; c < pairsPerRow; c++) {
+            const idx = r * pairsPerRow + c
+            if (idx < N) {
+                row.push(translateField(entries[idx][0]), entries[idx][1])
+            } else {
+                row.push('', '')
+            }
+        }
+        rows.push(row)
+    }
+    return { columns, rows }
+}
+
+function getDisplayParts(val: unknown): DisplayPart[] {
+    const { parts, rest } = processValue(val)
+    if (rest !== undefined) {
+        if (isFlatObject(rest)) {
+            const { columns, rows } = flatObjectToTable(rest)
+            parts.push({ type: 'table', columns, rows })
+        } else {
+            parts.push({ type: 'json', value: rest })
+        }
+    }
+    return parts.length ? parts : [{ type: 'json', value: val }]
+}
+
+/** Объединяет таблицы с одинаковым title в одну (общие колонки, все строки подряд) */
+function mergeTableParts(parts: DisplayPart[]): DisplayPart[] {
+    const buckets = new Map<string, { columns: string[]; rows: unknown[][] }>()
+    for (const part of parts) {
+        if (part.type !== 'table' || part.title == null) continue
+        const existing = buckets.get(part.title)
+        if (!existing) {
+            buckets.set(part.title, { columns: [...part.columns], rows: part.rows.map((r) => [...r]) })
+        } else {
+            const allColumns = [...existing.columns, ...part.columns.filter((c) => !existing.columns.includes(c))]
+            existing.rows = existing.rows.map((row) =>
+                allColumns.map((c) => (existing.columns.includes(c) ? row[existing.columns.indexOf(c)] ?? '' : ''))
+            )
+            for (const row of part.rows) {
+                existing.rows.push(
+                    allColumns.map((c) => (part.columns.includes(c) ? row[part.columns.indexOf(c)] ?? '' : ''))
+                )
+            }
+            existing.columns = allColumns
+        }
+    }
+    const result: DisplayPart[] = []
+    const seen = new Set<string>()
+    for (const part of parts) {
+        if (part.type === 'table' && part.title != null) {
+            if (!seen.has(part.title)) {
+                seen.add(part.title)
+                const b = buckets.get(part.title)!
+                result.push({ type: 'table', title: part.title, columns: b.columns, rows: b.rows })
+            }
+        } else {
+            result.push(part)
+        }
+    }
+    return result
+}
+
+/** Плоский список блоков: текст, таблицы и json для вывода в сообщении */
+const messageDisplayParts = computed(() => {
+    const out: DisplayPart[] = []
+    for (const seg of messageSegments.value) {
+        if (seg.type === 'text') {
+            out.push({ type: 'text', value: seg.value })
+        } else {
+            out.push(...getDisplayParts(seg.value))
+        }
+    }
+    return mergeTableParts(out)
+})
+
+/** Таблица «поле | значение» (без заголовка, первые две колонки — поле, значение) */
+function isFlatKeyValueTable(part: DisplayPart): boolean {
+    return part.type === 'table' && part.columns.length >= 2 && part.columns[0] === 'поле' && part.columns[1] === 'значение'
+}
+
+/** В таблицах числа показываем с округлением до 3 знаков после запятой */
+function formatTableCell(cell: unknown): unknown {
+    if (typeof cell === 'number' && Number.isFinite(cell)) {
+        return Number(cell.toFixed(3))
+    }
+    return cell
+}
+
+/** «только что» / «N сек назад» / «N мин назад» / «N ч назад» из ISO строки */
+function timeAgo(iso: string): string {
+    const d = new Date(iso)
+    if (Number.isNaN(d.getTime())) return '—'
+    return formatTimeAgo(d)
+}
+</script>
+
+<template>
+    <li
+        class="item"
+        :class="{
+            'item--updated': isUpdated,
+            'item--updated--error': isUpdated && project.hasError,
+            'item--updated--ok': isUpdated && !project.hasError,
+            'item--error': project.hasError,
+            'item--expanded': expanded,
+        }"
+        role="button"
+        tabindex="0"
+        @click="$emit('click')"
+        @keydown.enter="$emit('click')"
+        @keydown.space.prevent="$emit('click')"
+    >
+        <div class="item-content">
+            <div class="item-header">
+                <h3 class="item-title">{{ project.name }}</h3>
+                <div class="item-header-right">
+                    <span v-if="project.updatedAt" class="item-badge">~{{ timeAgo(project.updatedAt) }}</span>
+                    <button
+                        v-if="hasMessageContent"
+                        type="button"
+                        class="item-expand-btn"
+                        :aria-label="expanded ? 'Свернуть' : 'Развернуть'"
+                        @click="toggleExpanded"
+                    >
+                        <svg class="item-expand-icon" :class="{ 'item-expand-icon--expanded': expanded }" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <polyline points="6 9 12 15 18 9"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+            <div v-if="hasMessageContent" class="item-message item-message--block" :class="{ 'item-message--expanded': expanded }" @click.stop>
+                <template v-for="(part, pidx) in messageDisplayParts" :key="pidx">
+                    <span v-if="part.type === 'text'" class="item-message-text" :class="{ 'item-message--error': project.hasError }">{{ part.value }}</span>
+                    <div v-else-if="part.type === 'table'" class="item-data-table-wrap">
+                        <div v-if="part.title" class="item-data-table-title">{{ part.title }}</div>
+                        <table
+                            class="item-data-table"
+                            :class="{
+                                'item-data-table--flat': isFlatKeyValueTable(part),
+                                'item-data-table--stack': part.columns.length === 0,
+                            }"
+                        >
+                            <thead v-if="part.columns.length">
+                                <tr>
+                                    <th v-for="col in part.columns" :key="col" class="item-data-table-th">{{ col }}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr v-for="(row, ri) in part.rows" :key="ri">
+                                    <td v-for="(cell, ci) in row" :key="ci" class="item-data-table-td">{{ formatTableCell(cell) }}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <JsonViewer
+                        v-else
+                        :value="part.value"
+                        theme="light"
+                        sort
+                        :expand-depth="999"
+                        class="item-json-viewer item-json-viewer--inline"
+                    />
+                </template>
+            </div>
+
+        </div>
+    </li>
+</template>
+
+<style scoped>
+.item {
+    position: relative;
+    background: rgba(0, 0, 0, 0.02);
+    border-radius: 12px;
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+.item:hover {
+    background: rgba(0, 0, 0, 0.04);
+}
+
+.item--error {
+    background: rgba(232, 92, 74, 0.1);
+}
+
+.item--error:hover {
+    background: rgba(232, 92, 74, 0.1);
+}
+
+.item--updated--error {
+    background: rgba(232, 92, 74, 0.06);
+}
+
+.item--updated--error::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 12px;
+    animation: highlight-pulse-error 4.5s ease-in-out forwards;
+    pointer-events: none;
+}
+
+.item--updated--ok {
+    background: rgba(0, 0, 0, 0.02);
+}
+
+.item--updated--ok::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 12px;
+    animation: highlight-pulse-ok 4.5s ease-in-out forwards;
+    pointer-events: none;
+}
+
+.item-content {
+    padding: 1.25rem 1.5rem;
+    padding-right: 2rem;
+}
+
+.item-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 0.75rem;
+    padding-bottom: 0.75rem;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.item-header-right {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.item-expand-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.25rem;
+    margin: -0.25rem 0;
+    border: none;
+    background: transparent;
+    border-radius: 6px;
+    cursor: pointer;
+    color: var(--gray);
+    transition: color 0.2s, background 0.2s;
+}
+
+.item-expand-btn:hover {
+    color: var(--dark);
+    background: rgba(0, 0, 0, 0.06);
+}
+
+.item-expand-icon {
+    flex-shrink: 0;
+    transition: transform 0.2s;
+}
+
+.item-expand-icon--expanded {
+    transform: rotate(180deg);
+}
+
+.item-header-flag {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.item-header-flag img {
+    opacity: 0.4;
+}
+
+.item-title {
+    font-size: 1rem;
+    font-weight: 300;
+    color: var(--dark);
+    margin: 0;
+}
+
+.item-message {
+    white-space: pre-line;
+    font-size: 0.875rem;
+    font-weight: 200;
+    color: var(--gray);
+    line-height: 1.5;
+    margin: 0;
+}
+
+.item-message--error {
+    color: #e85c4a;
+    font-weight: 300;
+}
+
+.item-message--block {
+    margin: 0;
+    padding-bottom: 5px;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    max-height: 280px;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+.item-message--block.item-message--expanded {
+    max-height: none;
+}
+
+.item-message-text {
+    white-space: pre-line;
+    font-size: 0.875rem;
+    font-weight: 200;
+    color: var(--gray);
+    line-height: 1.5;
+}
+
+.item-data-table-wrap {
+    overflow-x: auto;
+    overflow-y: auto;
+    max-height: 20rem;
+    border-radius: 8px;
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    background: rgba(0, 0, 0, 0.02);
+    flex-shrink: 0;
+}
+
+.item-data-table-title {
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--gray);
+    padding: 0.35rem 0.5rem 0.25rem;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.item-data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.8125rem;
+    font-weight: 200;
+}
+
+.item-data-table-th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: #f5f1f1;
+    text-align: left;
+    padding: 0.4rem 0.5rem;
+    color: var(--gray);
+    font-weight: 600;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+    white-space: nowrap;
+}
+
+.item-data-table-td {
+    padding: 0.35rem 0.5rem;
+    color: var(--dark);
+    border-bottom: 1px solid rgba(0, 0, 0, 0.04);
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.item-data-table--stack {
+    table-layout: fixed;
+    width: 100%;
+}
+
+.item-data-table tbody tr:last-child .item-data-table-td {
+    border-bottom: none;
+}
+
+/* Вертикальные разделители между парами колонок «поле | значение» */
+.item-data-table--flat th:nth-child(2n+3),
+.item-data-table--flat td:nth-child(2n+3) {
+    border-left: 1px solid rgba(0, 0, 0, 0.12);
+}
+
+.item-json-viewer--inline {
+    display: block;
+    width: 100%;
+    margin: 0;
+}
+
+.item-json-viewer {
+    --jv-font-size-mono: 0.8125rem;
+    font-size: 0.8125rem;
+    font-weight: 200;
+    border-radius: 8px;
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    background: rgba(0, 0, 0, 0.02);
+    max-height: 20rem;
+    overflow: auto;
+    flex-shrink: 0;
+}
+
+.item-json-viewer :deep(.jv-container .jv-code) {
+    padding: 0.35rem 0.5rem !important;
+}
+
+.item-json-viewer :deep(.jv-code) {
+    font-size: 0.8125rem;
+    background: transparent;
+}
+
+.item-footer {
+    margin-top: 0.5rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid rgba(0, 0, 0, 0.06);
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.item-badge {
+    font-size: 0.75rem;
+    font-weight: 200;
+    color: var(--gray);
+}
+
+.item-badge-sep {
+    font-size: 0.75rem;
+    color: var(--gray);
+    opacity: 0.7;
+}
+
+@keyframes highlight-pulse-error {
+    0% {
+        box-shadow: 0 0 0 0 rgba(232, 92, 74, 0.2);
+    }
+    50% {
+        box-shadow: 0 0 0 8px rgba(232, 92, 74, 0);
+    }
+    100% {
+        box-shadow: none;
+    }
+}
+
+@keyframes highlight-pulse-ok {
+    0% {
+        box-shadow: 0 0 0 0 rgba(0, 0, 0, 0.06);
+    }
+    50% {
+        box-shadow: 0 0 0 8px rgba(0, 0, 0, 0);
+    }
+    100% {
+        box-shadow: none;
+    }
+}
+</style>

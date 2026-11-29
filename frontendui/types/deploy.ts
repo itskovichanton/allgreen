@@ -1,0 +1,60 @@
+export type DeployCountry = {
+    id?: number
+    name?: string
+    strid?: string
+}
+
+export type DeployCategory = {
+    id?: number
+    name?: string
+}
+
+export type ServiceTeamAccount = {
+    username?: string
+    id?: number
+    role?: string
+    name?: string
+}
+
+export type ServiceTeamMember = {
+    account?: ServiceTeamAccount | null
+    service_role?: string
+    email?: string
+    additional_contact?: string
+    telegram_username?: string
+}
+
+export type DeployService = {
+    id?: number
+    name?: string
+    title?: string
+    description?: string
+    category?: DeployCategory | null
+    country?: DeployCountry | null
+    gitlab_url?: string
+    gitlab_project_id?: number
+    created_at?: string
+    longread?: string
+    team?: ServiceTeamMember[] | null
+}
+
+export type DeployInfo = {
+    port?: string | number
+    last_start?: string
+    port_status?: string
+    pid?: string | number
+    status?: string
+    active?: string
+    load?: string
+    name?: string
+    systemd_name?: string
+    url?: string
+    internal_url?: string
+    machine?: string | { ip?: string; name?: string } | null
+    version?: string
+    author?: string
+    env?: string
+    service_type?: string
+    service?: DeployService | null
+    team?: ServiceTeamMember[] | null
+}

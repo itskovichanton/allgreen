@@ -1,0 +1,112 @@
+import type { Project } from '~/types/project'
+
+interface HealthResult {
+    checker: string
+    passed: boolean
+    output?: unknown
+}
+
+interface HealthReport {
+    results: HealthResult[]
+}
+
+function findJsonEnd(str: string, start: number): number | null {
+    const open = str[start]
+    if (open !== '{' && open !== '[') return null
+    const close = open === '{' ? '}' : ']'
+    let depth = 1
+    let i = start + 1
+    while (i < str.length && depth > 0) {
+        const c = str[i]
+        if (c === '"') {
+            i++
+            while (i < str.length) {
+                if (str[i] === '\\') i += 2
+                else if (str[i] === '"') {
+                    i++
+                    break
+                } else i++
+            }
+            continue
+        }
+        if (c === open) depth++
+        else if (c === close) depth--
+        i++
+    }
+    return depth === 0 ? i : null
+}
+
+function isHealthResult(value: unknown): value is HealthResult {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+    const row = value as Record<string, unknown>
+    return typeof row.checker === 'string' && typeof row.passed === 'boolean'
+}
+
+function isHealthReport(value: unknown): value is HealthReport {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+    const results = (value as Record<string, unknown>).results
+    return Array.isArray(results) && results.length > 0 && results.every(isHealthResult)
+}
+
+/** JSON-отчёт в начале message и текст после него (например «Машина: …»). */
+function extractHealthcheck(message: string): { report: HealthReport; suffix: string } | null {
+    const start = message.indexOf('{')
+    if (start < 0) return null
+    if (message.slice(0, start).trim() !== '') return null
+    const end = findJsonEnd(message, start)
+    if (end === null) return null
+    try {
+        const parsed: unknown = JSON.parse(message.slice(start, end))
+        if (!isHealthReport(parsed)) return null
+        return { report: parsed, suffix: message.slice(end).trim() }
+    } catch {
+        return null
+    }
+}
+
+function formatOutput(output: unknown): string {
+    if (output == null) return ''
+    if (typeof output === 'string') return output
+    if (typeof output === 'number' || typeof output === 'boolean') return String(output)
+    try {
+        return JSON.stringify(output)
+    } catch {
+        return ''
+    }
+}
+
+function expandHealthcheckItem(item: Project): Project[] {
+    if (typeof item.message !== 'string' || item.message.trim() === '') return [item]
+    const extracted = extractHealthcheck(item.message)
+    if (!extracted) return [item]
+
+    const { report, suffix } = extracted
+    const totals = new Map<string, number>()
+    for (const result of report.results) {
+        totals.set(result.checker, (totals.get(result.checker) ?? 0) + 1)
+    }
+    const seen = new Map<string, number>()
+    const baseName = item.name?.trim() ?? ''
+
+    return report.results.map((result) => {
+        const n = seen.get(result.checker) ?? 0
+        seen.set(result.checker, n + 1)
+        const total = totals.get(result.checker) ?? 1
+        const checkerLabel = total > 1 ? `${result.checker} (${n + 1})` : result.checker
+        const name = baseName ? `${baseName} · ${checkerLabel}` : checkerLabel
+        const message = [formatOutput(result.output), suffix].filter((part) => part.trim() !== '').join('\n\n')
+        return {
+            ...item,
+            id: `${item.id}::${result.checker}::${n}`,
+            name,
+            message,
+            hasError: result.passed === false,
+        }
+    })
+}
+
+/** Один элемент get_items с results[] → отдельная плашка на проверку. Красная только при passed: false. */
+export function expandHealthcheckItems(items: Project[] | null | undefined): Project[] {
+    if (!Array.isArray(items)) return []
+    return items.flatMap(expandHealthcheckItem)
+}

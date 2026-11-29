@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mbulakui"
+version = "1.0.0"
+description = "Общая Flet-библиотека UI для Python-проектов"
+readme = "README.md"
+requires-python = ">=3.12"
+authors = [{ name = "Anton Itskovich" }]
+dependencies = [
+  "flet==0.84",
+  "flet-web==0.84",
+  "pyyaml>=6.0",
+  "peewee>=3.15",
+  "httpx>=0.27",
+  "fastapi>=0.110",
+  "uvicorn>=0.27",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+  "ruff>=0.4",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
