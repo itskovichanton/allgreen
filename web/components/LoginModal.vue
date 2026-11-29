@@ -59,6 +59,7 @@ function submit() {
             <div class="login-brand">
                 <img src="/logo.png" width="48" height="48" class="login-logo" alt="" />
                 <span class="login-app-name">Allgreen</span>
+                <p class="login-tagline">Minimalistic PaaS for observable software</p>
             </div>
             <h1 class="login-title">Sign in</h1>
 
@@ -125,6 +126,14 @@ function submit() {
                 SIGN IN
             </button>
         </div>
+        <footer class="login-footer">
+            <p>
+                Allgreen is an open-source project by
+                <a href="https://github.com/itskovichanton/">Anton Itskovich</a>.
+                Feel free to fork it on
+                <a href="https://github.com/itskovichanton/allgreen">GitHub</a>.
+            </p>
+        </footer>
     </div>
 </template>
 
@@ -134,9 +143,10 @@ function submit() {
     inset: 0;
     display: flex;
     align-items: center;
-    justify-content: center;
+    justify-content: safe center;
     z-index: 2000;
-    padding: 1.5rem;
+    padding: 1.25rem 1.5rem 5.5rem;
+    overflow: auto;
 }
 
 .login-overlay::before {
@@ -159,8 +169,8 @@ function submit() {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 0.75rem;
-    margin-bottom: 1.25rem;
+    gap: 0.4rem;
+    margin-bottom: 0.75rem;
 }
 
 .login-logo {
@@ -174,13 +184,45 @@ function submit() {
     color: #1a1a1c;
 }
 
+.login-tagline {
+    margin: 0;
+    max-width: 22rem;
+    font-size: 0.875rem;
+    font-weight: 300;
+    line-height: 1.4;
+    text-align: center;
+    color: #6b6b70;
+}
+
+.login-footer {
+    position: absolute;
+    left: 1rem;
+    right: 1rem;
+    bottom: 1.25rem;
+    z-index: 1;
+    margin: 0;
+    font-size: 0.8125rem;
+    font-weight: 300;
+    line-height: 1.45;
+    text-align: center;
+    color: #6b6b70;
+}
+
+.login-footer p {
+    margin: 0;
+}
+
+.login-footer a {
+    color: #1a1a1c;
+}
+
 .login-app-name-accent {
     color: #6b6b70;
     font-weight: 200;
 }
 
 .login-title {
-    margin: 0 0 1.5rem;
+    margin: 0 0 1rem;
     font-size: 1.5rem;
     font-weight: 600;
     color: #1a1a1c;

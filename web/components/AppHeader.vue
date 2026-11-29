@@ -82,7 +82,10 @@ onUnmounted(() => {
                 <span class="logo-symbol">
                     <img src="/logo.png" width="40" height="40" style="border-radius: 5px" alt="" />
                 </span>
-                <h1 class="brand">Allgreen</h1>
+                <span class="brand-block">
+                    <h1 class="brand">Allgreen</h1>
+                    <p class="brand-tagline">Minimalistic PaaS for observable software</p>
+                </span>
             </div>
             <div class="header-controls">
                 <span
@@ -248,11 +251,27 @@ onUnmounted(() => {
     font-weight: 200;
 }
 
+.brand-block {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.1rem;
+}
+
 .brand {
     font-size: 1.25rem;
     font-weight: 300;
     margin: 0;
     color: var(--dark);
+}
+
+.brand-tagline {
+    margin: 0;
+    max-width: 16rem;
+    font-size: 0.7rem;
+    font-weight: 300;
+    line-height: 1.3;
+    color: var(--gray);
 }
 
 .brand-accent {

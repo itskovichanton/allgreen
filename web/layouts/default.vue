@@ -41,15 +41,27 @@ async function onLoginSubmit(payload: { username: string; password: string }) {
                 <div class="auth-loading">Loading...</div>
             </template>
             <template v-else-if="isAuthenticated">
-                <AppHeader
-                    :show-status="headerChrome.showStatus"
-                    :is-loading="headerChrome.isLoading"
-                    :has-load-error="headerChrome.hasLoadError"
-                    :status-text="headerChrome.statusText"
-                    :user-name="headerUserName"
-                    :user-role="headerUserRole"
-                />
-                <slot />
+                <div class="app-shell">
+                    <AppHeader
+                        :show-status="headerChrome.showStatus"
+                        :is-loading="headerChrome.isLoading"
+                        :has-load-error="headerChrome.hasLoadError"
+                        :status-text="headerChrome.statusText"
+                        :user-name="headerUserName"
+                        :user-role="headerUserRole"
+                    />
+                    <main class="app-main">
+                        <slot />
+                    </main>
+                    <footer class="site-footer">
+                        <p>
+                            Allgreen is an open-source project by
+                            <a href="https://github.com/itskovichanton/">Anton Itskovich</a>.
+                            Feel free to fork it on
+                            <a href="https://github.com/itskovichanton/allgreen">GitHub</a>.
+                        </p>
+                    </footer>
+                </div>
             </template>
             <LoginModal
                 v-else
@@ -73,6 +85,33 @@ async function onLoginSubmit(payload: { username: string; password: string }) {
     font-weight: 200;
     color: var(--dark);
     background: #fff;
+}
+
+.app-shell {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+}
+
+.app-main {
+    flex: 1;
+}
+
+.site-footer {
+    padding: 1.5rem 1.25rem 1.75rem;
+    font-size: 0.8125rem;
+    font-weight: 300;
+    line-height: 1.45;
+    text-align: center;
+    color: var(--gray);
+}
+
+.site-footer p {
+    margin: 0;
+}
+
+.site-footer a {
+    color: var(--dark);
 }
 
 .auth-loading {

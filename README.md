@@ -6,7 +6,8 @@
 
 <p align="center">
   A small control panel for services that run on your own machines.<br>
-  Author: <a href="https://github.com/itskovichanton/">Anton Itskovich</a>
+  Author: <a href="https://github.com/itskovichanton/">Anton Itskovich</a><br>
+  <a href="#">Donate</a>
 </p>
 
 Allgreen keeps a catalog of services, talks to an agent on each machine, checks health, restarts a failed deploy with backoff, and can send the result to Telegram. The web UI is the operator screen: health, a service card, and a call graph.

@@ -5,6 +5,7 @@ export default defineNuxtConfig({
     head: {
       title: 'Allgreen',
       link: [
+        { rel: 'icon', type: 'image/png', href: '/logo.png' },
         { rel: 'manifest', href: '/manifest.webmanifest' },
         { rel: 'apple-touch-icon', href: '/logo.png' },
       ],
