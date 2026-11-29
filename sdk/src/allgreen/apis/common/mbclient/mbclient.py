@@ -1,4 +1,4 @@
-"""Декоратор on_mbclient_api: единообразные HTTP-вызовы к mbulak-сервисам с конфигом и auth."""
+"""Декоратор on_mbclient_api: единообразные HTTP-вызовы к allgreen-сервисам с конфигом и auth."""
 
 import functools
 from dataclasses import dataclass

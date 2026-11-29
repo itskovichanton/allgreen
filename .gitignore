@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.DS_Store
+node_modules/
+.output/
+.nuxt/
+work/
+config.yml
+.env
+.build/
+.idea/workspace.xml
+.idea/shelf/
+*.log

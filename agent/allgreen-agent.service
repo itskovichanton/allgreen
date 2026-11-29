@@ -1,0 +1,11 @@
+[Unit]
+Description=Allgreen machine agent
+After=network.target
+
+[Service]
+EnvironmentFile=/etc/allgreen/agent.env
+ExecStart=/opt/allgreen-agent/start.sh
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

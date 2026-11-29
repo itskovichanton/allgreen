@@ -1,0 +1,15 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "allgreen-serviceapi"
+version = "1.0.0"
+description = "Allgreen control plane"
+readme = "README.md"
+requires-python = ">=3.12"
+authors = [{ name = "Anton Itskovich" }]
+license = "MIT"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/allgreen"]

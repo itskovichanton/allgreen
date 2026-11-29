@@ -3,45 +3,13 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "mymbulak_tools"
-version = "0.0.1"
-authors = [
-    { name = "Anton Itskovich", email = "itskovichae@gmail.com" },
-]
-description = "Вспомогательные элементы инфраструктуры приложения для МБулак: БД, письма по корпоративному шаблону, утилитные методы, т.д."
+name = "allgreen-sdk"
+version = "1.0.0"
+description = "Shared library for Allgreen"
 readme = "README.md"
-requires-python = ">=3.7"
-classifiers = [
-    "Programming Language :: Python :: 3",
-    "License :: OSI Approved :: MIT License",
-    "Operating System :: OS Independent",
-]
-dependencies = [
-    "ago",
-    "dacite",
-    "deepdiff",
-    "docformatter",
-    "event-bus",
-    "fastapi",
-    "fastapi-utils",
-    "fastcore",
-    "fdb",
-    "firebird-driver",
-    "firebird-base",
-    "greenletio",
-    "py-healthcheck",
-    "jinja2",
-    "python-jose",
-    "opyoid",
-    "paprika",
-    "peewee",
-    "requests",
-    "requests-toolbelt",
-    "retrying",
-    "starlette",
-    "xmltodict",
-    "xsdata"
-]
+requires-python = ">=3.12"
+authors = [{ name = "Anton Itskovich" }]
+license = "MIT"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src"]
+packages = ["src/allgreen"]

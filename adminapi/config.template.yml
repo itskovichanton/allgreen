@@ -1,0 +1,43 @@
+# Copy to config.yml and replace change-me before running outside Docker.
+
+app:
+  version: 1.0.0
+  name: allgreen-adminapi
+
+server:
+  host: 0.0.0.0
+  port: 8082
+
+auth:
+  username: adminapi
+  password: change-me
+
+pgdb:
+  host: localhost
+  port: 5432
+  user: allgreen
+  password: change-me
+  database: allgreen_admin
+
+redis:
+  host: localhost
+  port: 6379
+
+serviceapi:
+  url: http://127.0.0.1:8081
+  s2s:
+    username: serviceapi
+    password: change-me
+
+alerts:
+  url: http://127.0.0.1:8084
+
+jwt-generator:
+  secret: change-me
+
+infra:
+  webui_on: false
+  err_queue_url: ""
+
+dev: {}
+prod: {}

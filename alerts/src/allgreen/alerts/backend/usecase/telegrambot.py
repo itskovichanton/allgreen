@@ -1,0 +1,377 @@
+import asyncio
+import datetime
+import hashlib
+import json
+import re
+import threading
+import traceback
+from collections import deque
+from dataclasses import dataclass
+from time import sleep
+from typing import Protocol
+
+from fastcore.parallel import threaded
+from src.mybootstrap_core_itskovichanton.logger import LoggerService
+from src.mybootstrap_core_itskovichanton.redis_service import RedisService
+from src.mybootstrap_core_itskovichanton.utils import trim_string
+from src.mybootstrap_ioc_itskovichanton.ioc import bean
+from telegram import Bot, Update, Message, Chat
+from telegram.constants import ParseMode
+from telegram.error import NetworkError, RetryAfter, TimedOut
+from telegram.ext import ContextTypes, Application, CallbackQueryHandler, CommandHandler
+from telegram.helpers import escape_markdown
+from telegram.request import HTTPXRequest
+
+_SEND_INTERVAL_SEC = 2
+_DUP_SUPPRESS_SEC = 5 * 60
+_RETRY_AFTER_RE = re.compile(r"retry in (\d+(?:\.\d+)?) second", re.IGNORECASE)
+
+_ignored_errors = ("Unknown error in HTTP implementation", "not found", "Timed")
+_special_chars = """_*[]()~`><#+-=|{}.!"""
+
+
+def _tg_escape(text: str) -> str:
+    return escape_markdown(text, version=2)
+
+
+def _retry_wait(ex: BaseException):
+    text = str(ex)
+    if "Flood control" in text or "Pool timeout" in text or "Timed out" in text:
+        found = _RETRY_AFTER_RE.search(text)
+        if found:
+            return max(float(found.group(1)), _SEND_INTERVAL_SEC)
+        return _SEND_INTERVAL_SEC
+    return None
+
+
+def _prepare_text(text: str, ttl_sec=None) -> str:
+    text = text.strip()
+    if ttl_sec:
+        text += f"\n\n~исчезнет через {ttl_sec} сек~"
+    return _tg_escape(trim_string(text, limit=4000))
+
+
+class TelegramBotClient(Protocol):
+
+    def bot(self) -> Bot:
+        ...
+
+    def app(self) -> Application:
+        ...
+
+    def register_callback_data(self, **kwargs) -> str:
+        ...
+
+    def add_callback(self, callback):
+        ...
+
+    async def send_msg(self, text: str, reply_markup=None, thread=None, is_error=False, key=None,
+                       ttl_sec=None):
+        ...
+
+    async def delete_msg(self, msg_id, thread=None, key=None) -> bool:
+        ...
+
+    async def send_error(self, text: str | BaseException, thread=None):
+        ...
+
+    def add_command_handler(self, command, handler):
+        ...
+
+
+@dataclass
+class Config:
+    token: str = ""
+    work_group_chat_id: int = None
+    work_group_threads: dict[str, int] = None
+    polling: bool = True
+
+
+@dataclass
+class _Msg:
+    thread_id: int
+    msg_id: int
+    ttl_sec: int
+    updated_at: datetime.datetime
+    text: str = None
+
+
+_ignored_messages = [
+    'be deleted',
+    'Message to delete not found',
+    'different event loop',
+    'Flood',
+    'control'
+]
+
+
+@bean(cfg=("telegram", Config, Config()))
+class TelegramBotClientImpl(TelegramBotClient):
+    redis_service: RedisService
+    logger_service: LoggerService
+
+    def init(self, **kwargs):
+        token = (self.cfg.token or "").strip()
+        if not token or token == "change-me":
+            self._bot = None
+            self._application = None
+            return
+        self._bot = Bot(token=token, request=HTTPXRequest(connection_pool_size=8, pool_timeout=30))
+        self._application = Application.builder().token(self.cfg.token).build()
+        self._loop = asyncio.new_event_loop()
+        self._pending_calls = deque()
+        self._pending_lock = threading.Lock()
+        self._wake = None
+        self._recent_texts: dict[str, datetime.datetime] = {}
+        self._recent_lock = threading.Lock()
+        self._button_callbacks = self.redis_service.make_map(value_class=dict, hname="tg_button_callbacks",
+                                                             deserializer=None)
+        self._msgs = self.redis_service.make_map(value_class=_Msg, hname="tg_msgs")
+        asyncio.set_event_loop(self._loop)
+        self._logger = self.logger_service.get_file_logger("tgtg")
+        if self.cfg.polling:
+            self._start_polling()
+        else:
+            self._start_sender()
+        self._start_processing_msgs()
+
+    async def _telegram(self, factory):
+        """Один вызов Bot API. Между вызовами не меньше 2 секунд, очередь ничего не выбрасывает."""
+        caller_loop = asyncio.get_running_loop()
+        done = caller_loop.create_future()
+        with self._pending_lock:
+            self._pending_calls.append((factory, caller_loop, done))
+        wake = self._wake
+        if wake is not None:
+            self._loop.call_soon_threadsafe(wake.set)
+        return await done
+
+    async def _send_loop(self):
+        self._wake = asyncio.Event()
+        while True:
+            with self._pending_lock:
+                item = self._pending_calls.popleft() if self._pending_calls else None
+            if item is None:
+                self._wake.clear()
+                with self._pending_lock:
+                    if self._pending_calls:
+                        continue
+                await self._wake.wait()
+                continue
+            factory, caller_loop, done = item
+            try:
+                result = await self._call_until_sent(factory)
+            except BaseException as ex:
+                self._finish_call(caller_loop, done, error=ex)
+            else:
+                self._finish_call(caller_loop, done, result=result)
+            await asyncio.sleep(_SEND_INTERVAL_SEC)
+
+    async def _call_until_sent(self, factory):
+        while True:
+            try:
+                return await factory()
+            except RetryAfter as ex:
+                await asyncio.sleep(max(float(ex.retry_after), _SEND_INTERVAL_SEC))
+            except (TimedOut, NetworkError) as ex:
+                wait = _retry_wait(ex)
+                if wait is None:
+                    raise
+                await asyncio.sleep(wait)
+
+    def _drop_duplicate(self, text: str) -> bool:
+        now = datetime.datetime.now()
+        with self._recent_lock:
+            expired = [item for item, sent_at in self._recent_texts.items()
+                       if (now - sent_at).total_seconds() >= _DUP_SUPPRESS_SEC]
+            for item in expired:
+                del self._recent_texts[item]
+            if text in self._recent_texts:
+                return True
+            self._recent_texts[text] = now
+            return False
+
+    def _forget_text(self, text: str):
+        with self._recent_lock:
+            self._recent_texts.pop(text, None)
+
+    def _finish_call(self, caller_loop, done, result=None, error=None):
+        def apply():
+            if done.done():
+                return
+            if error is None:
+                done.set_result(result)
+            else:
+                done.set_exception(error)
+
+        caller_loop.call_soon_threadsafe(apply)
+
+    @threaded
+    def _start_sender(self):
+        asyncio.set_event_loop(self._loop)
+        self._loop.create_task(self._send_loop())
+        self._loop.run_forever()
+
+    def register_callback_data(self, **kwargs) -> str:
+        key = hashlib.sha256(json.dumps(kwargs, ensure_ascii=True).encode()).hexdigest()[:16]
+        self._button_callbacks.set(key, kwargs)
+        return key
+
+    async def _error_handler(self, update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+        self._logger.error("Exception while handling an update:", exc_info=context.error)
+        tb_list = traceback.format_exception(None, context.error, context.error.__traceback__)
+        tb_string = "".join(tb_list)
+        await self.send_error(text=tb_string)
+
+    def add_callback(self, callback):
+        if self._application is None:
+            return
+
+        async def handle_button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+            if update.effective_chat.id != self.cfg.work_group_chat_id:
+                return
+
+            query = update.callback_query
+            await query.answer()
+
+            v = self._button_callbacks.get(query.data)
+            if v:
+                await callback(update, context, v)
+
+        self._application.add_handler(CallbackQueryHandler(handle_button_callback))
+        self._application.add_error_handler(self._error_handler)
+
+    def add_command_handler(self, command, handler):
+        if self._application is None:
+            return
+        self._application.add_handler(CommandHandler(command, handler))
+
+    @threaded
+    def _start_polling(self):
+        async def boot():
+            self._loop.create_task(self._send_loop())
+            await self._application.initialize()
+            await self._application.start()
+            await self._application.updater.start_polling(
+                drop_pending_updates=True, allowed_updates=Update.ALL_TYPES,
+            )
+
+        asyncio.set_event_loop(self._loop)
+        self._loop.run_until_complete(boot())
+        self._loop.run_forever()
+
+    def bot(self) -> Bot:
+        return self._bot
+
+    def app(self) -> Application:
+        return self._application
+
+    async def send_error(self, text, thread=None):
+        text = str(text)
+        if not any(e in text for e in _ignored_errors):
+            return await self.send_msg(text, thread=thread, is_error=True, key=text, parse_mode=ParseMode.HTML)
+
+    async def send_msg(self, text: str, reply_markup=None, thread=None, is_error=False, key=None,
+                       ttl_sec=None, parse_mode=ParseMode.MARKDOWN_V2):
+        if self._bot is None:
+            return None
+
+        chat_id = self.cfg.work_group_chat_id
+        text = text or ""
+        if not isinstance(text, str):
+            text = str(text)
+        if thread and not isinstance(thread, int):
+            thread = self.cfg.work_group_threads.get(thread)
+        if is_error:
+            text = "🚫 " + text
+            ttl_sec = 10
+        if not ttl_sec:
+            ttl_sec = 60
+
+        if key:
+            key = str(key)
+
+        text = _prepare_text(text, ttl_sec=ttl_sec)
+        if self._drop_duplicate(text):
+            self._logger.info("drop duplicate telegram message for %s sec", _DUP_SUPPRESS_SEC)
+            return None
+
+        async def _idemp_send(_key=None) -> Message:
+            if not _key:
+                return await self._telegram(lambda: self._bot.send_message(
+                    chat_id=chat_id, message_thread_id=thread,
+                    reply_markup=reply_markup,
+                    text=text, parse_mode=parse_mode,
+                ))
+
+            msg_entry: _Msg = self._msgs.get(_key)
+            if msg_entry:
+                try:
+                    return await self._telegram(lambda: self._bot.edit_message_text(
+                        chat_id=chat_id,
+                        message_id=msg_entry.msg_id,
+                        text=text,
+                        parse_mode=parse_mode,
+                        reply_markup=reply_markup,
+                    ))
+                except BaseException as ex:
+                    ex_str = str(ex)
+                    if ('not modified' in ex_str) or ('different event loop' in ex_str):
+                        return Message(message_id=msg_entry.msg_id, text=text, reply_markup=reply_markup,
+                                       message_thread_id=msg_entry.thread_id, date=msg_entry.updated_at,
+                                       chat=Chat(id=chat_id, type=""))
+                    await self.delete_msg(msg_id=msg_entry.msg_id, thread=msg_entry.thread_id, key=_key)
+                    await self.send_error(ex, thread=msg_entry.thread_id)
+
+            return await _idemp_send(_key=None)
+
+        try:
+            m = await _idemp_send(key)
+            msg_entry = _Msg(ttl_sec=ttl_sec, msg_id=m.message_id,
+                             thread_id=m.message_thread_id, updated_at=datetime.datetime.now(),
+                             text=text[:50])
+            self._msgs.set(key, value=msg_entry)
+            return m
+        except BaseException as ex:
+            self._forget_text(text)
+            await self.send_error(ex, thread=thread)
+
+    @threaded
+    def _start_processing_msgs(self):
+
+        loop = asyncio.new_event_loop()
+
+        async def delete_all():
+
+            def updater(m):
+                m.ttl_sec = 10 * 60
+
+            while True:
+                for key, msg in self._msgs.get_all().items():
+                    try:
+                        if not msg.ttl_sec:
+                            self._msgs.update(key, updater)
+                        if datetime.datetime.now() - msg.updated_at >= datetime.timedelta(seconds=msg.ttl_sec):
+                            await self.delete_msg(msg.msg_id, msg.thread_id, key)
+                    except BaseException as ex:
+                        print(str(ex))
+                        ...
+                        # await self.delete_msg(msg.msg_id, msg.thread_id, key)
+                        # await self.send_error(ex, thread=msg.thread_id)
+                sleep(30)
+
+        loop.run_until_complete(delete_all())
+
+    async def delete_msg(self, msg_id, thread=None, key=None) -> bool:
+        try:
+            return await self._telegram(lambda: self._bot.delete_message(
+                chat_id=self.cfg.work_group_chat_id, message_id=msg_id,
+            ))
+        except BaseException as ex:
+            ex_msg = str(ex)
+            if any(word in ex_msg for word in _ignored_messages):
+                return False
+            await self.send_error(ex, thread)
+        finally:
+            self._msgs.delete(key)
+            print(f"delete msg with={key}")

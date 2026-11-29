@@ -1,0 +1,13 @@
+.git
+.idea
+.py
+js
+sh
+go
+web/node_modules
+web/.nuxt
+web/.output
+**/__pycache__
+**/*.pyc
+**/.DS_Store
+agent/shell2http

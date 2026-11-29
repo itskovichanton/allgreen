@@ -1,0 +1,19 @@
+# noinspection PyPackageRequirements
+from src.mybootstrap_core_itskovichanton.app import Application
+from src.mybootstrap_core_itskovichanton.logger import LoggerService
+from src.mybootstrap_ioc_itskovichanton.ioc import bean
+
+from src.allgreen.alerts.backend.usecase.deploy_control_panel import DeployControlPanel
+from src.allgreen.alerts.backend.usecase.telegrambot import TelegramBotClient
+from src.allgreen.alerts.frontend.server import Server
+
+
+@bean
+class AlertsApp(Application):
+    server: Server
+    logger_service: LoggerService
+    control_panel: DeployControlPanel
+    tg: TelegramBotClient
+
+    def run(self):
+        self.server.start()

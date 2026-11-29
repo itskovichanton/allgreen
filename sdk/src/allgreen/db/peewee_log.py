@@ -1,12 +1,12 @@
-"""Хук Peewee: каждый execute_sql пишется в файловый JSON-логгер сервиса."""
+"""Peewee hook: every execute_sql call is written to the service file logger."""
 import time
 
 from peewee import SENTINEL
 
 
 def install_peewee_sql_log(database, logger_service, logger_name: str = "peewee"):
-    """Пишет каждый SQL Peewee в файл логов сервиса: {logger_name}-{app}.txt."""
-    if getattr(database, "_mb_peewee_sql_log", False):
+    """Log each Peewee SQL statement as JSON through the service logger."""
+    if getattr(database, "_sql_log_installed", False):
         return
     logger = logger_service.get_file_logger(logger_name)
     original = database.execute_sql
@@ -30,7 +30,7 @@ def install_peewee_sql_log(database, logger_service, logger_name: str = "peewee"
         return cursor
 
     database.execute_sql = execute_sql
-    database._mb_peewee_sql_log = True
+    database._sql_log_installed = True
 
 
 def _elapsed_ms(started: float) -> int:

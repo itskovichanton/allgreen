@@ -1,0 +1,105 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: allgreen
+      POSTGRES_PASSWORD: allgreen
+      POSTGRES_DB: allgreen
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres/init.sql:/docker-entrypoint-initdb.d/02-admin.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U allgreen -d allgreen"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+
+  serviceapi:
+    image: itskovichanton/allgreen-serviceapi:${TAG:-latest}
+    build:
+      context: .
+      dockerfile: deploy/python.Dockerfile
+      args:
+        SERVICE: serviceapi
+    environment: &backend
+      SERVICE: serviceapi
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: allgreen
+      PGPASSWORD: allgreen
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      JWT_SECRET: allgreen
+      SERVICEAPI_AUTH_USER: serviceapi
+      SERVICEAPI_AUTH_PASSWORD: allgreen
+      ADMINAPI_AUTH_USER: adminapi
+      ADMINAPI_AUTH_PASSWORD: allgreen
+      ADMINAPI_URL: http://adminapi:8082
+      SERVICEAPI_URL: http://serviceapi:8081
+      ALERTS_URL: http://alerts:8084
+      AGENT_USER: agent
+      AGENT_PASSWORD: allgreen
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  adminapi:
+    image: itskovichanton/allgreen-adminapi:${TAG:-latest}
+    build:
+      context: .
+      dockerfile: deploy/python.Dockerfile
+      args:
+        SERVICE: adminapi
+    environment:
+      <<: *backend
+      SERVICE: adminapi
+    ports:
+      - "8082:8082"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  alerts:
+    image: itskovichanton/allgreen-alerts:${TAG:-latest}
+    build:
+      context: .
+      dockerfile: deploy/python.Dockerfile
+      args:
+        SERVICE: alerts
+    environment:
+      <<: *backend
+      SERVICE: alerts
+      TELEGRAM_TOKEN: ${TELEGRAM_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+    ports:
+      - "8084:8084"
+    depends_on:
+      redis:
+        condition: service_started
+
+  web:
+    image: itskovichanton/allgreen-web:${TAG:-latest}
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    environment:
+      NUXT_PUBLIC_SERVICE_API_URL: ${PUBLIC_SERVICE_API_URL:-http://localhost:8081}
+      NUXT_PUBLIC_ADMIN_API_URL: ${PUBLIC_ADMIN_API_URL:-http://localhost:8082}
+      NUXT_PUBLIC_SENTRY_URL: ${PUBLIC_SENTRY_URL:-}
+    ports:
+      - "3000:3000"
+    depends_on:
+      - serviceapi
+      - adminapi
+
+volumes:
+  pgdata:

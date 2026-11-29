@@ -1,0 +1,213 @@
+import type { DeployInfo } from '~/types/deploy'
+
+const REFRESH_MS = 10 * 60 * 1000
+
+export type ServiceCardModel = {
+    key: string
+    title: string
+    /** Техническое имя для адреса страницы. */
+    serviceName: string
+    /** Имя в скобках рядом с заголовком, если оно отличается от названия. */
+    name: string
+    description: string
+    env: string
+    serviceType: string
+    author: string
+    category: string
+    countryCode: string
+    countryName: string
+    port: string
+    portStatus: string
+    listening: boolean | null
+    url: string
+    searchText: string
+}
+
+function asText(value: unknown): string {
+    if (typeof value === 'string') return value.trim()
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+    return ''
+}
+
+function collectText(value: unknown, out: string[]) {
+    if (value == null) return
+    if (typeof value === 'string' || typeof value === 'number') {
+        const text = asText(value)
+        if (text) out.push(text)
+        return
+    }
+    if (Array.isArray(value)) {
+        for (const item of value) collectText(item, out)
+        return
+    }
+    if (typeof value === 'object') {
+        for (const item of Object.values(value as Record<string, unknown>)) collectText(item, out)
+    }
+}
+
+function machineText(machine: DeployInfo['machine']): string {
+    if (!machine) return ''
+    if (typeof machine === 'string') return machine.trim()
+    return asText(machine.ip) || asText(machine.name)
+}
+
+export function isPortListening(status: string): boolean | null {
+    const normalized = status.trim().toUpperCase()
+    if (!normalized) return null
+    if (normalized === 'LISTEN' || normalized === 'LISTENING') return true
+    return false
+}
+
+export function toServiceCard(raw: DeployInfo, index: number): ServiceCardModel {
+    const service = raw.service ?? undefined
+    const name = asText(raw.name) || asText(service?.name)
+    const title = asText(service?.title) || name || 'Без названия'
+    const description = asText(service?.description)
+    const countryCode = asText(service?.country?.strid).toLowerCase()
+    const countryName = asText(service?.country?.name)
+    const portStatus = asText(raw.port_status)
+    const url = asText(raw.internal_url) || asText(raw.url)
+    const texts: string[] = []
+    collectText(raw, texts)
+    const machine = machineText(raw.machine)
+    if (machine) texts.push(machine)
+
+    return {
+        key: asText(raw.systemd_name) || `${name}:${machine}:${asText(raw.port)}:${index}`,
+        title,
+        serviceName: name,
+        name: name && name !== title ? name : '',
+        description,
+        env: asText(raw.env),
+        serviceType: asText(raw.service_type),
+        author: asText(raw.author),
+        category: asText(service?.category?.name),
+        countryCode,
+        countryName,
+        port: asText(raw.port),
+        portStatus,
+        listening: isPortListening(portStatus),
+        url,
+        searchText: texts.join('\n').toLowerCase(),
+    }
+}
+
+export function extractDeploys(data: unknown): DeployInfo[] {
+    if (Array.isArray(data)) return data as DeployInfo[]
+    if (!data || typeof data !== 'object') return []
+    const record = data as Record<string, unknown>
+    if (Array.isArray(record.deploys)) return record.deploys as DeployInfo[]
+    if (Array.isArray(record.result)) return record.result as DeployInfo[]
+    const nested = record.result
+    if (nested && typeof nested === 'object' && Array.isArray((nested as Record<string, unknown>).deploys)) {
+        return (nested as { deploys: DeployInfo[] }).deploys
+    }
+    return []
+}
+
+const LIST_CACHE_KEY = 'allgreen-service-info-list'
+
+type ListCache = {
+    items: ServiceCardModel[]
+    updatedAt: number
+}
+
+function readListCache(): ListCache | null {
+    if (!import.meta.client) return null
+    try {
+        const raw = sessionStorage.getItem(LIST_CACHE_KEY)
+        if (!raw) return null
+        const parsed = JSON.parse(raw) as ListCache
+        if (!Array.isArray(parsed?.items) || parsed.items.length === 0) return null
+        return parsed
+    } catch {
+        return null
+    }
+}
+
+function writeListCache(next: ServiceCardModel[], updatedAt: Date) {
+    if (!import.meta.client) return
+    try {
+        const payload: ListCache = { items: next, updatedAt: updatedAt.getTime() }
+        sessionStorage.setItem(LIST_CACHE_KEY, JSON.stringify(payload))
+    } catch {
+        /* квота или приватный режим — список остаётся в памяти */
+    }
+}
+
+const storedList = readListCache()
+const items = ref<ServiceCardModel[]>(storedList?.items ?? [])
+const isLoading = ref(false)
+const isRefreshing = ref(false)
+const hasLoadError = ref(false)
+const lastUpdateTime = ref<Date | null>(storedList ? new Date(storedList.updatedAt) : null)
+let requestSeq = 0
+
+export function cachedServiceCard(name: string): ServiceCardModel | null {
+    const key = name.trim().toLowerCase()
+    if (!key) return null
+    const matches = items.value.filter((item) => item.serviceName.toLowerCase() === key)
+    return matches.find((item) => item.listening === true) ?? matches[0] ?? null
+}
+
+export function useServiceInfo() {
+    const { fetchAdmin } = useAdminApi()
+    const { logout } = useAuth()
+    const { showServerError, showRequestFailed } = useToast()
+
+    async function fetchDeploys() {
+        const seq = ++requestSeq
+        const hasCachedList = items.value.length > 0
+        if (hasCachedList) isRefreshing.value = true
+        else isLoading.value = true
+        hasLoadError.value = false
+        try {
+            const response = await fetchAdmin('/deploy/search', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ filter: { env: 'prod' } }),
+            })
+            if (seq !== requestSeq) return
+            const json = await response.json().catch(() => ({}))
+            if (response.status === 403 || json?.error?.reason === 'ERRCODE_ACCESS_DENIED') {
+                const msg = json?.error?.message ?? 'Доступ запрещён'
+                const reason = json?.error?.reason
+                showServerError(msg, reason ? `Код: ${reason}` : undefined)
+                logout()
+                return
+            }
+            if (!response.ok || json?.error) {
+                const msg = json?.error?.message ?? `Ошибка ${response.status}`
+                const reason = json?.error?.reason
+                showServerError(msg, reason ? `Код: ${reason}` : undefined)
+                hasLoadError.value = true
+                return
+            }
+            const payload = json?.result ?? json
+            const next = extractDeploys(payload).map(toServiceCard)
+            const updatedAt = new Date()
+            items.value = next
+            lastUpdateTime.value = updatedAt
+            writeListCache(next, updatedAt)
+        } catch (e) {
+            if (seq !== requestSeq) return
+            hasLoadError.value = true
+            showRequestFailed('Не удалось загрузить сервисы', e)
+        } finally {
+            if (seq === requestSeq) {
+                isLoading.value = false
+                isRefreshing.value = false
+            }
+        }
+    }
+
+    return {
+        items,
+        isLoading,
+        isRefreshing,
+        hasLoadError,
+        lastUpdateTime,
+        fetchDeploys,
+        refreshMs: REFRESH_MS,
+    }
+}

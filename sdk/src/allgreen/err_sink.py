@@ -23,7 +23,7 @@ class ErrSink:
 class _Config:
     """URL AMQP из ``infra.err_queue_url``."""
 
-    err_queue_url: str = "amqp://user:password@192.168.200.178:5672"
+    err_queue_url: str = ""
 
 
 @bean(cfg=("infra", _Config, _Config()))
@@ -46,11 +46,15 @@ class ErrSinkImpl(ErrSink):
             "machine-ip": os.getenv("MACHINE_IP"),
         }
         self._from_key = md5(str(self._from))
+        url = (self.cfg.err_queue_url or "").strip()
+        self._request_batcher = None
+        if not url:
+            return
         self._request_batcher = AsyncUniqueKeyBuffer(
             flush_interval=10,
             workers=2,
             transport=RabbitMQTransport(
-                url=self.cfg.err_queue_url,
+                url=url,
                 marshaller=marshal_pickle,
                 queue_name="app-errors",
             ),
@@ -72,7 +76,9 @@ class ErrSinkImpl(ErrSink):
         await self._request_batcher.start()
 
     async def push(self, r: dict, key: str):
-        """Кладёт запись; итоговый ключ уникален в рамках инстанса приложения."""
+        """Queue one record. The key is unique for this process."""
+        if self._request_batcher is None:
+            return
         await self._request_batcher.push({
             "key": md5(f"{key}:{self._from_key}"),
             "data": r,

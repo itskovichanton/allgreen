@@ -1,0 +1,59 @@
+import dacite
+from src.mybootstrap_ioc_itskovichanton.ioc import bean
+from src.mybootstrap_mvc_itskovichanton.pipeline import ActionRunner
+from src.mybootstrap_pyauth_itskovichanton.entities import Caller
+
+from src.allgreen.serviceapi.backend.entity.common import Deploy
+from src.allgreen.serviceapi.backend.usecase.checklistapp import CheckListAppBackendUseCase
+from src.allgreen.serviceapi.backend.usecase.deploy_actions import DeployControllerUseCase
+from src.allgreen.serviceapi.backend.usecase.get_deploy_url import GetDeployUrlUseCase
+from src.allgreen.serviceapi.backend.usecase.list_deploys import ListDeploysUseCase, DeployListing
+from src.allgreen.serviceapi.backend.usecase.sentry import SentryProcessorUseCase
+from src.allgreen.serviceapi.backend.usecase.service_links import ServiceLinksUseCase
+
+
+@bean
+class Controller:
+    action_runner: ActionRunner
+    get_deploy_uc: GetDeployUrlUseCase
+    restart_deploy_uc: DeployControllerUseCase
+    list_deploys_uc: ListDeploysUseCase
+    sentry: SentryProcessorUseCase
+    checklist_app_uc: CheckListAppBackendUseCase
+    service_links_uc: ServiceLinksUseCase
+
+    async def execute_action_on_deploy(self, deploy_name: str, action: str, machine: str):
+        def execute_action(arg):
+            return self.restart_deploy_uc.execute(deploy_name, action, machine)
+
+        return await self.action_runner.run(execute_action, call=None)
+
+    async def list_deploys(self, **kwargs):
+        def preprocess(r: DeployListing):
+            for deploy in r.deploys:
+                deploy.machine = deploy.machine.ip
+            return r
+
+        def find(kwargs):
+            kwargs["filter"] = dacite.from_dict(data=kwargs["filter"], data_class=Deploy)
+            return self.list_deploys_uc.find(**kwargs)
+
+        return await self.action_runner.run(find, preprocess, call=kwargs)
+
+    async def get_internal_url(self, url: str):
+        return await self.action_runner.run(self.get_deploy_uc.compile_url, call=url)
+
+    async def process_sentry_webhook(self, data):
+        return await self.action_runner.run(self.sentry.process_webhook, call=data)
+
+    async def get_checklistapp_items(self, caller: Caller, auth: str, errors_only: bool = False):
+        return await self.action_runner.run(
+            self.checklist_app_uc.get_list,
+            call={"auth": auth, "errors_only": errors_only},
+        )
+
+    async def auth_with_pin(self, caller: Caller, **kwargs):
+        return await self.action_runner.run(self.checklist_app_uc.login, call=kwargs)
+
+    async def service_links(self):
+        return await self.action_runner.run(self.service_links_uc.build, call=None)

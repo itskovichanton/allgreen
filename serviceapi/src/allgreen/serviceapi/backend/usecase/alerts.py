@@ -1,0 +1,271 @@
+import datetime
+import json
+
+from src.mybootstrap_core_itskovichanton.redis_service import RedisService
+from src.mybootstrap_core_itskovichanton.utils import trim_string, md5
+from src.mybootstrap_ioc_itskovichanton.ioc import bean
+from src.allgreen.apis.alerts.alerts import Alerts, Alert
+
+from src.allgreen.serviceapi.backend.apis.paas import PaaS
+from src.allgreen.serviceapi.backend.entity.common import Deploy, HealthcheckResult, Machine, User
+from src.allgreen.serviceapi.backend.usecase.deploy_actions import DEPLOY_ACTION_STATUS_STARTED, DEPLOY_ACTION_STATUS_DONE, \
+    DEPLOY_ACTION_STATUS_FAILED, DEPLOY_ACTION_RESTART, DEPLOY_ACTION_STOP
+from src.allgreen.serviceapi.backend.usecase.list_deploys import ListDeploysUseCase
+from src.allgreen.serviceapi.backend.usecase.recommendations import _get_cpu_recommendations, _get_machine_resource_guttlers
+from src.allgreen.serviceapi.common.events import EVENT_DEPLOY_HEALTHCHECK_BAD, EVENT_DEPLOY_RESTARTED, \
+    EVENT_DEPLOY_STOPPED, EVENT_DEPLOY_HEALTHCHECK_FIXED, EVENT_MACHINE_HEALTHCHECK_BAD, \
+    EVENT_MACHINE_HEALTHCHECK_FIXED, EVENT_DEPLOY_HEALTHCHECK_WARNING, add_event, EVENT_DEPLOY_ERRORS_RECEIVED, \
+    EVENT_SENTRY_EVENT
+
+
+def _get_status(status: str):
+    if status == DEPLOY_ACTION_STATUS_STARTED:
+        return "начало"
+    if status == DEPLOY_ACTION_STATUS_DONE:
+        return "успех"
+    if status == DEPLOY_ACTION_STATUS_FAILED:
+        return "неуспех"
+    return status
+
+
+def _get_action(action: str):
+    if action == DEPLOY_ACTION_RESTART:
+        return "перезапуск"
+    if action == DEPLOY_ACTION_STOP:
+        return "стоп"
+    return action
+
+
+def _get_machine_title(machine: Machine):
+    return f"""
+Машина:
+ip = {machine.ip}
+имя = {machine.name}
+описание = {machine.description}
+"""
+
+
+def _get_machine_msg(machine: Machine):
+    return f"""
+Машина:
+имя = {machine.name}
+описание = {machine.description}
+окруж = {machine.env}
+доступность = {machine.info.available}
+использ.диска = {int(100 * machine.info.disk.used_perc()) if machine.info.disk else "none"}%
+использ.озу = {int(100 * machine.info.ram.used_perc()) if machine.info.ram else "none"}%
+использ.цп = {int(100 * machine.info.cpu.used_perc()) if machine.info.cpu else "none"}%
+самый тяжелый для цп процесс = {machine.info.cpu.stressing_process if machine.info.cpu else "none"},
+тест соединения = {str(machine.info.connection_error) if machine.info.connection_error else "OK"}
+"""
+
+
+_default_recipients = [User(username="adminbot", id=-100, user_role="admin", name="adminbot")]
+
+
+def _get_error_details(data):
+    try:
+        data.pop("t")
+        data.get("request").pop("request_headers")
+        data.get("response").pop("response_headers")
+    except:
+        ...
+    return str(data)
+
+
+def _get_recipients(recipients: list[User]):
+    return [f"{tm.telegram_username or tm.name or tm.username} ({tm.user_role})" for tm in
+            recipients] or _default_recipients
+
+
+def _get_deploy_healthcheck_msg(healthcheck_result: HealthcheckResult):
+    return "\n".join(
+        [f"Проверка: {f['checker']}\n\nРезультат:\n{f['output']}" for f in healthcheck_result.get_fails()])
+
+
+def _get_deploy_healthcheck_warning(healthcheck_result: HealthcheckResult):
+    return "\n".join(
+        [f"Проверка: {f['checker']}\n\nРезультат:\n{f['output']}" for f in healthcheck_result.get_warnings()])
+
+
+def _sql_query(message):
+    if isinstance(message, str):
+        message = json.loads(message)
+    if not isinstance(message, dict):
+        return None
+    query = message.get("query")
+    if not isinstance(query, str) or not query.strip():
+        return None
+    if query.lstrip().startswith("{"):
+        inner = json.loads(query)
+        if isinstance(inner, dict) and isinstance(inner.get("query"), str):
+            query = inner["query"]
+    return query.strip()
+
+
+def _retrieve_err_msg(a):
+    try:
+        message = a.get("message")
+        if message:
+            for s in ("Exception", "Error"):
+                index = message.rfind(s)
+                if index >= 0:
+                    return message[2 + len(s) + index:]
+        response = a.get("response")
+        if response:
+            body = response.get("body")
+            if body:
+                if isinstance(body, str):
+                    body = json.loads(body)
+                err = body.get("error")
+                if err:
+                    return err.get("message")
+    except:
+        ...
+    return str(a)
+
+
+_PUSH_INTERVAL = datetime.timedelta(minutes=5)
+
+
+@bean(enabled=("alerts.enabled", bool, False))
+class Alerts:
+    alerts: Alerts
+    paas_api: PaaS
+    list_deploys_uc: ListDeploysUseCase
+    rds: RedisService
+
+    def send_to_machine_team(self, subject, ip, message, thread=None, level=0):
+        self.alerts.send(Alert(subject=subject,
+                               ttl_sec=60,
+                               key=f"machine-healthcheck:{ip}",
+                               thread=thread,
+                               level=level,
+                               message=message,
+                               recipients=_get_recipients(self.paas_api.get_machine_team(ip) or _default_recipients)),
+                         )
+
+    def send_to_deploy_team(self, subject, deploy: Deploy, message, level=1):
+        key = f"deploy-healthcheck:{deploy.machine.ip}:{deploy.systemd_name}:{md5(message)}"
+        if not self._can_push(key):
+            return
+        teammates = self.paas_api.get_service_team(deploy.name) or _default_recipients
+        machine_title = _get_machine_title(deploy.machine) if deploy.machine else ""
+        self.alerts.send(Alert(subject=f"{subject} ({deploy.systemd_name})",
+                               ttl_sec=60,
+                               key=key,
+                               level=level,
+                               message=f"Отчет:\n{trim_string(message, limit=2000)}\n{machine_title}".strip(),
+                               thread=deploy.machine.country,
+                               recipients=_get_recipients(teammates)),
+                         )
+        self._last_pushed_keys.set(key, datetime.datetime.now().isoformat())
+
+    def _can_push(self, key: str) -> bool:
+        last = self._last_pushed_keys.get(key)
+        if not last:
+            return True
+        return datetime.datetime.now() - datetime.datetime.fromisoformat(last) >= _PUSH_INTERVAL
+
+    def _seen_recently(self, key: str, interval: datetime.timedelta) -> bool:
+        now = datetime.datetime.now()
+        last = self._last_times.get(key)
+        if last and now - last < interval:
+            return True
+        self._last_times[key] = now
+        return False
+
+    def _on_healthcheck_bad(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
+        self.send_to_deploy_team(subject=f"Healthcheck деплоя '{deploy.get_name()}' показал плохое здоровье",
+                                 message=_get_deploy_healthcheck_msg(healthcheck_result),
+                                 deploy=deploy,
+                                 level=1)
+
+    def _on_healthcheck_fixed(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
+        self.send_to_deploy_team(subject=f"Healthcheck восстановился для деплоя '{deploy.get_name()}'",
+                                 message=_get_deploy_healthcheck_msg(healthcheck_result),
+                                 deploy=deploy,
+                                 level=1)
+
+    def _on_deploy_action_finished(self, deploy: Deploy, action: str, machine: Machine | str, status: str, err=None):
+        self.send_to_deploy_team(subject=f"Действие '{_get_action(action)}' с деплоем '{deploy.get_name()}'",
+                                 message=f"Статус действия: {_get_status(status)}\nОшибка: {err}\n\nМашина: {machine.ip}",
+                                 deploy=deploy,
+                                 level=1)
+
+    def _on_machine_healthcheck_bad(self, symptoms: set, machine: Machine):
+        if not self.enabled:
+            return
+        self.send_to_machine_team(subject=f"Healthcheck машины {machine.ip} показал плохое здоровье",
+                                  thread=machine.country,
+                                  message=f"Симптомы: {symptoms}\n"
+                                          f"{_get_machine_msg(machine)}\n"
+                                          f"{_get_cpu_recommendations(machine.info.cpu.full_info if machine.info.cpu else None)}\n\n"
+                                          f"{_get_machine_resource_guttlers(machine.info.guttlers) if machine.info else None}\n",
+                                  ip=machine.ip,
+                                  level=1)
+
+    def _on_machine_healthcheck_fixed(self, machine: Machine):
+        self.send_to_machine_team(subject=f"Healthcheck машины {machine.ip} нормализовал здоровье",
+                                  thread=machine.country,
+                                  message=_get_machine_msg(machine),
+                                  ip=machine.ip,
+                                  level=1)
+
+    def _on_deploy_healthcheck_warning(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
+        if not self.enabled:
+            return
+        self.send_to_deploy_team(subject=f"Деплой '{deploy.get_name()}' показал предупреждение",
+                                 message=_get_deploy_healthcheck_warning(healthcheck_result),
+                                 deploy=deploy,
+                                 level=1)
+
+    def _on_deploy_error_received(self, sender, data, project: HealthcheckResult):
+        if not self.enabled:
+            return
+        try:
+            q = _sql_query(data.get("message"))
+        except Exception:
+            q = None
+        if q and self._seen_recently(f"sql-query:{q}", _PUSH_INTERVAL):
+            return
+
+        msg = _retrieve_err_msg(data).strip()
+        key = ("on_deploy_error_received:" +
+               (f'{sender["systemd-unit"]}-{sender["machine-ip"]}-{sender["app-name"]}-{msg}'))
+        last_time = self._last_times.get(key)
+        nowtime = datetime.datetime.now()
+        if last_time and (nowtime - last_time < datetime.timedelta(minutes=project.time_treshold_min)):
+            return
+        self._last_times[key] = nowtime
+
+        deploy = self.list_deploys_uc.find_by_unit(sender["systemd-unit"], sender["machine-ip"], light=True)
+        deploy.name = sender['app-name']
+        deploy.prepare()
+        self.send_to_deploy_team(
+            subject=f"Деплой {deploy.get_name()} прислал отчет", deploy=deploy, message=_get_error_details(data),
+            level=1,
+        )
+
+    def _on_sentry_event_received(self, data):
+        print(data)
+        # self.send_to_deploy_team(
+        #     subject=f"Деплой {deploy.get_name()} прислал отчет", deploy=deploy,
+        #     message=_get_error_details(data),
+        #     level=1,
+        # )
+
+    def init(self, **kwargs):
+        self._last_times = {}
+        self._last_pushed_keys = self.rds.make_map(
+            value_class=str, hname="alert_last_pushed", deserializer=lambda _vc, value: value,
+        )
+        add_event(self._on_deploy_healthcheck_warning, EVENT_DEPLOY_HEALTHCHECK_WARNING)
+        add_event(self._on_machine_healthcheck_bad, EVENT_MACHINE_HEALTHCHECK_BAD)
+        add_event(self._on_machine_healthcheck_fixed, EVENT_MACHINE_HEALTHCHECK_FIXED)
+        add_event(self._on_healthcheck_bad, EVENT_DEPLOY_HEALTHCHECK_BAD)
+        add_event(self._on_healthcheck_fixed, EVENT_DEPLOY_HEALTHCHECK_FIXED)
+        add_event(self._on_deploy_action_finished, EVENT_DEPLOY_STOPPED)
+        add_event(self._on_deploy_action_finished, EVENT_DEPLOY_RESTARTED)
+        add_event(self._on_deploy_error_received, EVENT_DEPLOY_ERRORS_RECEIVED)
+        add_event(self._on_sentry_event_received, EVENT_SENTRY_EVENT)

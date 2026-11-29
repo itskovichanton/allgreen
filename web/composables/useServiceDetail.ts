@@ -1,0 +1,383 @@
+import type { DeployInfo, DeployService } from '~/types/deploy'
+import { cachedServiceCard, extractDeploys, isPortListening, type ServiceCardModel } from '~/composables/useServiceInfo'
+
+export type ServiceDetail = {
+    serviceName: string
+    title: string
+    displayName: string
+    description: string
+    category: string
+    countryCode: string
+    env: string
+    serviceType: string
+    author: string
+    createdAt: string
+    gitlabUrl: string
+    sentryUrl: string
+    adminUrl: string
+    systemdName: string
+    machine: string
+    longread: string
+    port: string
+    portStatus: string
+    listening: boolean | null
+    pid: string
+    lastStart: string
+    runStatus: string
+    runActive: string
+    runLoad: string
+    team: TeamMemberCard[]
+    teamLoaded: boolean
+}
+
+export type ServiceFile = {
+    name: string
+    size: number
+}
+
+export type TeamMemberCard = {
+    name: string
+    role: string
+    serviceRole: string
+    email: string
+    additionalContact: string
+    telegramUsername: string
+}
+
+function sentryIssuesUrl(projectId: unknown): string {
+    const id = text(projectId)
+    const base = String(useRuntimeConfig().public.sentryUrl || '').replace(/\/$/, '')
+    if (!id || !base) return ''
+    return `${base}?project=${encodeURIComponent(id)}`
+}
+
+function text(value: unknown): string {
+    if (typeof value === 'string') return value.trim()
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+    return ''
+}
+
+function machineText(machine: DeployInfo['machine']): string {
+    if (!machine) return ''
+    if (typeof machine === 'string') return machine.trim()
+    return text(machine.ip) || text(machine.name)
+}
+
+function parseTeam(value: unknown): TeamMemberCard[] {
+    if (!Array.isArray(value)) return []
+    const members: TeamMemberCard[] = []
+    for (const item of value) {
+        if (!item || typeof item !== 'object') continue
+        const record = item as Record<string, unknown>
+        const account = record.account && typeof record.account === 'object'
+            ? record.account as Record<string, unknown>
+            : {}
+        const member: TeamMemberCard = {
+            name: text(account.name),
+            role: text(account.role),
+            serviceRole: text(record.service_role),
+            email: text(record.email) || text(account.email),
+            additionalContact: text(record.additional_contact) || text(account.additional_contact),
+            telegramUsername: text(record.telegram_username) || text(account.telegram_username),
+        }
+        if (member.name || member.role || member.serviceRole || member.email || member.additionalContact || member.telegramUsername) {
+            members.push(member)
+        }
+    }
+    return members
+}
+
+function parseFiles(value: unknown): ServiceFile[] {
+    if (!Array.isArray(value)) return []
+    const files: ServiceFile[] = []
+    for (const item of value) {
+        if (!item || typeof item !== 'object') continue
+        const name = text((item as Record<string, unknown>).name)
+        if (!name || name.startsWith('/') || name.split('/').some((part) => !part || part === '.' || part === '..')) continue
+        const sizeRaw = (item as Record<string, unknown>).size
+        const size = typeof sizeRaw === 'number' && Number.isFinite(sizeRaw) ? sizeRaw : 0
+        files.push({ name, size })
+    }
+    return files
+}
+
+function asService(value: unknown): DeployService | null {
+    if (!value || typeof value !== 'object') return null
+    return value as DeployService
+}
+
+function pickService(data: unknown, name: string): DeployService | null {
+    if (Array.isArray(data)) {
+        const services = data.map(asService).filter((item): item is DeployService => Boolean(item))
+        return services.find((item) => text(item.name).toLowerCase() === name.toLowerCase()) ?? services[0] ?? null
+    }
+    if (!data || typeof data !== 'object') return null
+    const record = data as Record<string, unknown>
+    if (Array.isArray(record.services)) return pickService(record.services, name)
+    if ('name' in record || 'longread' in record || 'title' in record) return asService(data)
+    return null
+}
+
+function buildDetail(name: string, deploy: DeployInfo | null, service: DeployService | null): ServiceDetail {
+    const merged = service ?? deploy?.service ?? null
+    const title = text(merged?.title) || text(deploy?.name) || name
+    const serviceName = text(deploy?.name) || text(merged?.name) || name
+    const portStatus = text(deploy?.port_status)
+    return {
+        serviceName,
+        title,
+        displayName: serviceName && serviceName !== title ? serviceName : '',
+        description: text(merged?.description),
+        category: text(merged?.category?.name),
+        countryCode: text(merged?.country?.strid).toLowerCase(),
+        env: text(deploy?.env),
+        serviceType: text(deploy?.service_type),
+        author: text(deploy?.author),
+        createdAt: text(merged?.created_at),
+        gitlabUrl: text(merged?.gitlab_url),
+        sentryUrl: sentryIssuesUrl(merged?.gitlab_project_id),
+        adminUrl: text(deploy?.internal_url) || text(deploy?.url),
+        systemdName: text(deploy?.systemd_name),
+        machine: machineText(deploy?.machine),
+        longread: text(merged?.longread),
+        port: text(deploy?.port),
+        portStatus,
+        listening: isPortListening(portStatus),
+        pid: text(deploy?.pid),
+        lastStart: text(deploy?.last_start),
+        runStatus: text(deploy?.status),
+        runActive: text(deploy?.active),
+        runLoad: text(deploy?.load),
+        team: parseTeam(service?.team ?? deploy?.service?.team ?? deploy?.team),
+        teamLoaded: true,
+    }
+}
+
+const detailByName = new Map<string, ServiceDetail>()
+
+function detailFromCard(card: ServiceCardModel): ServiceDetail {
+    return {
+        serviceName: card.serviceName,
+        title: card.title,
+        displayName: card.name,
+        description: card.description,
+        category: card.category,
+        countryCode: card.countryCode,
+        env: card.env,
+        serviceType: card.serviceType,
+        author: card.author,
+        createdAt: '',
+        gitlabUrl: '',
+        sentryUrl: '',
+        adminUrl: card.url,
+        systemdName: '',
+        machine: '',
+        longread: '',
+        port: card.port,
+        portStatus: card.portStatus,
+        listening: card.listening,
+        pid: '',
+        lastStart: '',
+        runStatus: '',
+        runActive: '',
+        runLoad: '',
+        team: [],
+        teamLoaded: false,
+    }
+}
+
+function cachedDetail(name: string): ServiceDetail | null {
+    const key = name.trim().toLowerCase()
+    if (!key) return null
+    return detailByName.get(key) ?? null
+}
+
+export function useServiceDetail(serviceName: Ref<string>) {
+    const { fetchAdmin } = useAdminApi()
+    const { logout } = useAuth()
+    const { showServerError, showRequestFailed } = useToast()
+
+    const detail = ref<ServiceDetail | null>(null)
+    const files = ref<ServiceFile[]>([])
+    const downloading = ref<string | null>(null)
+    const isLoading = ref(false)
+    const isRefreshing = ref(false)
+    const hasLoadError = ref(false)
+    const notFound = ref(false)
+    const pendingAction = ref<'restart' | 'stop' | null>(null)
+
+    let requestSeq = 0
+
+    async function readJson(response: Response): Promise<Record<string, unknown>> {
+        const json = await response.json().catch(() => ({}))
+        if (response.status === 403 || json?.error?.reason === 'ERRCODE_ACCESS_DENIED') {
+            const msg = json?.error?.message ?? 'Доступ запрещён'
+            const reason = json?.error?.reason
+            showServerError(msg, reason ? `Код: ${reason}` : undefined)
+            logout()
+            throw new Error('access-denied')
+        }
+        if (!response.ok || json?.error) {
+            const msg = json?.error?.message ?? `Ошибка ${response.status}`
+            const reason = json?.error?.reason
+            showServerError(msg, reason ? `Код: ${reason}` : undefined)
+            const handled = new Error(msg)
+            handled.name = 'HandledApiError'
+            throw handled
+        }
+        return json
+    }
+
+    function primeFromCache(name: string) {
+        const known = cachedDetail(name) ?? (() => {
+            const card = cachedServiceCard(name)
+            return card ? detailFromCard(card) : null
+        })()
+        const currentName = detail.value?.serviceName.trim().toLowerCase() ?? ''
+        if (known) {
+            if (currentName !== name.toLowerCase()) detail.value = known
+            notFound.value = false
+            return
+        }
+        if (currentName && currentName !== name.toLowerCase()) detail.value = null
+    }
+
+    async function load() {
+        const name = serviceName.value.trim()
+        const seq = ++requestSeq
+        if (!name) {
+            detail.value = null
+            files.value = []
+            notFound.value = true
+            isLoading.value = false
+            isRefreshing.value = false
+            return
+        }
+        primeFromCache(name)
+        if ((detail.value?.serviceName ?? '').trim().toLowerCase() !== name.toLowerCase()) {
+            files.value = []
+        }
+        const silent = Boolean(detail.value)
+        isRefreshing.value = silent
+        if (!silent) {
+            isLoading.value = true
+            hasLoadError.value = false
+            notFound.value = false
+        }
+        try {
+            const [deployResponse, serviceResponse] = await Promise.all([
+                fetchAdmin('/deploy/search', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ filter: { env: 'prod', name } }),
+                }),
+                fetchAdmin('/service/search', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name, short: false }),
+                }),
+            ])
+            if (seq !== requestSeq) return
+            const deployJson = await readJson(deployResponse)
+            if (seq !== requestSeq) return
+            let service: DeployService | null = null
+            try {
+                const serviceJson = await readJson(serviceResponse)
+                service = pickService(serviceJson?.result ?? serviceJson, name)
+            } catch (e) {
+                if (e instanceof Error && e.message === 'access-denied') throw e
+            }
+            if (seq !== requestSeq) return
+
+            const matched = extractDeploys(deployJson?.result ?? deployJson).filter((item) => {
+                const itemName = text(item.name) || text(item.service?.name)
+                return itemName.toLowerCase() === name.toLowerCase()
+            })
+            const deploy = matched.find((item) => isPortListening(text(item.port_status)) === true) ?? matched[0] ?? null
+            if (!deploy && !service) {
+                detail.value = null
+                files.value = []
+                notFound.value = true
+                detailByName.delete(name.toLowerCase())
+                return
+            }
+            const next = buildDetail(name, deploy, service)
+            detail.value = next
+            detailByName.set(name.toLowerCase(), next)
+            notFound.value = false
+            hasLoadError.value = false
+            const filesResponse = await fetchAdmin(`/service/files?${new URLSearchParams({ service: name })}`)
+            if (seq !== requestSeq) return
+            const filesJson = await readJson(filesResponse)
+            if (seq !== requestSeq) return
+            files.value = parseFiles(filesJson?.result ?? filesJson)
+        } catch (e) {
+            if (seq !== requestSeq) return
+            if (e instanceof Error && e.message === 'access-denied') return
+            if (detail.value) return
+            hasLoadError.value = true
+            if (!(e instanceof Error) || e.name !== 'HandledApiError') {
+                showRequestFailed('Не удалось загрузить сервис', e)
+            }
+        } finally {
+            if (seq === requestSeq) {
+                isLoading.value = false
+                isRefreshing.value = false
+            }
+        }
+    }
+
+    async function runAction(action: 'restart' | 'stop') {
+        if (pendingAction.value) return
+        const current = detail.value
+        const deployName = current?.systemdName.trim() ?? ''
+        const machine = current?.machine.trim() ?? ''
+        if (!deployName || !machine) {
+            showServerError('Не хватает объекта ОС или машины')
+            return
+        }
+        pendingAction.value = action
+        try {
+            const params = new URLSearchParams({ deploy_name: deployName, machine })
+            const response = await fetchAdmin(`/deploy/${action}?${params}`)
+            await readJson(response)
+            await load()
+        } catch (e) {
+            if (e instanceof Error && (e.message === 'access-denied' || e.name === 'HandledApiError')) return
+            const title = action === 'restart' ? 'Не удалось перезапустить сервис' : 'Не удалось остановить сервис'
+            showRequestFailed(title, e)
+        } finally {
+            pendingAction.value = null
+        }
+    }
+
+    async function downloadFile(name: string) {
+        const service = serviceName.value.trim()
+        const fileName = name.trim()
+        if (!service || !fileName || downloading.value) return
+        downloading.value = fileName
+        try {
+            const response = await fetchAdmin(`/service/files/download?${new URLSearchParams({ service, name: fileName })}`)
+            if (!response.ok) {
+                await readJson(response)
+                return
+            }
+            const blob = await response.blob()
+            const url = URL.createObjectURL(blob)
+            const link = document.createElement('a')
+            link.href = url
+            link.download = fileName.split('/').pop() || fileName
+            document.body.appendChild(link)
+            link.click()
+            link.remove()
+            URL.revokeObjectURL(url)
+        } catch (e) {
+            if (e instanceof Error && (e.message === 'access-denied' || e.name === 'HandledApiError')) return
+            showRequestFailed('Не удалось скачать файл', e)
+        } finally {
+            downloading.value = null
+        }
+    }
+
+    return { detail, files, downloading, isLoading, isRefreshing, hasLoadError, notFound, pendingAction, load, runAction, downloadFile }
+}

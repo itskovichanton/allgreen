@@ -15,8 +15,6 @@ from src.mybootstrap_core_itskovichanton.utils import get_method_name, to_dict_d
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
 from src.mybootstrap_mvc_fastapi_itskovichanton.middleware_stats import StatsHolder
 from src.mybootstrap_mvc_itskovichanton.exceptions import CoreException
-from src.mybootstrap_pyauth_itskovichanton.backend.auth import Authentificator
-from src.mybootstrap_pyauth_itskovichanton.entities import User
 
 
 @dataclass
@@ -99,13 +97,12 @@ class HealthCheckUsecaseImpl(HealthCheckUsecase):
     """Реализация: стандартные checks, статистика HTTP и служебный пользователь doctor."""
 
     redis_service: RedisService
-    auth: Authentificator
     shell_service: ShellService
     logger_service: LoggerService
     http_middleware_stats: StatsHolder
 
     def init(self, **kwargs):
-        """Регистрирует базовые checks и тестового пользователя drhousemd."""
+        """Register the baseline process checks."""
         health = HealthCheck()
         self._health = health
         self._failed = False
@@ -118,11 +115,6 @@ class HealthCheckUsecaseImpl(HealthCheckUsecase):
         health.add_check(self._outcoming_requests_stats)
         health.add_check(self._check_redis)
         health.add_check(self._server_stats)
-        self.auth.register(
-            User(username="drhousemd", role="doctor",
-                 password="def8b02#979fc729af9ee281fed963f2defdf456277f2c24b6df3@777b1e91da", id=-21),
-            idempotent=True,
-        )
 
     def _server_stats(self):
         return True, json.dumps(self.http_middleware_stats.get(), ensure_ascii=True)

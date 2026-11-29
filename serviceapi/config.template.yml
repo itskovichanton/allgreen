@@ -1,0 +1,61 @@
+# Copy to config.yml and replace change-me before running outside Docker.
+# Docker Compose generates config.yml from the same keys via deploy/render_config.py.
+
+app:
+  version: 1.0.0
+  name: allgreen-serviceapi
+
+server:
+  host: 0.0.0.0
+  port: 8081
+
+auth:
+  username: serviceapi
+  password: change-me
+
+pgdb:
+  host: localhost
+  port: 5432
+  user: allgreen
+  password: change-me
+  database: allgreen
+
+redis:
+  host: localhost
+  port: 6379
+
+adminapi:
+  url: http://127.0.0.1:8082
+  s2s:
+    username: adminapi
+    password: change-me
+
+alerts:
+  url: http://127.0.0.1:8084
+  enabled: false
+
+agent:
+  port: 4001
+  username: agent
+  password: change-me
+
+healthcheck:
+  url: ""
+  ignore_dev_machines: true
+  ignore_dev_deploys: true
+  auth:
+    username: ""
+    password: ""
+
+jwt-generator:
+  secret: change-me
+
+sentry:
+  host: ""
+
+infra:
+  webui_on: false
+  err_queue_url: ""
+
+dev: {}
+prod: {}

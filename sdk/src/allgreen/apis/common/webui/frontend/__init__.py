@@ -1,1 +1,1 @@
-"""Пакет frontend webui: обёртка монтирования mbulakui в FastAPI."""
+"""Пакет frontend webui: обёртка монтирования allgreen-adminui в FastAPI."""

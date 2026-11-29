@@ -1,0 +1,95 @@
+import time
+from dataclasses import dataclass
+from typing import Protocol
+
+from paprika import singleton
+from peewee import PostgresqlDatabase
+from src.allgreen.db.peewee_log import install_peewee_sql_log
+from src.mybootstrap_core_itskovichanton.logger import LoggerService
+from src.mybootstrap_ioc_itskovichanton.ioc import bean
+
+from src.allgreen.adminapi.backend.repo.schema import (
+    AuditMsgM,
+    CountryM,
+    DictUserPermissionM,
+    DictUserStatusM,
+    QuickAccessM,
+    ServiceCategoryM,
+    ServiceM,
+    UserM,
+    UserPermissionM,
+    UserServiceRolesM,
+    database,
+)
+
+
+class DB(Protocol):
+
+    def get(self) -> PostgresqlDatabase:
+        ...
+
+    def get_psycopg2_connection(self):
+        ...
+
+    def exec_sql(self, query, params) -> list[dict]:
+        ...
+
+
+@dataclass
+class _Config:
+    user: str
+    password: str
+    host: str = "localhost"
+    port: int = 5432
+    database: str = "allgreen_admin"
+
+
+@bean(cfg=("pgdb", _Config))
+class DBImpl(DB):
+    logger_service: LoggerService
+
+    def init(self, **kwargs):
+        database.init(
+            self.cfg.database,
+            host=self.cfg.host,
+            port=self.cfg.port,
+            user=self.cfg.user,
+            password=self.cfg.password,
+        )
+        install_peewee_sql_log(database, self.logger_service)
+        _connect(database)
+        database.create_tables([
+            ServiceCategoryM, CountryM, DictUserPermissionM, DictUserStatusM, ServiceM, UserM,
+            UserPermissionM, UserServiceRolesM, AuditMsgM, QuickAccessM,
+        ], safe=True)
+
+    @singleton
+    def get(self) -> PostgresqlDatabase:
+        return database
+
+    @singleton
+    def get_psycopg2_connection(self):
+        database.connect(reuse_if_open=True)
+        return database.connection()
+
+    def exec_sql(self, query, params) -> list[dict]:
+        result = []
+        qr = self.get().execute_sql(sql=query, params=params)
+        for r in qr:
+            row = {}
+            for i in range(len(qr.description)):
+                row[qr.description[i].name] = r[i]
+            result.append(row)
+        return result
+
+
+def _connect(database):
+    last = None
+    for _ in range(30):
+        try:
+            database.connect(reuse_if_open=True)
+            return
+        except Exception as ex:
+            last = ex
+            time.sleep(1)
+    raise last

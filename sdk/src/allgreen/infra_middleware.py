@@ -14,7 +14,6 @@ from starlette.middleware.cors import CORSMiddleware
 
 from src.allgreen.apis.common.hc.frontend.support import HealthcheckFastAPISupport
 from src.allgreen.apis.common.paas.frontend.support import PaasFastAPISupport
-from src.allgreen.apis.common.webui.frontend.support import WebUIFastAPISupport
 from src.allgreen.err_sink import ErrSink
 from src.allgreen.lifecycle import Lifecycle
 
@@ -27,7 +26,7 @@ def _calc_key(r):
                                      str(r['response']['body'])]), limit=1000))
 
 
-@bean(webui_on=("infra.webui_on", bool, True))
+@bean(webui_on=("infra.webui_on", bool, False))
 class InfraFastAPISupport:
     """
     Общая infra FastAPI: healthcheck, errors, CORS, http-лог, webui-админка.
@@ -38,7 +37,6 @@ class InfraFastAPISupport:
 
     hc_support: HealthcheckFastAPISupport
     paas_support: PaasFastAPISupport
-    webui_support: WebUIFastAPISupport
     logger_service: LoggerService
     config_service: ConfigService
     error_handler_fast_api_support: ErrorHandlerFastAPISupport
@@ -54,7 +52,7 @@ class InfraFastAPISupport:
         self.hc_support.mount(fast_api)
         self.paas_support.mount(fast_api)
         if self.webui_on:
-            self.webui_support.mount(fast_api)
+            self._webui().mount(fast_api)
 
             @fast_api.on_event("startup")
             async def _auto_mount_webui():
@@ -83,8 +81,14 @@ class InfraFastAPISupport:
         key = id(fast_api)
         if key in self._ui_mounted_apps:
             return
-        self.webui_support.mount_ui(fast_api)
+        self._webui().mount_ui(fast_api)
         self._ui_mounted_apps.add(key)
+
+    def _webui(self):
+        from src.mybootstrap_core_itskovichanton.di import injector
+
+        from src.allgreen.apis.common.webui.frontend.support import WebUIFastAPISupport
+        return injector().inject(WebUIFastAPISupport)
 
     async def _on_request_processed(self, r: dict):
         response_code = r['response']['response_code']

@@ -1,30 +1,23 @@
-"""
-Точка входа тестового UI mbulakui.
-
-Запуск:
-  python main.py
-  (из корня репозитория или через IntelliJ Run Configuration)
-"""
-
-from __future__ import annotations
+"""Demo admin UI. Run from this directory: python main.py"""
 
 import sys
 from pathlib import Path
 
 
-def _bootstrap_sys_path() -> None:
-    """Добавляет корень репозитория в sys.path, чтобы работали импорты src.mbulakui.*."""
-    repo_root = Path(__file__).resolve().parent
-    path_str = str(repo_root)
-    if path_str not in sys.path:
-        sys.path.insert(0, path_str)
+def _bootstrap() -> None:
+    here = Path(__file__).resolve().parent
+    repo = here.parent
+    for path in (here, repo / "sdk"):
+        entry = str(path)
+        if entry not in sys.path:
+            sys.path.insert(0, entry)
 
 
-_bootstrap_sys_path()
+_bootstrap()
 
 from src.mybootstrap_core_itskovichanton.di import injector  # noqa: E402
 
-from adminui.src.allgreen.serviceadminui.test.app import UITestApp  # noqa: E402
+from src.allgreen.adminui.test.app import UITestApp  # noqa: E402
 
 
 def main() -> None:
