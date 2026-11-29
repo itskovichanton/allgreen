@@ -1,4 +1,4 @@
-"""Копии materials/paas: сбор с prod-деплоев и раздача фронту."""
+"""materials/paas copies: collect from prod deploys and serve to the frontend."""
 
 import hashlib
 from datetime import datetime
@@ -67,7 +67,7 @@ def _file_sha256(path: Path) -> str:
 
 
 def _same_sha256(path: Path, remote_sha: object) -> bool:
-    """Локальный файл уже совпадает с sha256 из списка сервиса."""
+    """Local file already matches sha256 from the service file list."""
     if not isinstance(remote_sha, str) or not path.is_file():
         return False
     digest = remote_sha.strip().lower()
@@ -78,7 +78,7 @@ def _same_sha256(path: Path, remote_sha: object) -> bool:
 
 @bean
 class ServiceFilesUseCaseImpl(ServiceFilesUseCase):
-    """Раз в 20 минут забирает /paas/files у prod-деплоев в service-files."""
+    """Every 20 minutes pulls /paas/files from prod deploys into service-files."""
 
     service_api: ServiceApi
     config_service: ConfigService
@@ -100,7 +100,7 @@ class ServiceFilesUseCaseImpl(ServiceFilesUseCase):
         self._authorize(session)
         dest = self._service_dir(service)
         if dest is None:
-            raise CoreException(message="сервис не найден", reason=_NOT_FOUND)
+            raise CoreException(message="service not found", reason=_NOT_FOUND)
         if not dest.is_dir():
             return []
         files = []
@@ -115,7 +115,7 @@ class ServiceFilesUseCaseImpl(ServiceFilesUseCase):
         self._authorize(session)
         target = self._resolve(service, name)
         if target is None or not target.is_file():
-            raise CoreException(message="файл не найден", reason=_NOT_FOUND)
+            raise CoreException(message="file not found", reason=_NOT_FOUND)
         return str(target)
 
     def _authorize(self, session: Session):
@@ -125,9 +125,9 @@ class ServiceFilesUseCaseImpl(ServiceFilesUseCase):
     def _check_sync(self):
         if self._last_error and not self._last_ok:
             return False, self._last_error
-        ok = self._last_ok or "ещё не было"
-        err = self._last_error or "нет"
-        return True, f"последний успешный проход: {ok}; ошибка: {err}"
+        ok = self._last_ok or "never yet"
+        err = self._last_error or "none"
+        return True, f"last successful run: {ok}; error: {err}"
 
     @threaded
     @repeat(interval=_SYNC_INTERVAL_SEC)
@@ -137,7 +137,7 @@ class ServiceFilesUseCaseImpl(ServiceFilesUseCase):
             self._sync_once()
         except (Exception, CoreException) as ex:
             self._last_error = str(ex)
-            self._logger.exception("сбор файлов сервисов не удался")
+            self._logger.exception("service file sync failed")
             return
         self._last_ok = datetime.now().isoformat(timespec="seconds")
         self._last_error = None
@@ -157,22 +157,22 @@ class ServiceFilesUseCaseImpl(ServiceFilesUseCase):
             try:
                 self._pull(name, deploy)
             except (Exception, CoreException):
-                self._logger.exception("файлы сервиса %s пропущены", name)
+                self._logger.exception("service files for %s skipped", name)
 
     def _pull(self, name: str, deploy: Deploy):
         base = _base_url(deploy)
         response = self._session.get(f"{base}/paas/files", timeout=20)
         if response.status_code != 200:
-            self._logger.info("пропуск %s: /paas/files ответил %s", name, response.status_code)
+            self._logger.info("skipping %s: /paas/files returned %s", name, response.status_code)
             return
         try:
             payload = response.json()
         except Exception:
-            self._logger.info("пропуск %s: /paas/files не json", name)
+            self._logger.info("skipping %s: /paas/files response is not json", name)
             return
         remote = payload.get("files") if isinstance(payload, dict) else None
         if not isinstance(remote, list):
-            self._logger.info("пропуск %s: нет списка files", name)
+            self._logger.info("skipping %s: no files list", name)
             return
 
         dest = self._service_dir(name)
@@ -196,14 +196,14 @@ class ServiceFilesUseCaseImpl(ServiceFilesUseCase):
                 quoted = "/".join(quote(part) for part in rel.split("/"))
                 file_response = self._session.get(f"{base}/paas/files/{quoted}", timeout=60)
                 if file_response.status_code != 200:
-                    self._logger.info("пропуск файла %s/%s: %s", name, rel, file_response.status_code)
+                    self._logger.info("skipping file %s/%s: %s", name, rel, file_response.status_code)
                     continue
                 target.parent.mkdir(parents=True, exist_ok=True)
                 tmp = target.with_name(target.name + ".part")
                 tmp.write_bytes(file_response.content)
                 tmp.replace(target)
             except (Exception, CoreException):
-                self._logger.exception("файл %s/%s пропущен", name, rel)
+                self._logger.exception("file %s/%s skipped", name, rel)
 
         for path in list(dest.rglob("*")):
             if path.is_file() and path.resolve() not in kept:

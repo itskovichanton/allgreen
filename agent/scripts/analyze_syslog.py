@@ -9,7 +9,7 @@ from collections import defaultdict
 
 
 def center_ellipize(s: str, side_len: int) -> str:
-    # Если строка и так короче или равна нужной длине — возвращаем как есть
+    # If the string already fits, return as-is
     if len(s) <= side_len * 2:
         return s
 
@@ -21,11 +21,11 @@ def center_ellipize(s: str, side_len: int) -> str:
 
 
 class PythonLogAnalyzer:
-    """Анализатор логов для выявления Python-проблем"""
+    """Log analyzer for Python-related issues"""
 
-    # Регулярные выражения для различных типов проблем
+    # Regex patterns for problem categories
     PATTERNS = {
-        # Python исключения
+        # Python exceptions
         'python_exceptions': [
             r'Traceback \(most recent call last\):',
             r'File ".*\.py", line \d+',
@@ -34,7 +34,7 @@ class PythonLogAnalyzer:
             r'Exception: .*',
         ],
 
-        # Ошибки производительности
+        # Performance issues
         'performance_issues': [
             r'slow query',
             r'timeout',
@@ -47,7 +47,7 @@ class PythonLogAnalyzer:
             r'CPU usage high',
         ],
 
-        # Перезапуски и падения
+        # Crashes and restarts
         'crashes_restarts': [
             r'segmentation fault',
             r'core dumped',
@@ -59,7 +59,7 @@ class PythonLogAnalyzer:
             r'Aborted',
         ],
 
-        # Проблемы с импортами и модулями
+        # Import/module issues
         'import_issues': [
             r'ImportError',
             r'ModuleNotFoundError',
@@ -67,7 +67,7 @@ class PythonLogAnalyzer:
             r'cannot import name',
         ],
 
-        # Проблемы с зависимостями
+        # Dependency issues
         'dependency_issues': [
             r'version conflict',
             r'incompatible version',
@@ -76,7 +76,7 @@ class PythonLogAnalyzer:
             r'Failed to install',
         ],
 
-        # Проблемы с памятью
+        # Memory issues
         'memory_issues': [
             r'MemoryError',
             r'OutOfMemory',
@@ -85,7 +85,7 @@ class PythonLogAnalyzer:
             r'cannot allocate memory',
         ],
 
-        # Деадлоки и многопоточность
+        # Deadlocks and threading
         'threading_issues': [
             r'deadlock',
             r'race condition',
@@ -93,7 +93,7 @@ class PythonLogAnalyzer:
             r'lock.*timeout',
         ],
 
-        # Ошибки ввода-вывода
+        # I/O errors
         'io_issues': [
             r'IOError',
             r'FileNotFoundError',
@@ -102,7 +102,7 @@ class PythonLogAnalyzer:
             r'read/write error',
         ],
 
-        # Ошибки сетевых соединений
+        # Network errors
         'network_issues': [
             r'ConnectionError',
             r'TimeoutError',
@@ -111,7 +111,7 @@ class PythonLogAnalyzer:
             r'connection reset',
         ],
 
-        # Предупреждения Python
+        # Python warnings
         'warnings': [
             r'UserWarning',
             r'DeprecationWarning',
@@ -119,7 +119,7 @@ class PythonLogAnalyzer:
             r'RuntimeWarning',
         ],
 
-        # Проблемы с асинхронным кодом
+        # Async issues
         'async_issues': [
             r'asyncio.*error',
             r'coroutine.*never awaited',
@@ -127,7 +127,7 @@ class PythonLogAnalyzer:
         ],
     }
 
-    # Критические ошибки
+    # Critical errors
     CRITICAL_ERRORS = [
         'segmentation fault',
         'core dumped',
@@ -138,11 +138,11 @@ class PythonLogAnalyzer:
 
     def __init__(self, log_lines: List[str], source_name: str = "unknown"):
         """
-        Инициализация анализатора
+        Initialize analyzer
         
         Args:
-            log_lines: Список строк логов
-            source_name: Имя источника логов (для идентификации)
+            log_lines: Log lines
+            source_name: Log source name (for identification)
         """
         self.log_lines = log_lines
         self.source_name = source_name
@@ -156,19 +156,19 @@ class PythonLogAnalyzer:
         }
 
     def analyze(self) -> Dict[str, Any]:
-        """Основной метод анализа логов"""
+        """Main log analysis"""
 
         for i, line in enumerate(self.log_lines):
             line_number = i + 1
 
-            # Ищем все типы проблем в строке
+            # Scan line for all problem types
             for problem_type, patterns in self.PATTERNS.items():
                 for pattern in patterns:
                     if re.search(pattern, line, re.IGNORECASE):
                         self._add_problem(problem_type, line, line_number)
-                        break  # Переходим к следующему типу проблем
+                        break  # Move to next problem type
 
-        # Специальная обработка для traceback
+        # Special traceback handling
         self._analyze_tracebacks()
         problems = self.analysis_results.get('all_problems')
         if problems:
@@ -178,7 +178,7 @@ class PythonLogAnalyzer:
         return dict(self.analysis_results)
 
     def _add_problem(self, problem_type: str, line: str, line_number: int):
-        """Добавление обнаруженной проблемы"""
+        """Record a detected problem"""
         problem_entry = {
             # 'line_number': line_number,
             'message': line.strip(),
@@ -186,17 +186,17 @@ class PythonLogAnalyzer:
 
         }
 
-        # Проверка на критические ошибки
+        # Check for critical errors
         if any(critical in line.lower() for critical in self.CRITICAL_ERRORS):
             # self.analysis_results['statistics']['critical_problems'] += 1
             problem_entry['critical'] = True
 
-        # Сохранение уникальных ошибок
+        # Store unique errors
         if problem_type not in ('python_exceptions',):
             self.analysis_results['all_problems'][problem_type][hash(problem_entry["message"])] = problem_entry
 
     def _analyze_tracebacks(self):
-        """Специальный анализ traceback-ов"""
+        """Traceback-specific analysis"""
         in_traceback = False
         current_traceback = []
         traceback_start_line = 0
@@ -217,11 +217,11 @@ class PythonLogAnalyzer:
                 current_traceback.append(line)
 
     def _process_traceback(self, traceback_lines: List[str], start_line: int):
-        """Обработка собранного traceback"""
+        """Process collected traceback"""
         traceback_text = '\n'.join(traceback_lines)
         traceback_text = center_ellipize(traceback_text, side_len=1000)
 
-        # Извлечение информации из traceback
+        # Extract info from traceback
         exception_type = "UnknownException"
         exception_message = ""
 
@@ -242,7 +242,7 @@ class PythonLogAnalyzer:
 
         }
 
-        # Также добавляем в проблемы
+        # Also add to problems
         problem_entry = {
             # 'line_number': start_line,
             'message': f"{exception_type}: {exception_message}",
@@ -253,8 +253,8 @@ class PythonLogAnalyzer:
         self.analysis_results['problems_found']['python_exceptions'].append(problem_entry)
 
     def _extract_timestamp(self, line: str) -> Optional[str]:
-        """Извлечение timestamp из строки лога"""
-        # Общие форматы timestamp
+        """Extract timestamp from log line"""
+        # Common timestamp formats
         patterns = [
             r'(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})',
             r'(\d{2}/\d{2}/\d{4} \d{2}:\d{2}:\d{2})',
@@ -272,17 +272,17 @@ class PythonLogAnalyzer:
 
 def find_lines_since(path, since_dt):
     r = []
-    # Логи не содержат год — подставляем текущий
+    # Logs omit year — use current year
     current_year = datetime.now().year
 
     with open(path, 'r', encoding='utf‑8') as f:
         for line in f:
-            # пример: Feb  1 00:18:28
+            # example: Feb  1 00:18:28
             try:
-                dt_str = line[:15]  # первые 15 символов — дата и время
+                dt_str = line[:15]  # first 15 chars are date and time
                 log_dt = datetime.strptime(dt_str + f" {current_year}", "%b %d %H:%M:%S %Y")
             except Exception:
-                continue  # строка не с датой
+                continue  # line without a date
 
             if log_dt >= since_dt:
                 r.append(line.rstrip())
@@ -309,7 +309,7 @@ def get_systemd_logs(
 
     source_name = ""
 
-    # Определяем источник
+    # Determine source
     if unit_name:
         source_name = f"systemd-unit:{unit_name}"
     elif process_pid:
@@ -317,12 +317,12 @@ def get_systemd_logs(
     else:
         source_name = "general"
 
-    # Формируем время для journalctl
+    # Build journalctl --since time
     since_time_t = datetime.now() - timedelta(hours=last_hours)
     since_time = since_time_t.strftime('%Y-%m-%d %H:%M:%S')
 
     try:
-        # Пробуем получить логи через journalctl
+        # Try journalctl
         cmd = ['journalctl', '--since', since_time]
 
         if unit_name:
@@ -330,7 +330,7 @@ def get_systemd_logs(
         elif process_pid:
             cmd.extend(['_PID', str(process_pid)])
 
-        # Добавляем фильтр по python
+        # Filter for python
         cmd.extend(['--grep', filter_pattern])
 
         result = subprocess.run(
@@ -344,11 +344,11 @@ def get_systemd_logs(
             all_logs.extend(result.stdout.splitlines())
 
     except (subprocess.SubprocessError, FileNotFoundError):
-        # journalctl не доступен
+        # journalctl unavailable
         pass
 
     if use_log_files:
-        # Проверяем стандартные лог-файлы
+        # Check standard log files
         if not log_files:
             log_files = [
                 'messages',
@@ -376,7 +376,7 @@ def analyze_python_logs(
         chunk_filename=None,
         use_log_files=True,
 ) -> Dict[str, Any]:
-    # Получаем логи
+    # Fetch logs
     log_lines, source_name = get_systemd_logs(
         use_log_files=use_log_files,
         last_hours=last_hours,
@@ -388,46 +388,46 @@ def analyze_python_logs(
     )
 
     if not log_lines:
-        # print("Не найдено логов, соответствующих критериям поиска.")
+        # print("No logs matching search criteria.")
         return {
             'error': 'No logs found',
             'source': source_name,
             'total_lines': 0,
         }
 
-    # print(f"Найдено {len(log_lines)} строк логов из {source_name}")
-    # print("Анализ Python-проблем...")
+    # print(f"Found {len(log_lines)} log lines from {source_name}")
+    # print("Analyzing Python issues...")
 
-    # Анализируем логи
+    # Analyze logs
     analyzer = PythonLogAnalyzer(log_lines, source_name)
     return analyzer.analyze()
 
 
-# Примеры использования
+# CLI entry point
 if __name__ == "__main__":
     import argparse
 
-    parser = argparse.ArgumentParser(description='Анализатор Python логов')
+    parser = argparse.ArgumentParser(description='Python log analyzer')
     parser.add_argument('--last-hours', type=int, default=24,
-                        help='Количество часов для анализа (по умолчанию: 24)')
+                        help='Hours to analyze (default: 24)')
     parser.add_argument('--name', type=str,
-                        help='Имя systemd-юнита для фильтрации')
+                        help='systemd unit name to filter')
     parser.add_argument('--pid', type=int,
-                        help='PID процесса для фильтрации')
+                        help='Process PID to filter')
     parser.add_argument('--filter', type=str, default='python',
-                        help='Паттерн для фильтрации логов (по умолчанию: python)')
+                        help='Log grep pattern (default: python)')
     parser.add_argument('--log-files', type=str, nargs='+',
-                        help='Список лог-файлов для анализа')
+                        help='Log files to analyze')
     parser.add_argument('--json-output', action='store_true',
-                        help='Вывод результатов в формате JSON')
+                        help='Print JSON output')
     parser.add_argument('--chunk-filename', type=str,
-                        help='имя файла для куска лога')
+                        help='log chunk file path')
     parser.add_argument('--use_log_files', type=int,
-                        help='иcпользовать файлы логов')
+                        help='use log files')
 
     args = parser.parse_args()
 
-    # Выполняем анализ
+    # Run analysis
     results = analyze_python_logs(
         chunk_filename=args.chunk_filename,
         last_hours=args.last_hours,
@@ -439,7 +439,7 @@ if __name__ == "__main__":
         use_log_files=args.use_log_files,
     )
 
-    # Вывод в JSON если нужно
+    # JSON output if requested
     if args.json_output:
         results = {"result": results}
         print(json.dumps(results, indent=2, ensure_ascii=False))

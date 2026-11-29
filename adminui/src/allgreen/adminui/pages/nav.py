@@ -1,7 +1,7 @@
-"""Меню навигации ОбщЧасти.
+"""Shared shell navigation.
 
-Вкладки: Главная, Логи, … — подряд в строке; активная выделена.
-Продукт добавляет свои пункты через AppNav.register(...).
+Tabs (Home, Logs, …) in a row; active tab highlighted.
+Products add items via AppNav.register(...).
 """
 
 from dataclasses import dataclass
@@ -17,20 +17,20 @@ PageMount = Callable[[ft.Page], None]
 
 @dataclass
 class NavItem:
-    """Пункт меню: подпись, маршрут, иконка, порядок, обработчик страницы."""
+    """Menu item: label, route, icon, order, page mount handler."""
 
     title: str
     route: str
     icon: Optional[str] = None
     order: int = 100
     mount: Optional[PageMount] = None
-    """Если задано — пункт виден только пользователям с одной из ролей."""
+    """When set, item is visible only to users with one of these roles."""
     roles: Optional[tuple[str, ...]] = None
 
 
 @bean
 class AppNav:
-    """Реестр вкладок. Встроенные страницы и страницы продукта регистрируются сюда."""
+    """Tab registry. Built-in and product pages register here."""
 
     def init(self, **kwargs):
         self._items: list[NavItem] = []
@@ -45,7 +45,7 @@ class AppNav:
         mount: Optional[PageMount] = None,
         roles: Optional[Sequence[str]] = None,
     ) -> None:
-        """Добавляет или обновляет пункт меню (по route)."""
+        """Add or update a menu item (by route)."""
         route = route if route.startswith("/") else f"/{route}"
         self._items = [i for i in self._items if i.route != route]
         role_tuple = tuple(roles) if roles else None
@@ -65,7 +65,7 @@ class AppNav:
         return list(self._items)
 
     def item_for(self, route: str) -> Optional[NavItem]:
-        """NavItem для маршрута (самое длинное совпадение префикса)."""
+        """NavItem for a route (longest prefix match)."""
         route = route or "/"
         matches = [i for i in self._items if i.mount and route.startswith(i.route)]
         if not matches:
@@ -90,7 +90,7 @@ class AppNav:
         return self.visible_to(item, user)
 
     def build_tabs(self, page: ft.Page, active_route: str | None = None) -> ft.Control:
-        """Строка вкладок; active_route — текущий путь (по умолчанию page.route)."""
+        """Tab row; active_route is the current path (defaults to page.route)."""
         active = active_route if active_route is not None else (page.route or "/")
         user = page.session.store.get("user")
         visible = [i for i in self._items if self.visible_to(i, user)]
@@ -106,7 +106,7 @@ class AppNav:
         )
 
     def _selected_route(self, active: str, items: list[NavItem]) -> str | None:
-        """Активна вкладка с самым длинным совпадающим префиксом маршрута."""
+        """Active tab is the one with the longest matching route prefix."""
         matches = [i.route for i in items if active == i.route or active.startswith(i.route + "/")]
         if not matches:
             return None

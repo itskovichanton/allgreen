@@ -58,7 +58,7 @@ onUnmounted(() => {
                             class="user-avatar-btn"
                             :aria-expanded="userMenuOpen"
                             aria-haspopup="true"
-                            aria-label="Меню пользователя"
+                            aria-label="User menu"
                             @click.stop="toggleUserMenu"
                         >
                             <span class="user-icon" aria-hidden="true">
@@ -73,7 +73,7 @@ onUnmounted(() => {
                     </div>
                     <div v-show="userMenuOpen" class="user-dropdown">
                         <button type="button" class="user-dropdown-item" @click="onLogout">
-                            Выход
+                            Sign out
                         </button>
                     </div>
                 </div>
@@ -93,10 +93,10 @@ onUnmounted(() => {
                     {{ statusText }}
                 </span>
             </div>
-            <nav class="app-nav" aria-label="Разделы">
-                <NuxtLink to="/" class="app-nav-link">Здоровье сервисов</NuxtLink>
-                <NuxtLink to="/service-info" class="app-nav-link" :class="{ 'app-nav-link--current': infoSectionActive }">Инфо о сервисах</NuxtLink>
-                <NuxtLink to="/links" class="app-nav-link">Связи</NuxtLink>
+            <nav class="app-nav" aria-label="Sections">
+                <NuxtLink to="/" class="app-nav-link">Service health</NuxtLink>
+                <NuxtLink to="/service-info" class="app-nav-link" :class="{ 'app-nav-link--current': infoSectionActive }">Service info</NuxtLink>
+                <NuxtLink to="/links" class="app-nav-link">Links</NuxtLink>
             </nav>
         </div>
     </header>

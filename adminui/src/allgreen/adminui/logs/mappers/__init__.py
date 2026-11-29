@@ -1,4 +1,4 @@
-"""Мапперы kind → колонки таблицы."""
+"""Mappers from log kind to table columns."""
 
 from src.allgreen.adminui.logs.mappers.base import LogMapperRegistry, LogTableMapper, cell
 from src.allgreen.adminui.logs.mappers.generic import GenericLogMapper

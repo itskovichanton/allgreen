@@ -41,7 +41,7 @@ class GetDeployUrlUseCaseImpl(GetDeployUrlUseCase):
 
         deploys = self.list_deploys_uc.find(deploy, with_machines=False).deploys
         if len(deploys) == 0:
-            raise CoreException(message="деплой не найден", reason=ERR_REASON_SERVER_RESPONDED_WITH_ERROR_NOT_FOUND)
+            raise CoreException(message="deploy not found", reason=ERR_REASON_SERVER_RESPONDED_WITH_ERROR_NOT_FOUND)
         deploy = deploys[0]
 
         return deploy.get_url(protocol)

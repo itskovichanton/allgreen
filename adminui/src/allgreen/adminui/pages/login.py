@@ -1,4 +1,4 @@
-"""Страница логина — bean, форма по центру, вход через POST /webui/login."""
+"""Login page: centered form, sign-in via POST /webui/login."""
 
 import asyncio
 
@@ -18,7 +18,7 @@ from src.allgreen.adminui.ui_title import resolve_ui_title
     port=("server.port", int, 8550),
     host=("server.host", str, "127.0.0.1"),
     ui_title=("ui.title", str, ""),
-    developer=("ui.developer", str, "Анон Ицкович"),
+    developer=("ui.developer", str, "Anton Itskovich"),
     product_logo=("ui.product_logo", str, ""),
 )
 class LoginPage:
@@ -33,8 +33,8 @@ class LoginPage:
         page.title = self.app_name
 
         login_field = ft.TextField(
-            label="Логин",
-            hint_text="логин",
+            label="Username",
+            hint_text="username",
             prefix_icon=ft.Icons.PERSON_OUTLINE,
             filled=True,
             bgcolor=AppColors.field_fill,
@@ -48,8 +48,8 @@ class LoginPage:
             on_submit=lambda _e: password_field.focus(),
         )
         password_field = ft.TextField(
-            label="Пароль",
-            hint_text="пароль",
+            label="Password",
+            hint_text="password",
             prefix_icon=ft.Icons.LOCK_OUTLINE,
             password=True,
             can_reveal_password=True,
@@ -63,7 +63,7 @@ class LoginPage:
             on_submit=lambda _e: asyncio.create_task(_submit()),
         )
         submit_btn = ft.FilledButton(
-            "Войти",
+            "Sign in",
             icon=ft.Icons.LOGIN,
             height=48,
             width=360,
@@ -94,7 +94,7 @@ class LoginPage:
                     password_field.value or "",
                 )
             except Exception as ex:
-                _show_error(str(ex) or "Не удалось войти")
+                _show_error(str(ex) or "Sign-in failed")
                 submit_btn.disabled = False
                 page.update()
                 return
@@ -135,7 +135,7 @@ class LoginPage:
                     ),
                     ft.Container(height=6),
                     ft.Text(
-                        "Войдите, чтобы продолжить",
+                        "Sign in to continue",
                         size=14,
                         color=AppColors.text_secondary,
                         text_align=ft.TextAlign.CENTER,
@@ -185,13 +185,13 @@ class LoginPage:
         try:
             payload = response.json()
         except Exception:
-            raise RuntimeError(f"Сервер вернул не JSON (HTTP {response.status_code})") from None
+            raise RuntimeError(f"Server returned non-JSON (HTTP {response.status_code})") from None
         error = payload.get("error") if isinstance(payload, dict) else None
         if error:
-            raise RuntimeError(error.get("message") or "Ошибка входа")
+            raise RuntimeError(error.get("message") or "Sign-in error")
         data = payload.get("result") if isinstance(payload, dict) else None
         if not data:
-            raise RuntimeError("Пустой ответ сервера")
+            raise RuntimeError("Empty server response")
         return Account(
             id=data.get("id"),
             username=data.get("username"),

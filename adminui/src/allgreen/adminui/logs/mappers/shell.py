@@ -1,4 +1,4 @@
-"""Маппер shell-логов (инфраструктура)."""
+"""Shell command log mapper (infrastructure)."""
 
 from src.allgreen.adminui.logs.mappers.base import LogMapperRegistry, cell
 from src.allgreen.adminui.logs.models import ColumnDef
@@ -17,11 +17,11 @@ class ShellLogMapper:
 
     def columns(self) -> list[ColumnDef]:
         return [
-            ColumnDef("t", "Время"),
-            ColumnDef("args", "Команда"),
+            ColumnDef("t", "Time"),
+            ColumnDef("args", "Command"),
             ColumnDef("cwd", "cwd"),
-            ColumnDef("result", "Результат"),
-            ColumnDef("elapsed", "Время выполнения"),
+            ColumnDef("result", "Result"),
+            ColumnDef("elapsed", "Elapsed"),
         ]
 
     def map_row(self, entry: dict) -> dict[str, str]:

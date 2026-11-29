@@ -1,12 +1,12 @@
-"""Общее имя приложения для UI: ui.title или app.name."""
+"""Application display name for the UI: ui.title or app.name."""
 
 from src.mybootstrap_ioc_itskovichanton.config import ConfigService
 
 
 def resolve_ui_title(config_service: ConfigService, ui_title: str | None = None) -> str:
     """
-    Если в config задан ui.title — он.
-    Иначе app.name из config.yml (не full_name с версией/профилем).
+    If ui.title is set in config, use it.
+    Otherwise app.name from config.yml (not full_name with version/profile).
     """
     t = (ui_title or "").strip()
     if t:

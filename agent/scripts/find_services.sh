@@ -1,25 +1,25 @@
 #!/bin/bash
 #
 # find_services.sh
-# Находит все systemd-сервисы и docker-контейнеры с именами,
-# начинающимися на "allgreen__", и выводит JSON-отчёт.
+# Finds all systemd services and docker containers whose names
+# start with "allgreen__" and prints a JSON report.
 #
-# Аргументов НЕ принимает.
+# Takes NO arguments.
 #
-# Зависимости: bash, awk, sed, tr, systemctl, docker (опционально),
-#              ss / netstat / lsof (хотя бы одно для определения порта),
-#              python3 (для надёжной валидации JSON),
-#              скрипты get_process_resource_usage.sh и
-#              get_process_resource_usage_docker.sh в
-#              /opt/allgreen-agent/scripts/
+# Dependencies: bash, awk, sed, tr, systemctl, docker (optional),
+#             ss / netstat / lsof (at least one for port detection),
+#             python3 (for reliable JSON validation),
+#             get_process_resource_usage.sh and
+#             get_process_resource_usage_docker.sh in
+#             the same directory as this script.
 #
-# jq не используется.
+# jq is not used.
 
 set -o pipefail
 
 PREFIX="allgreen__"
 
-# === Экранирование строки для JSON ===
+# === JSON string escape ===
 json_escape() {
     local str="$1"
     str="${str//\\/\\\\}"
@@ -30,7 +30,7 @@ json_escape() {
     printf '%s' "$str"
 }
 
-# === Получение порта по PID ===
+# === Port by PID ===
 get_port_for_pid() {
     local pid="$1"
     local port=""
@@ -69,7 +69,7 @@ get_port_for_pid() {
     printf '%s|%s' "$port" "$status"
 }
 
-# === Валидация и сжатие resource_usage через python3 ===
+# === Validate/compress resource_usage via python3 ===
 normalize_usage() {
     local raw="$1"
     if [ -z "$raw" ]; then
@@ -97,8 +97,8 @@ except Exception:
     fi
 }
 
-# === Обработка systemd-сервиса ===
-# Возвращает ОДНУ строку без \n внутри, но с \n в конце.
+# === systemd service ===
+# Returns ONE line with trailing newline, no embedded newlines.
 process_service() {
     local service_name="$1"
 
@@ -141,14 +141,14 @@ process_service() {
         port_value="$port_from_pid"
     fi
 
-    # Гарантируем одну строку + перенос в конце
+    # Ensure single line + newline
     printf '{"service_type":"systemd","name":"%s","status":"%s","active":"%s","load":"%s","last_start":"%s","port_status":"%s","pid":%s,"port":%s,"resource_usage":%s}\n' \
         "$name_escaped" "$status_escaped" "$active_escaped" "$load_escaped" \
         "$last_start_escaped" "$port_status_escaped" "$pid_value" "$port_value" "$usage" \
         | tr -d '\r'
 }
 
-# === Обработка docker-контейнера ===
+# === docker container ===
 process_container() {
     local container_id="$1"
     local container_name="$2"
@@ -225,17 +225,17 @@ process_container() {
         | tr -d '\r'
 }
 
-# Экспорт для параллельной обработки через xargs
+# Export for parallel xargs
 export -f process_service
 export -f process_container
 export -f json_escape
 export -f normalize_usage
 export -f get_port_for_pid
 
-# === Сбор элементов ===
+# === Collect items ===
 items_list=""
 
-# 1. systemd-сервисы с префиксом allgreen__
+# 1. systemd services prefixed allgreen__
 while IFS= read -r service_name; do
     [ -z "$service_name" ] && continue
     case "$service_name" in
@@ -247,7 +247,7 @@ done < <(systemctl list-units --type=service --all --no-pager --no-legend 2>/dev
             | tr -d '●' \
             | awk '{print $1}')
 
-# 2. docker-контейнеры с префиксом allgreen__
+# 2. docker containers prefixed allgreen__
 if command -v docker >/dev/null 2>&1; then
     while IFS= read -r container_line; do
         [ -z "$container_line" ] && continue
@@ -263,14 +263,14 @@ if command -v docker >/dev/null 2>&1; then
     done < <(docker ps --format '{{.ID}}|{{.Names}}|{{.Image}}|{{.Status}}|{{.Ports}}|{{.CreatedAt}}' 2>/dev/null)
 fi
 
-# === Пустой результат ===
+# === Empty result ===
 if [ -z "$items_list" ] || [ "$(printf '%s' "$items_list" | tr -d '[:space:]')" = "" ]; then
     echo '{"result": []}'
     exit 0
 fi
 
-# === Параллельная обработка ===
-# Каждый воркер пишет ОДИН JSON-объект + \n в TMP_OUT.
+# === Parallel processing ===
+# Each worker writes ONE JSON object + newline to TMP_OUT.
 TMP_OUT=$(mktemp)
 
 printf '%b' "$items_list" \
@@ -291,15 +291,15 @@ printf '%b' "$items_list" \
         esac
     ' _ {} > "$TMP_OUT"
 
-# === Финальный JSON ===
-# Каждый объект в TMP_OUT на отдельной строке.
-# awk склеивает через запятую, пропуская пустые строки.
+# === Final JSON ===
+# One JSON object per line in TMP_OUT.
+# awk joins with commas, skipping blank lines.
 {
     printf '{"result": ['
     awk '
         BEGIN { first=1 }
         {
-            # Пропускаем пустые строки и всё, что не начинается с {
+            # Skip blank lines and non-{ lines
             if ($0 !~ /^\{/) next
             if (first) { printf "%s", $0; first=0 }
             else       { printf ",%s", $0 }

@@ -1,4 +1,4 @@
-"""Пакет просмотра логов: каталог, reader, query, мапперы."""
+"""Log viewer package: catalog, reader, query, mappers."""
 
 from src.allgreen.adminui.logs.catalog import LogCatalog
 from src.allgreen.adminui.logs.mappers.base import LogMapperRegistry, LogTableMapper

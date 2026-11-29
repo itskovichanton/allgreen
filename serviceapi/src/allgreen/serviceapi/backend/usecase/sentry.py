@@ -24,8 +24,8 @@ def _slugify(value: str) -> str:
 
 
 def _glitchtip_project_name(service_name: str) -> str:
-    """Имя проекта в GlitchTip. Длинное имя systemd не влезает в slug (50),
-    поэтому хвост заменяется стабильным хешем, чтобы разные сервисы не слиплись."""
+    """GlitchTip project name. Long systemd names do not fit the slug (50),
+    so the tail is replaced with a stable hash so different services do not collide."""
     slug = _slugify(service_name)
     if len(service_name) <= _GLITCHTIP_NAME_MAX and len(slug) <= _GLITCHTIP_SLUG_MAX:
         return service_name
@@ -106,11 +106,11 @@ class SentryProcessorUseCase:
         orgs = self._as_list(session.get(f"{base}/api/0/organizations/", timeout=20).json())
         org = self._match_slug(orgs, self.cfg.organization)
         if not org:
-            raise Exception(f"Организация GlitchTip '{self.cfg.organization}' не найдена")
+            raise Exception(f"GlitchTip organization '{self.cfg.organization}' not found")
         teams = self._as_list(session.get(f"{base}/api/0/organizations/{org}/teams/", timeout=20).json())
         team = self._match_slug(teams, self.cfg.team)
         if not team:
-            raise Exception(f"Команда GlitchTip '{self.cfg.team}' не найдена в '{org}'")
+            raise Exception(f"GlitchTip team '{self.cfg.team}' not found in '{org}'")
         self._glitchtip_slugs = (org, team)
         return org, team
 
@@ -136,17 +136,17 @@ class SentryProcessorUseCase:
                 again = session.get(f"{base}/api/0/projects/{org}/{slug}/", timeout=20)
                 if again.status_code != 200:
                     raise Exception(
-                        f"GlitchTip не создал проект '{name}': {created.status_code} {created.text[:300]}")
+                        f"GlitchTip did not create project '{name}': {created.status_code} {created.text[:300]}")
                 project = again.json()
             else:
                 raise Exception(
-                    f"GlitchTip не создал проект '{name}': {created.status_code} {created.text[:300]}")
+                    f"GlitchTip did not create project '{name}': {created.status_code} {created.text[:300]}")
 
         slug = project.get("slug") or slug
         keys_response = session.get(f"{base}/api/0/projects/{org}/{slug}/keys/", timeout=20)
         if keys_response.status_code != 200:
             raise Exception(
-                f"GlitchTip не отдал ключ проекта '{name}': {keys_response.status_code} {keys_response.text[:300]}")
+                f"GlitchTip did not return project key '{name}': {keys_response.status_code} {keys_response.text[:300]}")
         keys = keys_response.json()
         if isinstance(keys, dict):
             keys = keys.get("results") or []
@@ -154,7 +154,7 @@ class SentryProcessorUseCase:
             self._refresh_csrf(session)
             made = session.post(f"{base}/api/0/projects/{org}/{slug}/keys/", json={"name": name}, timeout=20)
             if made.status_code not in (200, 201):
-                raise Exception(f"GlitchTip не создал ключ проекта '{name}': {made.status_code} {made.text[:300]}")
+                raise Exception(f"GlitchTip did not create project key '{name}': {made.status_code} {made.text[:300]}")
             keys = [made.json()]
 
         key = keys[0]
@@ -174,7 +174,7 @@ class SentryProcessorUseCase:
         auth = self.cfg.auth
         if not auth or not auth.email or not auth.password:
             raise Exception(
-                "Для создания проекта в GlitchTip задайте sentry.auth.email и sentry.auth.password")
+                "Set sentry.auth.email and sentry.auth.password to create a GlitchTip project")
         base = self.cfg.base_url()
         session = self.logger_service.get_logged_session("sentry")
         session.get(f"{base}/_allauth/browser/v1/config", timeout=20)
@@ -229,7 +229,7 @@ class SentryProcessorUseCase:
             status = resp.get("response_code", 0)
             url = get_url_path(data.get("url"))
 
-            # Пробуем распарсить error.message и error.details
+            # Try to parse error.message and error.details
             try:
                 parsed = json.loads(raw_body)
                 err = parsed.get("error", {})
@@ -239,11 +239,11 @@ class SentryProcessorUseCase:
                 message = f"Server error {status} on {url}"
                 details = raw_body
 
-            # Имитируем исключение для GlitchTip
+            # Mimic an exception for GlitchTip
             exc_type = "HTTP error"
             exc_value = message
 
-            # Преобразуем серверный traceback в Sentry-кадры
+            # Turn server traceback into Sentry frames
             frames = []
             for line in details.splitlines():
                 line = line.strip()

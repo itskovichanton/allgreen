@@ -1,4 +1,4 @@
-"""Галерея переиспользуемых компонентов. Первая карточка — проводник."""
+"""Gallery of reusable components. First card is the file explorer."""
 
 from pathlib import Path
 
@@ -11,29 +11,29 @@ SAMPLES_DIR = Path(__file__).resolve().parent / "gallery_samples"
 
 
 def component_gallery() -> ft.Control:
-    """Живой каталог компонентов. Продукт вставляет сюда свои примеры по мере появления."""
+    """Live component catalog. Products add their own examples here over time."""
     return ft.Column(
         expand=True,
         spacing=12,
         controls=[
             ft.Text(
-                "Галерея компонентов",
+                "Component gallery",
                 size=22,
                 weight=ft.FontWeight.W_700,
                 color=AppColors.text_primary,
             ),
             ft.Text(
-                "Проводник",
+                "File explorer",
                 size=16,
                 weight=ft.FontWeight.W_600,
                 color=AppColors.text_primary,
             ),
             ft.Text(
-                "Папки и файлы: имя, размер, дата изменения. Папку можно открыть. "
-                "root_dir не даёт подняться выше. Кнопка со стрелкой скачивает файл. "
-                "file_filter и folder_filter — регулярные выражения по имени. "
-                "Поиск под списком сужает его по подстроке, регулярки при этом остаются. "
-                "Список идёт страницами, сортировка — по имени или по дате.",
+                "Folders and files: name, size, modified date. Open a folder by clicking it. "
+                "root_dir blocks navigating above it. The arrow button downloads a file. "
+                "file_filter and folder_filter are regular expressions on the name. "
+                "Search below the list narrows by substring; regex filters still apply. "
+                "The list is paginated; sort by name or date.",
                 size=13,
                 color=AppColors.text_secondary,
             ),

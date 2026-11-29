@@ -18,7 +18,7 @@ class CheckAccountPermissionUseCaseImpl(CheckAccountPermissionUseCase):
     user_permission_repo: UserPermissionRepo
 
     def _fail(self, action):
-        raise CoreException(message=f"У пользователя нет прав на выполнение действия {action}",
+        raise CoreException(message=f"The user does not have permission to perform action {action}",
                             reason=ERR_REASON_ACCESS_DENIED)
 
     def check_permission(self, auth_arg: int | Session | User, action, *arg):

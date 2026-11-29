@@ -1,8 +1,8 @@
 import { formatErrorDetail } from '~/composables/useToast'
 
 /**
- * Набор базовых URL API. Checklist-запросы идут на адрес, выбранный на экране входа.
- * Admin API сначала берёт тот же хост, с которого открыта страница, затем сохранённый адрес.
+ * API base URLs. Checklist requests use the address chosen on the sign-in screen.
+ * Admin API prefers the host of the open page, then the saved address.
  */
 export const API_BASE_URLS = ['http://localhost:8081']
 
@@ -25,7 +25,7 @@ type ServiceState = {
     preferenceIndex: Ref<number>
     preferenceLoaded: boolean
     lastConnectionError: Ref<string | null>
-    /** Свой адрес. Пустая строка — берётся адрес из списка по индексу. */
+    /** Custom address. Empty string uses the list entry by index. */
     customBaseUrl: Ref<string>
 }
 
@@ -55,7 +55,7 @@ function recordConnectionError(state: ServiceState, err: unknown) {
     if (text) state.lastConnectionError.value = text
 }
 
-/** Таймаут одного HTTP-запроса к любому эндпоинту API */
+/** Timeout for a single HTTP request to any API endpoint */
 const FETCH_TIMEOUT_MS = 120_000
 
 async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Response> {
@@ -142,7 +142,7 @@ function persistPreference(service: ApiService, index: number) {
     } catch {}
 }
 
-/** Сбой соединения / таймаут — пробуем следующий базовый URL */
+/** Connection failure / timeout — try the next base URL */
 function isNetworkFailure(err: unknown): boolean {
     if (err instanceof TypeError) return true
     if (err instanceof DOMException && err.name === 'AbortError') return true
@@ -150,7 +150,7 @@ function isNetworkFailure(err: unknown): boolean {
     return /failed to fetch|networkerror|load failed|network request failed/i.test(msg)
 }
 
-/** HTTP «шлюз/сервис недоступен» — пробуем следующий базовый URL */
+/** HTTP gateway/service unavailable — try the next base URL */
 function isServerUnavailableHttpStatus(status: number): boolean {
     return [408, 502, 503, 504, 521, 522, 523].includes(status)
 }
@@ -162,7 +162,7 @@ function sameApiHost(pageHost: string, urlHost: string): boolean {
     return pageHost === urlHost
 }
 
-/** Адрес админки на хосте открытой страницы, затем сохранённый индекс и остальные. */
+/** Admin URL on the page host, then saved index and the rest. */
 export function adminTargetUrls(urls: string[], pageHost: string, preferenceIndex: number): string[] {
     const order: number[] = []
     const pageIdx = urls.findIndex((url) => {
@@ -230,8 +230,8 @@ export function useApiBaseUrl(service: ApiService = 'checklist') {
     }
 
     /**
-     * Запоминает адрес, на который пойдут запросы этого API.
-     * Адрес из списка выбирает его индекс. Любой другой сохраняется как свой.
+     * Remember the address used for this API.
+     * A listed address sets its index. Any other is stored as custom.
      */
     function setSelectedServer(raw: string) {
         loadPreference(service)
@@ -249,7 +249,7 @@ export function useApiBaseUrl(service: ApiService = 'checklist') {
     async function fetchWithFailover(path: string, init?: RequestInit): Promise<Response> {
         loadPreference(service)
         const n = urls.length
-        if (n === 0 && !state.customBaseUrl.value.trim()) throw new Error('Список API URL пуст')
+        if (n === 0 && !state.customBaseUrl.value.trim()) throw new Error('API URL list is empty')
 
         const chosen = selectedBaseUrl()
         const pageHost = import.meta.client ? window.location.hostname : ''
@@ -267,7 +267,7 @@ export function useApiBaseUrl(service: ApiService = 'checklist') {
                 if (isServerUnavailableHttpStatus(response.status)) {
                     recordConnectionError(
                         state,
-                        new Error(`Сервер недоступен (HTTP ${response.status}) — ${base}`)
+                        new Error(`Server unavailable (HTTP ${response.status}) — ${base}`)
                     )
                     await drainResponseBody(response)
                     lastThrow = new Error(`HTTP ${response.status}`)
@@ -286,13 +286,13 @@ export function useApiBaseUrl(service: ApiService = 'checklist') {
             }
         }
 
-        throw lastThrow instanceof Error ? lastThrow : new Error('Нет доступных серверов')
+        throw lastThrow instanceof Error ? lastThrow : new Error('No servers available')
     }
 
     return {
         activeBaseUrl,
         serverUrls,
-        /** Индекс предпочитаемого сервера в списке адресов этого сервиса */
+        /** Preferred server index in this service address list */
         preferenceIndex: readonly(state.preferenceIndex),
         lastConnectionError: readonly(state.lastConnectionError),
         customBaseUrl: readonly(state.customBaseUrl),

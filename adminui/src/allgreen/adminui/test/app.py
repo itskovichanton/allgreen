@@ -8,7 +8,7 @@ from src.allgreen.adminui.presenter.server import Server
 
 @bean
 class UITestApp(Application):
-    """Тестовое приложение: Flet UI + AdminUiApiSupport."""
+    """Test application: Flet UI + AdminUiApiSupport."""
     logger_service: LoggerService
     server: Server
 

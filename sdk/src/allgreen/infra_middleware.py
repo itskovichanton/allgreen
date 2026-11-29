@@ -19,7 +19,7 @@ from src.allgreen.lifecycle import Lifecycle
 
 
 def _calc_key(r):
-    """Ключ дедупа ошибки: url + params + код + урезанное тело ответа."""
+    """Error dedup key: url + params + code + truncated response body."""
     return md5(trim_string(":".join([r["url"],
                                      str(r["request"]["params"]),
                                      str(r['response']['response_code']),
@@ -29,10 +29,10 @@ def _calc_key(r):
 @bean(webui_on=("infra.webui_on", bool, False))
 class InfraFastAPISupport:
     """
-    Общая infra FastAPI: healthcheck, errors, CORS, http-лог, webui-админка.
+    Shared infra FastAPI: healthcheck, errors, CORS, HTTP logging, webui admin.
 
-    mount() — API + отложенный Flet (на startup, после всех route продукта).
-    mount_ui() — можно вызвать явно; идемпотентно.
+    mount() — API plus deferred Flet (on startup, after all product routes).
+    mount_ui() — may be called explicitly; idempotent.
     """
 
     hc_support: HealthcheckFastAPISupport
@@ -77,7 +77,7 @@ class InfraFastAPISupport:
                                 logger=self.logger_service.get_file_logger("http"))
 
     def mount_ui(self, fast_api: FastAPI) -> None:
-        """Flet UI-админка. Идемпотентно; после продуктовых route или на startup."""
+        """Flet web UI admin. Idempotent; after product routes or on startup."""
         key = id(fast_api)
         if key in self._ui_mounted_apps:
             return

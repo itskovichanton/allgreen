@@ -1,4 +1,4 @@
-"""Компонент просмотра файла лога (инфраструктура)."""
+"""Live log file viewer component (infrastructure)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from src.allgreen.adminui.logs.query import LogQueryService
 
 
 class LogFileView(ft.Column):
-    """Таблица лога: чтение в worker-thread, в UI — только страница строк и skip если файл не менялся."""
+    """Log table: read in a worker thread; UI shows one page of rows and skips when the file is unchanged."""
 
     def __init__(
         self,

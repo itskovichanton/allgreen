@@ -47,7 +47,7 @@ def _retry_wait(ex: BaseException):
 def _prepare_text(text: str, ttl_sec=None) -> str:
     text = text.strip()
     if ttl_sec:
-        text += f"\n\n~исчезнет через {ttl_sec} сек~"
+        text += f"\n\n~disappears in {ttl_sec} sec~"
     return _tg_escape(trim_string(text, limit=4000))
 
 
@@ -136,7 +136,7 @@ class TelegramBotClientImpl(TelegramBotClient):
         self._start_processing_msgs()
 
     async def _telegram(self, factory):
-        """Один вызов Bot API. Между вызовами не меньше 2 секунд, очередь ничего не выбрасывает."""
+        """One Bot API call. At least 2 seconds between calls; the queue drops nothing."""
         caller_loop = asyncio.get_running_loop()
         done = caller_loop.create_future()
         with self._pending_lock:

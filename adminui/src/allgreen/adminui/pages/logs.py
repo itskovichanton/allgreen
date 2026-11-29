@@ -1,4 +1,4 @@
-"""Страница «Логи»: фильтры по колонкам + таблица с регулируемой шириной."""
+"""Logs page: per-column filters plus resizable table."""
 
 import asyncio
 from datetime import datetime, timezone
@@ -38,7 +38,7 @@ def _parse_dt(value: str | None) -> datetime | None:
 
 @bean
 class LogsPage:
-    """ОбщЧасть: просмотр JSON-логов из work/.../logs."""
+    """Shared shell: browse JSON logs under work/.../logs."""
 
     app_shell: AppShell
     app_nav: AppNav
@@ -46,7 +46,7 @@ class LogsPage:
 
     def init(self, **kwargs):
         self.app_nav.register(
-            "Логи",
+            "Logs",
             "/logs",
             icon=ft.Icons.ARTICLE_OUTLINED,
             order=20,
@@ -60,22 +60,22 @@ class LogsPage:
         app_title = self.app_shell.app_name
 
         kind_dd = ft.Dropdown(
-            label="Вид лога",
+            label="Log kind",
             width=220,
             value=default_kind,
             options=[ft.DropdownOption(key=k, text=k) for k in kinds],
         )
         from_field = ft.TextField(
-            label="От (t)",
+            label="From (t)",
             value=t_from_default.strftime("%Y-%m-%d %H:%M"),
             width=180,
         )
         to_field = ft.TextField(
-            label="До (t)",
+            label="To (t)",
             value=t_to_default.strftime("%Y-%m-%d %H:%M"),
             width=180,
         )
-        limit_field = ft.TextField(label="Лимит", value="100", width=90)
+        limit_field = ft.TextField(label="Limit", value="100", width=90)
         status = ft.Text("", size=12, color=AppColors.text_secondary)
 
         filters_host = ft.Container(content=ft.Row(spacing=8, wrap=True, controls=[]))
@@ -84,7 +84,7 @@ class LogsPage:
         log_table = LogTable(height=420)
 
         search_btn = ft.FilledButton(
-            "Найти",
+            "Search",
             icon=ft.Icons.SEARCH,
             style=accent_button_style(),
             height=44,
@@ -97,7 +97,7 @@ class LogsPage:
             for col in columns:
                 tf = ft.TextField(
                     label=col.title,
-                    hint_text="подстрока…",
+                    hint_text="substring…",
                     value=prev.get(col.id, ""),
                     width=180,
                     dense=True,
@@ -157,12 +157,12 @@ class LogsPage:
         ) -> None:
             _sync_filters_to_columns(columns, reset_values=False)
             log_table.show(columns, rows)
-            extra = " (есть ещё — увеличьте лимит или сузьте фильтр)" if truncated else ""
-            status.value = f"Строк: {len(rows)}, просмотрено записей: {scanned}{extra}"
+            extra = " (more rows exist — raise the limit or narrow filters)" if truncated else ""
+            status.value = f"Rows: {len(rows)}, entries scanned: {scanned}{extra}"
 
         async def _on_search(_e=None):
             search_btn.disabled = True
-            status.value = "Поиск…"
+            status.value = "Searching…"
             page.update()
             try:
                 kind = kind_dd.value or default_kind
@@ -173,7 +173,7 @@ class LogsPage:
                 columns, rows, scanned, truncated = await asyncio.to_thread(_run_query)
                 _apply_result(columns, rows, scanned, truncated)
             except Exception as ex:
-                status.value = f"Ошибка: {ex}"
+                status.value = f"Error: {ex}"
                 log_table.show([], [])
             finally:
                 search_btn.disabled = False
@@ -185,7 +185,7 @@ class LogsPage:
             expand=True,
             spacing=12,
             controls=[
-                ft.Text("Логи", size=22, weight=ft.FontWeight.W_700, color=AppColors.text_primary),
+                ft.Text("Logs", size=22, weight=ft.FontWeight.W_700, color=AppColors.text_primary),
                 ft.Row(
                     spacing=10,
                     wrap=True,
@@ -193,7 +193,7 @@ class LogsPage:
                     controls=[kind_dd, from_field, to_field, limit_field, search_btn],
                 ),
                 ft.Text(
-                    "Фильтры по колонкам (подстрока, без учёта регистра)",
+                    "Per-column filters (substring, case-insensitive)",
                     size=13,
                     color=AppColors.text_secondary,
                 ),
@@ -202,5 +202,5 @@ class LogsPage:
                 log_table,
             ],
         )
-        self.app_shell.mount(page, body, title=f"{app_title} — Логи")
+        self.app_shell.mount(page, body, title=f"{app_title} — Logs")
         asyncio.create_task(_on_search())

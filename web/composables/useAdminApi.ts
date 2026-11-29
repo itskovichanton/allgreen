@@ -1,6 +1,6 @@
 /**
- * Клиент paas-admin-api (порт 8082).
- * В заголовок `sessionToken` кладётся claim `sessionToken` из JWT, полученного через auth_with_pin.
+ * paas-admin-api client (port 8082).
+ * The `sessionToken` header carries the `sessionToken` claim from the JWT obtained via auth_with_pin.
  */
 export function useAdminApi() {
     const { fetchWithFailover, activeBaseUrl, serverUrls, preferenceIndex, lastConnectionError, setApiPreference } =

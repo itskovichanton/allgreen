@@ -48,7 +48,7 @@ function isHealthReport(value: unknown): value is HealthReport {
     return Array.isArray(results) && results.length > 0 && results.every(isHealthResult)
 }
 
-/** JSON-отчёт в начале message и текст после него (например «Машина: …»). */
+/** JSON report at the start of message and trailing text (e.g. "Machine: …"). */
 function extractHealthcheck(message: string): { report: HealthReport; suffix: string } | null {
     const start = message.indexOf('{')
     if (start < 0) return null
@@ -105,7 +105,7 @@ function expandHealthcheckItem(item: Project): Project[] {
     })
 }
 
-/** Один элемент get_items с results[] → отдельная плашка на проверку. Красная только при passed: false. */
+/** One get_items entry with results[] → separate card per check. Red only when passed: false. */
 export function expandHealthcheckItems(items: Project[] | null | undefined): Project[] {
     if (!Array.isArray(items)) return []
     return items.flatMap(expandHealthcheckItem)

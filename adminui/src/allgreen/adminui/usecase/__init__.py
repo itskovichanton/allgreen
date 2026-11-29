@@ -1,1 +1,1 @@
-"""Use-case слой."""
+"""Use-case layer."""

@@ -1,1 +1,1 @@
-"""Пакет webui: общая Flet-админка и login API через библиотеку allgreen-adminui."""
+"""Webui package: shared Flet admin UI and login API via the allgreen-adminui library."""

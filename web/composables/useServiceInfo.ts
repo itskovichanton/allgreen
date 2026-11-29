@@ -5,9 +5,9 @@ const REFRESH_MS = 10 * 60 * 1000
 export type ServiceCardModel = {
     key: string
     title: string
-    /** Техническое имя для адреса страницы. */
+    /** Technical name for the page URL. */
     serviceName: string
-    /** Имя в скобках рядом с заголовком, если оно отличается от названия. */
+    /** Name in parentheses next to the title when it differs from the display title. */
     name: string
     description: string
     env: string
@@ -61,7 +61,7 @@ export function isPortListening(status: string): boolean | null {
 export function toServiceCard(raw: DeployInfo, index: number): ServiceCardModel {
     const service = raw.service ?? undefined
     const name = asText(raw.name) || asText(service?.name)
-    const title = asText(service?.title) || name || 'Без названия'
+    const title = asText(service?.title) || name || 'Untitled'
     const description = asText(service?.description)
     const countryCode = asText(service?.country?.strid).toLowerCase()
     const countryName = asText(service?.country?.name)
@@ -131,7 +131,7 @@ function writeListCache(next: ServiceCardModel[], updatedAt: Date) {
         const payload: ListCache = { items: next, updatedAt: updatedAt.getTime() }
         sessionStorage.setItem(LIST_CACHE_KEY, JSON.stringify(payload))
     } catch {
-        /* квота или приватный режим — список остаётся в памяти */
+        /* quota or private mode — list stays in memory */
     }
 }
 
@@ -170,16 +170,16 @@ export function useServiceInfo() {
             if (seq !== requestSeq) return
             const json = await response.json().catch(() => ({}))
             if (response.status === 403 || json?.error?.reason === 'ERRCODE_ACCESS_DENIED') {
-                const msg = json?.error?.message ?? 'Доступ запрещён'
+                const msg = json?.error?.message ?? 'Access denied'
                 const reason = json?.error?.reason
-                showServerError(msg, reason ? `Код: ${reason}` : undefined)
+                showServerError(msg, reason ? `Code: ${reason}` : undefined)
                 logout()
                 return
             }
             if (!response.ok || json?.error) {
-                const msg = json?.error?.message ?? `Ошибка ${response.status}`
+                const msg = json?.error?.message ?? `Error ${response.status}`
                 const reason = json?.error?.reason
-                showServerError(msg, reason ? `Код: ${reason}` : undefined)
+                showServerError(msg, reason ? `Code: ${reason}` : undefined)
                 hasLoadError.value = true
                 return
             }
@@ -192,7 +192,7 @@ export function useServiceInfo() {
         } catch (e) {
             if (seq !== requestSeq) return
             hasLoadError.value = true
-            showRequestFailed('Не удалось загрузить сервисы', e)
+            showRequestFailed('Failed to load services', e)
         } finally {
             if (seq === requestSeq) {
                 isLoading.value = false

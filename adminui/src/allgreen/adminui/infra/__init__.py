@@ -1,1 +1,1 @@
-"""Infra: sqlite, пароли."""
+"""Infrastructure: SQLite, passwords."""

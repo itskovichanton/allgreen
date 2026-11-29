@@ -1,4 +1,4 @@
-"""Общие страницы — LoginPage, LogsPage и ОбщЧасть MainPage в либе, СпецЧасть у продукта."""
+"""Shared pages — LoginPage, LogsPage, shared MainPage in the library; product body in the product."""
 
 from src.allgreen.adminui.pages.files import FilesPage
 from src.allgreen.adminui.pages.login import LoginPage

@@ -1,1 +1,1 @@
-"""Тестовое Flet-приложение для проверки общей UI-библиотеки."""
+"""Test Flet app for the shared UI library."""

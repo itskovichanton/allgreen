@@ -1,4 +1,4 @@
-"""HTTP API админки. Другие проекты: support.mount(app), затем support.mount_ui(app)."""
+"""Admin HTTP API. Other projects: support.mount(app), then support.mount_ui(app)."""
 
 import flet_web.fastapi
 from fastapi import FastAPI, HTTPException, Request
@@ -24,7 +24,7 @@ class LoginBody(BaseModel):
 
 @bean(product_logo=("ui.product_logo", str, ""))
 class AdminUiApiSupport:
-    """Эндпоинты и Flet-оболочка. Монтируется в FastAPI продуктовой админки."""
+    """Endpoints and Flet shell. Mounted on the product admin FastAPI app."""
 
     action_runner: ActionRunner
     login_uc: LoginUseCase
@@ -32,7 +32,7 @@ class AdminUiApiSupport:
     presenter: ResultPresenter = default_dataclass_field(JSONResultPresenterImpl(exclude_none=True))
 
     def mount(self, fast_api: FastAPI):
-        @fast_api.post(PATH_LOGIN, tags=["webui"], summary="Вход по логину и паролю")
+        @fast_api.post(PATH_LOGIN, tags=["webui"], summary="Sign in with username and password")
         async def login(request: Request, body: LoginBody):
             return self.presenter.present(
                 await self.action_runner.run(
@@ -44,12 +44,12 @@ class AdminUiApiSupport:
         @fast_api.get(
             f"{PATH_FILE_DOWNLOAD}/{{token}}",
             tags=["webui"],
-            summary="Скачать файл из проводника",
+            summary="Download a file from the explorer",
         )
         async def download_explored_file(token: str):
             found = resolve_download(token)
             if found is None:
-                raise HTTPException(status_code=404, detail="Файл недоступен или ссылка устарела")
+                raise HTTPException(status_code=404, detail="File unavailable or link expired")
             path, name = found
             return FileResponse(
                 path,
@@ -60,10 +60,10 @@ class AdminUiApiSupport:
 
         logo_file = resolve_product_logo_file(self.product_logo)
         if logo_file is not None:
-            @fast_api.get(PATH_PRODUCT_LOGO, tags=["webui"], summary="Логотип продукта")
+            @fast_api.get(PATH_PRODUCT_LOGO, tags=["webui"], summary="Product logo")
             async def product_logo():
                 return FileResponse(logo_file)
 
     def mount_ui(self, fast_api: FastAPI):
-        """Flet (логин + главная). Вызывать после остальных маршрутов продукта."""
+        """Flet (login + home). Call after the product's other routes."""
         fast_api.mount("/", flet_web.fastapi.app(self.ui_router.attach, assets_dir=ASSETS_DIR))

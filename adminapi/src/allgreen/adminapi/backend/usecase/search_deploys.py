@@ -46,10 +46,10 @@ class SearchDeploysUseCaseImpl(SearchDeploysUseCase):
         deploys_listing = self.search(session, filter)
 
         if not deploys_listing:
-            raise CoreException(message="деплоев не найдено",
+            raise CoreException(message="no deploys found",
                                 reason=ERR_REASON_SERVER_RESPONDED_WITH_ERROR_NOT_FOUND)
         if len(deploys_listing.deploys) != 1:
-            raise CoreException(message="должен быть ровно 1 деплой")
+            raise CoreException(message="exactly one deploy is required")
 
         return deploys_listing
 

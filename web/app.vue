@@ -7,7 +7,7 @@
 </template>
 
 <script setup>
-// Подключение шрифта Sora для всего приложения
+// Load Sora font for the whole app
 useHead({
   link: [
     { rel: 'preconnect', href: 'https://fonts.googleapis.com' },

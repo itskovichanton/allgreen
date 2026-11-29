@@ -1,7 +1,7 @@
 /**
- * Системные уведомления браузера об изменениях списка.
- * Опрос идёт, пока открыто приложение — в том числе на других разделах и во вкладке браузера.
- * Полностью закрытое приложение уведомления не получит.
+ * Browser system notifications for list changes.
+ * Polling runs while the app is open — including other sections and background tabs.
+ * A fully closed app will not receive notifications.
  */
 const enabled = ref(false)
 let notificationsReady = false
@@ -34,9 +34,9 @@ export function useBrowserNotifications() {
         if (!window.isSecureContext) {
             enabled.value = false
             push({
-                title: 'Chrome блокирует уведомления',
+                title: 'Chrome blocks notifications',
                 detail:
-                    'Страница открыта по обычному HTTP. Уведомления браузер даёт только для https:// или для http://localhost. Откройте приложение по HTTPS либо на этом компьютере как http://localhost:3000.',
+                    'This page is served over plain HTTP. Browsers only allow notifications on https:// or http://localhost. Open the app over HTTPS or as http://localhost:3000 on this machine.',
                 variant: 'warning',
             })
             return
@@ -44,8 +44,8 @@ export function useBrowserNotifications() {
         if (typeof Notification === 'undefined') {
             enabled.value = false
             push({
-                title: 'Уведомления не поддерживаются',
-                detail: 'Этот браузер не показывает системные уведомления.',
+                title: 'Notifications not supported',
+                detail: 'This browser does not show system notifications.',
                 variant: 'warning',
             })
             return
@@ -57,9 +57,9 @@ export function useBrowserNotifications() {
         if (permission !== 'granted') {
             enabled.value = false
             push({
-                title: 'Нет разрешения на уведомления',
+                title: 'Notification permission denied',
                 detail:
-                    'В адресной строке нажмите замок, откройте настройки сайта и разрешите уведомления. Затем обновите страницу и включите переключатель ещё раз.',
+                    'Click the lock in the address bar, open site settings, and allow notifications. Then refresh the page and turn the switch on again.',
                 variant: 'warning',
             })
             return
@@ -72,15 +72,15 @@ export function useBrowserNotifications() {
         if (!import.meta.client || !enabled.value || lines.length === 0) return
         if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
 
-        const title = lines.length === 1 ? 'Здоровье сервисов' : `Здоровье сервисов · ${lines.length}`
+        const title = lines.length === 1 ? 'Service health' : `Service health · ${lines.length}`
         const body =
             lines.length > 4
-                ? `${lines.slice(0, 3).join('\n')}\nи ещё ${lines.length - 3}`
+                ? `${lines.slice(0, 3).join('\n')}\nand ${lines.length - 3} more`
                 : lines.join('\n')
         const options: NotificationOptions = {
             body,
             icon: '/logo.png',
-            lang: 'ru',
+            lang: 'en',
             tag: `service-health-${Date.now()}`,
             data: { url: '/' },
         }

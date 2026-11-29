@@ -143,10 +143,10 @@ class MemoryVolume:
 @dataclass
 class MachineInfo:
     ip: str = None
-    available: bool = False  # машина доступна
+    available: bool = False  # machine is reachable
     connection_error: str = None
-    ram: MemoryVolume = None  # из free -h
-    disk: MemoryVolume = None  # из df -h
+    ram: MemoryVolume = None  # from free -h
+    disk: MemoryVolume = None  # from df -h
     cpu: CPU = None
     guttlers: dict = None
 

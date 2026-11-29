@@ -17,6 +17,21 @@ services:
   redis:
     image: redis:7-alpine
 
+  migrate:
+    image: postgres:16-alpine
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./deploy/postgres/migrations:/migrations:ro
+    restart: "no"
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        set -e
+        psql "postgresql://allgreen:allgreen@postgres:5432/allgreen" -v ON_ERROR_STOP=1 -f /migrations/001_allgreen.sql
+        psql "postgresql://allgreen:allgreen@postgres:5432/allgreen_admin" -v ON_ERROR_STOP=1 -f /migrations/002_allgreen_admin.sql
+
   serviceapi:
     image: itskovichanton/allgreen-serviceapi:${TAG:-latest}
     build:
@@ -49,6 +64,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_started
+      migrate:
+        condition: service_completed_successfully
 
   adminapi:
     image: itskovichanton/allgreen-adminapi:${TAG:-latest}
@@ -67,6 +84,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_started
+      migrate:
+        condition: service_completed_successfully
 
   alerts:
     image: itskovichanton/allgreen-alerts:${TAG:-latest}
@@ -94,12 +113,50 @@ services:
     environment:
       NUXT_PUBLIC_SERVICE_API_URL: ${PUBLIC_SERVICE_API_URL:-http://localhost:8081}
       NUXT_PUBLIC_ADMIN_API_URL: ${PUBLIC_ADMIN_API_URL:-http://localhost:8082}
-      NUXT_PUBLIC_SENTRY_URL: ${PUBLIC_SENTRY_URL:-}
+      NUXT_PUBLIC_SENTRY_URL: ${PUBLIC_SENTRY_URL:-http://localhost:8000}
     ports:
       - "3000:3000"
     depends_on:
       - serviceapi
       - adminapi
 
+  glitchtip-db:
+    image: postgres:16-alpine
+    command: ["postgres", "-c", "max_locks_per_transaction=512"]
+    environment:
+      POSTGRES_USER: glitchtip
+      POSTGRES_PASSWORD: allgreen
+      POSTGRES_DB: glitchtip
+    volumes:
+      - glitchtip-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U glitchtip -d glitchtip"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  glitchtip:
+    image: glitchtip/glitchtip:7
+    depends_on:
+      glitchtip-db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgres://glitchtip:allgreen@glitchtip-db:5432/glitchtip
+      VALKEY_URL: redis://redis:6379/1
+      SECRET_KEY: ${GLITCHTIP_SECRET_KEY:-allgreen-glitchtip-change-me}
+      EMAIL_URL: consolemail://
+      GLITCHTIP_DOMAIN: ${GLITCHTIP_DOMAIN:-http://localhost:8000}
+      DEFAULT_FROM_EMAIL: allgreen@localhost
+      ENABLE_ADMIN: "True"
+    volumes:
+      - glitchtip-uploads:/code/uploads
+    restart: unless-stopped
+
 volumes:
   pgdata:
+  glitchtip-pg:
+  glitchtip-uploads:

@@ -1,10 +1,10 @@
-"""Роли пользователей UI."""
+"""UI user roles."""
 
 from src.mybootstrap_pyauth_itskovichanton.entities import ROLE_ADMIN
 
 ROLE_MANAGER = "manager"
 
-# Системный админ: роль всегда admin, нельзя удалить/понизить.
+# System admin: role is always admin; cannot delete or demote.
 PROTECTED_ADMIN_USERNAME = "aitskovich"
 
 ROLE_LABELS = {

@@ -3,7 +3,7 @@ from src.mybootstrap_core_itskovichanton.orm import entity
 
 from src.allgreen.serviceapi.backend.entity.common import Machine, HealthcheckResult
 
-# Параметры подключения задаёт DBImpl из config.yml (pgdb) при старте приложения.
+# DBImpl binds the connection from config.yml (pgdb) when the process starts.
 database = PostgresqlDatabase(None)
 
 
@@ -22,11 +22,11 @@ class HealthcheckM(BaseModel):
     result = CharField(null=True)
     service_name = CharField(primary_key=True)
     time = DateTimeField()
-    disabled = BooleanField()
-    sentry_project_id = IntegerField()
+    disabled = BooleanField(null=True)
+    sentry_project_id = IntegerField(null=True)
     sentry_key = CharField(null=True)
-    time_treshold_min = IntegerField()
-    ignore_by_substr = CharField()
+    time_treshold_min = IntegerField(null=True)
+    ignore_by_substr = CharField(null=True)
 
     class Meta:
         table_name = 'healthcheck'
@@ -44,10 +44,10 @@ class MachineHealthcheckM(BaseModel):
 
 @entity(Machine)
 class MachineM(BaseModel):
-    description = CharField(null=True)
+    description = CharField(max_length=500, null=True)
     env = CharField(null=True)
-    ip = CharField(primary_key=True)
-    name = CharField(null=True)
+    ip = CharField(max_length=255, primary_key=True)
+    name = CharField(max_length=200, null=True)
     country = CharField(null=True)
 
     class Meta:

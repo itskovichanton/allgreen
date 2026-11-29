@@ -1,4 +1,4 @@
-"""Алерты старта и graceful shutdown по SIGTERM/SIGINT."""
+"""Startup alerts and graceful shutdown on SIGTERM/SIGINT."""
 import signal
 
 from src.mybootstrap_core_itskovichanton.alerts import Alert, AlertService
@@ -7,7 +7,7 @@ from src.mybootstrap_ioc_itskovichanton.ioc import bean
 
 @bean
 class Lifecycle:
-    """При init шлёт «app started»; на SIGTERM/SIGINT — «graceful shutdown requested»."""
+    """On init sends 'app started'; on SIGTERM/SIGINT — 'graceful shutdown requested'."""
 
     alert_service: AlertService
 
@@ -17,5 +17,5 @@ class Lifecycle:
         signal.signal(signal.SIGINT, self._sigterm_handler)
 
     def _sigterm_handler(self, signum, frame):
-        """Обработчик сигналов завершения: алерт, процесс дальше останавливает uvicorn/systemd."""
+        """Shutdown signal handler: alert, then uvicorn/systemd stops the process."""
         self.alert_service.send(Alert(subject="Lifecycle", message=f"graceful shutdown requested, signum={signum}"))

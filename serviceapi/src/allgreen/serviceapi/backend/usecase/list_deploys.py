@@ -65,7 +65,7 @@ class ListDeploysUseCaseImpl(ListDeploysUseCase):
                 if machine:
                     machine = machine[machine_ip]
             if not machine:
-                machine = Machine(ip=machine_ip, name="Неизвестная машина", country="kg")
+                machine = Machine(ip=machine_ip, name="Unknown machine", country="kg")
             deploy = Deploy(systemd_name=systemd_unit, machine=machine)
             deploy.prepare()
 

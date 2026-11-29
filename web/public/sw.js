@@ -1,4 +1,4 @@
-/* Показ уведомлений и возврат в приложение по нажатию. Нужен и на телефоне (PWA с экрана «Домой»). */
+/* Show notifications and return to the app on click. Needed on phone (PWA from Home screen). */
 self.addEventListener('install', () => {
     self.skipWaiting()
 })

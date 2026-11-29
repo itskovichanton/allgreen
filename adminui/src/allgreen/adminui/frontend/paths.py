@@ -1,4 +1,4 @@
-"""Пути HTTP API админки."""
+"""Admin HTTP API paths."""
 
 from src.allgreen.adminui.components.downloads import PATH_FILE_DOWNLOAD
 

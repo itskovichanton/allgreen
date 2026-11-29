@@ -1,6 +1,6 @@
-"""Импорт регистрирует все @bean либы, включая заглушку DefaultMainContent.
+"""Import registers all library @beans, including the DefaultMainContent stub.
 
-Продукт импортирует этот модуль, затем свой MainPageImpl — последний bind СпецЧасти побеждает.
+Product imports this module, then its MainPageImpl — the last product-body bind wins.
 """
 
 from src.allgreen.adminui.frontend.support import AdminUiApiSupport  # noqa: F401

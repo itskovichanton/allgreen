@@ -1,4 +1,4 @@
-"""Монтирование FastAPI: healthcheck, set_failed, moments/clear и StatisticsMiddleware."""
+"""FastAPI mounting: healthcheck, set_failed, moments/clear, and StatisticsMiddleware."""
 
 from fastapi import FastAPI
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
@@ -16,7 +16,7 @@ from src.allgreen.moments import Moments
 
 @bean
 class HealthcheckFastAPISupport:
-    """Подключает служебные маршруты диагностики и учёт входящей статистики HTTP."""
+    """Wires diagnostic routes and incoming HTTP statistics."""
 
     controller: HealthCheckController
     hc: HealthCheckUsecase
@@ -26,7 +26,7 @@ class HealthcheckFastAPISupport:
     result_presenter_json: ResultPresenter = default_dataclass_field(JSONResultPresenterImpl())
 
     def mount(self, fast_api: FastAPI):
-        """Регистрирует middleware и GET /healthcheck, /healthcheck/set_failed, /moments/clear."""
+        """Registers middleware and GET /healthcheck, /healthcheck/set_failed, /moments/clear."""
         fast_api.add_middleware(StatisticsMiddleware, stats_holder=self.http_middleware_stats)
 
         @fast_api.get("/moments/clear")

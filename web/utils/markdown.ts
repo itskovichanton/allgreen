@@ -38,7 +38,7 @@ function renderInline(source: string): string {
     return text.replace(/\u0000(\d+)\u0000/g, (_, index: string) => codes[Number(index)] ?? '')
 }
 
-/** Безопасный рендер markdown: сначала экранируется HTML, затем разметка. */
+/** Safe markdown render: HTML escaped first, then markup. */
 export function renderMarkdown(source: string): string {
     const lines = escapeHtml(source.replace(/\r\n/g, '\n')).split('\n')
     const blocks: string[] = []

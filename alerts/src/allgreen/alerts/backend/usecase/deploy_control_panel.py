@@ -20,19 +20,19 @@ sep = '\n'
 
 def _get_machine_msg(machine: Machine):
     return f"""
-🖥Машина {machine.ip}
+🖥 Machine {machine.ip}
 
-имя = {machine.name}
-описание = {machine.description}
-окруж = {machine.env}
-доступность = {machine.info.available}
-использ.диска = {int(100 * machine.info.disk.used_perc()) if machine.info.disk else "none"}%
-использ.озу = {int(100 * machine.info.ram.used_perc()) if machine.info.ram else "none"}%
-использ.цп = {int(100 * machine.info.cpu.used_perc()) if machine.info.cpu else "none"}%
-самый тяжелый для цп процесс = {machine.info.cpu.stressing_process if machine.info.cpu else "none"},
-тест соединения = {str(machine.info.connection_error) if machine.info.connection_error else "OK"},
+name = {machine.name}
+description = {machine.description}
+env = {machine.env}
+available = {machine.info.available}
+disk usage = {int(100 * machine.info.disk.used_perc()) if machine.info.disk else "none"}%
+RAM usage = {int(100 * machine.info.ram.used_perc()) if machine.info.ram else "none"}%
+CPU usage = {int(100 * machine.info.cpu.used_perc()) if machine.info.cpu else "none"}%
+heaviest CPU process = {machine.info.cpu.stressing_process if machine.info.cpu else "none"},
+connection test = {str(machine.info.connection_error) if machine.info.connection_error else "OK"},
 
-ⓘ Инфо:
+ⓘ Info:
 {sep.join(format_dict(to_dict_deep(machine.info))) if machine.info else "-"}
 """
 
@@ -40,12 +40,12 @@ def _get_machine_msg(machine: Machine):
 _paas_services = ['alerts', 'paas', 'paasadmin']
 
 _checkers = {
-    "_db_stats": "⛁ Обращения к БД",
-    "_check_db": "⛁ Работает ли БД",
-    "_server_stats": "🌍Ответы HTTP-сервера",
+    "_db_stats": "⛁ DB access",
+    "_check_db": "⛁ DB health",
+    "_server_stats": "🌍 HTTP server responses",
     "_check_redis": "🛢️ Redis",
-    "_outcoming_requests_stats": "📶 Исходящие HTTP-запросы",
-    "_lifetime": "🩵 Время жизни"
+    "_outcoming_requests_stats": "📶 Outgoing HTTP requests",
+    "_lifetime": "🩵 Uptime"
 }
 
 
@@ -113,7 +113,7 @@ class DeployControlPanel:
             if deploys:
                 await self.tg.send_msg(
                     thread=country,
-                    text=f"Управление сервисами в {country.upper()} (актуально от {datetime.datetime.now()})",
+                    text=f"Service control in {country.upper()} (as of {datetime.datetime.now()})",
                     reply_markup=self._create_deploys_keyboard(deploys, country),
                     key=f"control-panel:{country}",
                     ttl_sec=30e6
@@ -138,7 +138,7 @@ class DeployControlPanel:
     def _create_deploys_keyboard(self, deploys: list[Deploy], country):
         keyboard = []
 
-        # Основные кнопки
+        # Main buttons
         for d in deploys:
             caption = (d.service["title"] +
                        ("" if d.active == "running" and d.port_status == "LISTEN" else " 🆘")) if d.service else d.name
@@ -151,13 +151,13 @@ class DeployControlPanel:
             )])
 
         keyboard.append([
-            self._create_set_action_button("⏹️ Стоп", "stop"),
-            self._create_set_action_button("♻️ Рестарт", "restart"),
-            self._create_exec_action_button("🔄 Обновить", "refresh_menu", country=country),
+            self._create_set_action_button("⏹️ Stop", "stop"),
+            self._create_set_action_button("♻️ Restart", "restart"),
+            self._create_exec_action_button("🔄 Refresh", "refresh_menu", country=country),
         ])
         keyboard.append([
-            self._create_set_action_button("🌿 Здоровье", "health_all"),
-            self._create_set_action_button("ⓘ Инфо", "info")
+            self._create_set_action_button("🌿 Health", "health_all"),
+            self._create_set_action_button("ⓘ Info", "info")
         ])
 
         return InlineKeyboardMarkup(keyboard)
@@ -190,7 +190,7 @@ class DeployControlPanel:
         if d:
             return d.deploys[0], d.machines[machine]
 
-        await self.tg.send_msg(f"Не удалось получить информацию о сервисе {systemd_name}", thread_id,
+        await self.tg.send_msg(f"Could not get service info for {systemd_name}", thread_id,
                                is_error=True, key=f"_find_deploy-failed:{systemd_name}")
 
     async def _send_deploy_service_info(self, d: Deploy, m: Machine, thread_id):
@@ -200,14 +200,14 @@ class DeployControlPanel:
 
         category = s['country']['name'] if (s and s['country']) else "❔"
         msg = f"""
-ℹ️Информация о сервисе {s['title'] or s['name']}
+ℹ️ Service info: {s['title'] or s['name']}
 
-📁Категория: {category}
-⏱️Создан: {s['created_at']}
+📁 Category: {category}
+⏱️ Created: {s['created_at']}
 
-🦊Репозиторий: {s['gitlab_url']}
+🦊 Repository: {s['gitlab_url']}
 
-ℹ️Описание:
+ℹ️ Description:
 {s['description']}
 """
         await self.tg.send_msg(msg, thread=thread_id, ttl_sec=30,
@@ -215,16 +215,16 @@ class DeployControlPanel:
 
     async def _send_deploy_runner_info(self, d: Deploy, m: Machine, thread_id):
         msg = f"""
-ℹ️Информация о запуске сервисе {d.name}
+ℹ️ Runtime info for service {d.name}
 
-⚙️systemd-unit:
-    Имя: {d.systemd_name}
-    Состояние: {d.active}, {d.status}
-    Состояние порта сервиса {d.port}: {d.port_status} {'🚨' if d.port_status != "LISTEN" else '✅'}
+⚙️ systemd unit:
+    Name: {d.systemd_name}
+    State: {d.active}, {d.status}
+    Service port {d.port} state: {d.port_status} {'🚨' if d.port_status != "LISTEN" else '✅'}
     
-🖥Машина: 
+🖥 Machine: 
     IP: {m.ip} 
-    Описание: ({m.name}, {m.description})
+    Description: ({m.name}, {m.description})
 """
         await self.tg.send_msg(msg, thread=thread_id,
                                key=f"_send_deploy_runner_info:{d.systemd_name}:{m.ip}",
@@ -252,7 +252,7 @@ class DeployControlPanel:
             except:
                 ...
             msg = f"""
-{_checkers.get(checker) or ('🩺 Проверка ' + checker)} (🩺{d.name}) {"✅" if passed == 'True' else "🚨"}
+{_checkers.get(checker) or ('🩺 Check ' + checker)} (🩺{d.name}) {"✅" if passed == 'True' else "🚨"}
 
 {sep.join(format_dict(v))}
 """
@@ -261,7 +261,7 @@ class DeployControlPanel:
                                    ttl_sec=30)
 
     async def _execute_deploy_action(self, actor_username, thread_id, action, args):
-        await self.tg.send_msg(f"{actor_username} запустил действие {action.upper()} для {args}",
+        await self.tg.send_msg(f"{actor_username} started action {action.upper()} for {args}",
                                thread=thread_id, key=f"_execute_deploy_action:{actor_username}:{action}:{args}",
                                ttl_sec=10)
         return self.paas.execute_deploy_action(action=action, machine=args["machine"], deploy_name=args["systemd_name"])
@@ -278,7 +278,7 @@ class DeployControlPanel:
     async def _send_deploy_problems_by_syslog(self, thread_id, m: Machine, d: Deploy):
 
         msg = f"""
-🧾Анализ syslog {d.systemd_name}
+🧾 Syslog analysis for {d.systemd_name}
 
 {sep.join(format_dict(to_dict_deep(d.problems_by_syslog)))}
 """

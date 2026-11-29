@@ -1,10 +1,10 @@
-"""Общая тема и цвета UI — подключается в любом Flet-приложении."""
+"""Shared UI theme and colors — used in any Flet app."""
 
 import flet as ft
 
 
 class AppColors:
-    """Дизайн-токены. Меняешь здесь — меняется логин и остальные экраны."""
+    """Design tokens. Change here to update login and all other screens."""
 
     gradient_top = "transparent"
     gradient_bottom = "transparent"
@@ -19,7 +19,7 @@ class AppColors:
 
 
 def apply_theme(page: ft.Page, *, fill: bool = False) -> None:
-    """Базовые настройки страницы: центрирование, отступы, акцент."""
+    """Base page settings: alignment, padding, accent."""
     page.theme_mode = ft.ThemeMode.LIGHT
     page.theme = ft.Theme(color_scheme_seed=AppColors.accent)
     page.padding = 0

@@ -73,5 +73,12 @@ class ErrHookRabbitmqImpl(ErrHook, AbstractTransport):
         data = e['data']
         if data:
             data = str(data).upper()
-            return (any(word in data for word in ("COREEX", "ОБНОВ", "ТЕХНИЧЕСКИЙ ПЕРЕРЫВ", "RDB$DATABASE"))
-                    or (hc and hc.is_ignored(data)))
+            # Uppercased payload fragments. The two escaped phrases are maintenance
+            # notices that used to arrive in Russian; per-service ignore_by_substr
+            # is the place to add more.
+            return (any(word in data for word in (
+                "COREEX",
+                "\u041e\u0411\u041d\u041e\u0412",
+                "\u0422\u0415\u0425\u041d\u0418\u0427\u0415\u0421\u041a\u0418\u0419 \u041f\u0415\u0420\u0415\u0420\u042b\u0412",
+                "RDB$DATABASE",
+            )) or (hc and hc.is_ignored(data)))

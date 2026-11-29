@@ -8,7 +8,7 @@ from src.mybootstrap_pyauth_itskovichanton.entities import User
 from src.allgreen.adminapi.backend.entity.common import UserStatus, UserPermission, Country, Service, ServiceCategory, AuditMsg, \
     QuickAccess
 
-# Параметры подключения задаёт DBImpl из config.yml (pgdb) при старте приложения.
+# DBImpl binds the connection from config.yml (pgdb) when the process starts.
 database = PostgresqlDatabase(None)
 
 
@@ -63,7 +63,7 @@ class ServiceM(BaseModel):
     id = BigAutoField()
     category = ForeignKeyField(column_name='category_id', field='id', model=ServiceCategoryM)
     deploy_name = CharField(null=True)
-    country = ForeignKeyField(column_name='country_id', field='id', model=CountryM)
+    country = ForeignKeyField(column_name='country_id', field='id', model=CountryM, null=True)
     created_at = DateField()
     description = CharField(null=True)
     gitlab_project_id = IntegerField(unique=True)
@@ -95,7 +95,7 @@ class UserM(BaseModel):
     role = CharField(null=True)
     status = ForeignKeyField(column_name='status_id', constraints=[SQL("DEFAULT 1")], field='id', model=DictUserStatusM)
     username = CharField(unique=True)
-    telegram_username = CharField()
+    telegram_username = CharField(null=True, unique=True)
 
     @staticmethod
     def get_public_fields():
@@ -136,9 +136,9 @@ class UserServiceRolesM(BaseModel):
 @entity(AuditMsg)
 class AuditMsgM(BaseModel):
     id = BigAutoField()
-    message = CharField(null=True)
+    message = CharField()
     hook = CharField(null=True)
-    time = DateTimeField(constraints=[SQL("DEFAULT now()")], null=True)
+    time = DateTimeField(constraints=[SQL("DEFAULT now()")])
 
     class Meta:
         table_name = 'audit'

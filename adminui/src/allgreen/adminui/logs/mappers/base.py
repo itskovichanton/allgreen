@@ -1,4 +1,4 @@
-"""Мапперы JSON-лога → колонки таблицы."""
+"""Map JSON log entries to table columns."""
 
 from typing import Any, Optional, Protocol
 
@@ -9,7 +9,7 @@ _CELL_MAX = 8_000
 
 
 def cell(value: Any, limit: int | None = _CELL_MAX) -> str:
-    """Строковое значение ячейки. Обрезка только при огромных значениях (UI режет отдельно)."""
+    """Cell string value. Truncate only for huge values (UI trims separately)."""
     if value is None:
         return ""
     if isinstance(value, (dict, list, tuple)):
@@ -44,7 +44,7 @@ def contains_any(hay: str, needles: list[str]) -> bool:
 
 
 class LogTableMapper(Protocol):
-    """Правило: kind → колонки, строка, правила показа."""
+    """Rule: kind → columns, row mapping, visibility rules."""
 
     kind: str
 
@@ -52,17 +52,17 @@ class LogTableMapper(Protocol):
         ...
 
     def map_row(self, entry: dict) -> dict[str, str]:
-        """column_id → отображаемая строка; всегда включает t при наличии."""
+        """column_id → display string; always includes t when present."""
         ...
 
     def include_row(self, mapped: dict[str, str]) -> bool:
-        """ПравилаПоказа: False — строку не показывать в таблице."""
+        """Visibility: False hides the row from the table."""
         ...
 
 
 @bean
 class LogMapperRegistry:
-    """Реестр мапперов. Инфра регистрируется в allgreen-adminui; продукт — своими @bean."""
+    """Mapper registry. Infrastructure registers in allgreen-adminui; products add their own @bean mappers."""
 
     def init(self, **kwargs):
         self._by_kind: dict[str, LogTableMapper] = {}

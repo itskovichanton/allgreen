@@ -66,7 +66,7 @@ def _retrieve_err_msg(a):
 
 
 def _get_machine_msg(machine: Machine):
-    return f"""Диск = {int(100 * machine.info.disk.used_perc()) if machine.info.disk else "?"}%, RAM = {int(100 * machine.info.ram.used_perc()) if machine.info.ram else "?"}%, CPU = {int(100 * machine.info.cpu.used_perc()) if machine.info.cpu else "?"}%"""
+    return f"""Disk = {int(100 * machine.info.disk.used_perc()) if machine.info.disk else "?"}%, RAM = {int(100 * machine.info.ram.used_perc()) if machine.info.ram else "?"}%, CPU = {int(100 * machine.info.cpu.used_perc()) if machine.info.cpu else "?"}%"""
 
 
 def warn(msg):
@@ -86,30 +86,30 @@ class Item:
 
 
 symptoms_desc = {
-    EVENT_MACHINE_RAM_OVER_USED: "не хватает ОЗУ",
-    EVENT_MACHINE_DISK_OVER_USED: "диск почти заполнен",
-    EVENT_MACHINE_CPU_OVER_USED: "высокая нагрузка на CPU",
-    EVENT_MACHINE_UNAVAILABLE: "не доступна!",
+    EVENT_MACHINE_RAM_OVER_USED: "low on RAM",
+    EVENT_MACHINE_DISK_OVER_USED: "disk almost full",
+    EVENT_MACHINE_CPU_OVER_USED: "high CPU load",
+    EVENT_MACHINE_UNAVAILABLE: "unavailable!",
 }
 
 checker_desc = {
-    "_db_stats_warning": "БД",
-    "_server_stats_warning": "http-ответы",
-    "_outcoming_requests_stats_warning": "Исходящие http-запросы",
-    "_check_db": "БД",
-    "_db_stats": "БД",
-    "_outcoming_requests_stats": "Исходящие http-запросы",
+    "_db_stats_warning": "DB",
+    "_server_stats_warning": "HTTP responses",
+    "_outcoming_requests_stats_warning": "Outgoing HTTP requests",
+    "_check_db": "DB",
+    "_db_stats": "DB",
+    "_outcoming_requests_stats": "Outgoing HTTP requests",
     "_check_redis": "redis",
-    "_server_stats": "http-ответы",
-    "_important_moments": "Важные события",
-    "_cert_expiration": "Истечение срока сертификатов",
+    "_server_stats": "HTTP responses",
+    "_important_moments": "Important events",
+    "_cert_expiration": "Certificate expiration",
 }
 
 countries = {
-    "ru": "рф",
-    "kg": "кг",
-    "kz": "кз",
-    "az": "аз",
+    "ru": "RU",
+    "kg": "KG",
+    "kz": "KZ",
+    "az": "AZ",
 }
 
 
@@ -169,7 +169,7 @@ class CheckListAppBackendUseCase:
         self._push(
             Item(country=deploy.machine.country, name=f"⚙️ {deploy.name}",
                  hasError=True,
-                 message=f"{json.dumps(healthcheck_result.result)}\n\nМашина: {deploy.machine.ip} ({deploy.machine.name})",
+                 message=f"{json.dumps(healthcheck_result.result)}\n\nMachine: {deploy.machine.ip} ({deploy.machine.name})",
                  id=f"deploy-healthcheck:{deploy.systemd_name}-hc"),
         )
 
@@ -177,12 +177,12 @@ class CheckListAppBackendUseCase:
         self._push(
             Item(country=deploy.machine.country, name=f"⚙️ {deploy.name}",
                  hasError=False,
-                 message=f"{json.dumps(healthcheck_result)}\n\nМашина: {deploy.machine.ip} ({deploy.machine.name})",
+                 message=f"{json.dumps(healthcheck_result)}\n\nMachine: {deploy.machine.ip} ({deploy.machine.name})",
                  id=f"deploy-healthcheck:{deploy.systemd_name}-hc"),
         )
 
     def _push_machine_info(self, machine: Machine, message, has_error):
-        self._push(Item(country=machine.country, name=f"🖥  Машина {machine.ip} - [{machine.name}]",
+        self._push(Item(country=machine.country, name=f"🖥  Machine {machine.ip} - [{machine.name}]",
                         hasError=has_error, message=message, id=f"machine-healthcheck:{machine.ip}"))
 
     def _push_deploy_info(self, deploy: Deploy, message, has_error, checker=""):
@@ -190,13 +190,13 @@ class CheckListAppBackendUseCase:
             Item(country=deploy.machine.country,
                  name=f"⚙️ {deploy.name}-{deploy.machine.country} - [{_get_checker_desc(checker)}]",
                  hasError=has_error,
-                 message=f"{message}\n\nМашина: {deploy.machine.ip} ({deploy.machine.name})",
+                 message=f"{message}\n\nMachine: {deploy.machine.ip} ({deploy.machine.name})",
                  id=f"deploy-healthcheck:{deploy.systemd_name}-{checker}"),
         )
 
     def _on_machine_healthcheck_bad(self, symptoms: set, machine: Machine):
         self._push_machine_info(machine,
-                                message=f"Проблемы на {machine.ip}: {_get_symptoms_desc(symptoms)}.\n{_get_machine_msg(machine)}",
+                                message=f"Issues on {machine.ip}: {_get_symptoms_desc(symptoms)}.\n{_get_machine_msg(machine)}",
                                 has_error=True)
 
     def _on_machine_healthcheck_updated(self, machine: Machine):
@@ -220,26 +220,9 @@ class CheckListAppBackendUseCase:
                 checker not in ('_check_redis', '_heartbeat', '_lifetime', '_check_failed')):
             self._push_deploy_info(deploy, message=output, has_error=False, checker=checker)
 
+    # Disabled: this handler called alert methods that live on the alerts use case.
     # def _on_deploy_error_received(self, sender, data, project: HealthcheckResult):
-    #     if project.time_treshold_min:
-    #         msg = _retrieve_err_msg(data).strip()
-    #         key = ("on_deploy_error_received:" +
-    #                md5(f'{sender["systemd-unit"]}-{sender["machine-ip"]}-{sender['app-name']}{msg}'))
-    #         last_time = self._last_times.get(key)
-    #         nowtime = datetime.datetime.now()
-    #         if last_time:
-    #             if last_time and (nowtime - last_time < datetime.timedelta(minutes=project.time_treshold_min)):
-    #                 return
-    #         self._last_times[key] = nowtime
-    #
-    #     deploy = self.list_deploys_uc.find_by_unit(sender["systemd-unit"], sender["machine-ip"])
-    #     deploy.name = sender['app-name']
-    #     deploy.systemd_name = sender["systemd-unit"]
-    #     deploy.prepare()
-    #     self.send_to_deploy_team(
-    #         subject=f"Деплой {deploy.get_name()} прислал отчет", deploy=deploy, message=_get_error_details(data),
-    #         level=1,
-    #     )
+    #     ...
 
     def init(self, **kwargs):
         self._items: dict[int, Item] = {}
@@ -247,7 +230,7 @@ class CheckListAppBackendUseCase:
         self._deploy_http_errors = defaultdict(lambda: defaultdict(dict))
         self._deploy_other_errors = defaultdict(lambda: defaultdict(dict))
         # self._test()
-        add_event(self._on_deploy_error_received, EVENT_DEPLOY_ERRORS_RECEIVED)
+        # add_event(self._on_deploy_error_received, EVENT_DEPLOY_ERRORS_RECEIVED)
         add_event(self._on_deploy_healthcheck_warning, EVENT_DEPLOY_HEALTHCHECK_WARNING_FIXED)
         add_event(self._on_deploy_healthcheck_warning, EVENT_DEPLOY_HEALTHCHECK_WARNING)
         add_event(self._on_machine_healthcheck_bad, EVENT_MACHINE_HEALTHCHECK_BAD)

@@ -24,7 +24,7 @@ const { formatTimeAgo } = useFormatTime()
 
 type MessageSegment = { type: 'text'; value: string } | { type: 'json'; value: object }
 
-/** Находит конец JSON/Python-фрагмента (объект или массив), учитывая вложенность и строки в " и ' */
+/** Find end of JSON/Python fragment (object or array), respecting nesting and strings in " and ' */
 function findJsonEnd(str: string, start: number): number | null {
     const open = str[start]
     if (open !== '{' && open !== '[') return null
@@ -58,13 +58,13 @@ function findJsonEnd(str: string, start: number): number | null {
     return depth === 0 ? i : null
 }
 
-/** Конвертирует Python-подобный литерал (одинарные кавычки, True/False/None) в валидный JSON */
+/** Convert Python-like literal (single quotes, True/False/None) to valid JSON */
 function pythonLiteralToJson(s: string): string {
     let out = s
         .replace(/\bTrue\b/g, 'true')
         .replace(/\bFalse\b/g, 'false')
         .replace(/\bNone\b/g, 'null')
-    // Одинарные кавычки в строковых литералах: '...' -> "..."
+    // Single quotes in string literals: '...' -> "..."
     out = out.replace(/'([^'\\]|\\.)*'/g, (match) => {
         const inner = match.slice(1, -1)
             .replace(/\\'/g, "'")
@@ -72,12 +72,12 @@ function pythonLiteralToJson(s: string): string {
             .replace(/"/g, '\\"')
         return `"${inner}"`
     })
-    // Убрать завершающие запятые перед ] или } (допустимы в Python, не в JSON)
+    // Strip trailing commas before ] or } (allowed in Python, not JSON)
     out = out.replace(/,(\s*[}\]])/g, '$1')
     return out
 }
 
-/** Разбивает message на сегменты: текст и валидные JSON (объекты/массивы) */
+/** Split message into segments: text and valid JSON (objects/arrays) */
 function extractMessageSegments(message: string): MessageSegment[] {
     const segments: MessageSegment[] = []
     let textStart = 0
@@ -95,7 +95,7 @@ function extractMessageSegments(message: string): MessageSegment[] {
                     try {
                         parsed = JSON.parse(pythonLiteralToJson(slice))
                     } catch {
-                        // ни JSON, ни Python-литерал — оставляем как текст
+                        // neither JSON nor Python literal — keep as text
                     }
                 }
                 if (typeof parsed === 'object' && parsed !== null) {
@@ -120,7 +120,7 @@ function extractMessageSegments(message: string): MessageSegment[] {
 const messageSegments = computed(() => extractMessageSegments(props.project.message))
 const hasMessageContent = computed(() => messageSegments.value.length > 0)
 
-/** Ключи, которые всегда рисуем таблицей */
+/** Keys always rendered as tables */
 const TABLE_KEYS = ['most_long_requests', 'stats_by_url', 'basic_stats', 'extended_metrics']
 
 type DisplayPart =
@@ -132,7 +132,7 @@ function isPlainObject(x: unknown): x is Record<string, unknown> {
     return typeof x === 'object' && x !== null && !Array.isArray(x)
 }
 
-/** Объект с одной вложенностью: все значения — примитивы (не объекты/массивы) */
+/** Single-level object: all values are primitives (not objects/arrays) */
 function isFlatObject(x: unknown): x is Record<string, string | number | boolean | null> {
     if (!isPlainObject(x)) return false
     const obj = x as Record<string, unknown>
@@ -146,8 +146,8 @@ function isArrayOfObjects(arr: unknown[]): boolean {
 }
 
 /**
- * Массив вида [{ "длинная подпись": null }, { "другая подпись": null }].
- * Ключи не общие, поэтому колонки таблицы разъезжаются вправо.
+ * Array like [{ "long label": null }, { "other label": null }].
+ * Keys are not shared, so table columns drift to the right.
  */
 function isSingletonLabelList(arr: unknown[]): arr is Record<string, unknown>[] {
     if (arr.length === 0 || !arr.every((row) => isPlainObject(row))) return false
@@ -174,7 +174,7 @@ function arrayToTableData(arr: unknown[]): { columns: string[]; rows: unknown[][
         )
         return { columns, rows }
     }
-    return { columns: ['Значение'], rows: arr.map((v) => [v]) }
+    return { columns: ['Value'], rows: arr.map((v) => [v]) }
 }
 
 function isTableArray(arr: unknown[]): boolean {
@@ -184,14 +184,14 @@ function isTableArray(arr: unknown[]): boolean {
     )
 }
 
-/** Объект считается "мапой однотипных объектов", если все значения — простые объекты (не массивы) */
+/** Object is a map of similar objects if all values are plain objects (not arrays) */
 function isMapOfObjects(val: unknown): val is Record<string, Record<string, unknown>> {
     if (!isPlainObject(val)) return false
     const values = Object.values(val as Record<string, unknown>)
     return values.length === 0 || values.every((x) => isPlainObject(x) && !Array.isArray(x))
 }
 
-/** Имя колонки для ключа мапы в зависимости от имени таблицы */
+/** Map key column name depending on table name */
 const MAP_KEY_COLUMN: Record<string, string> = { stats_by_url: 'url' }
 
 function objectToTableData(
@@ -212,7 +212,7 @@ function objectToTableData(
     return { columns, rows }
 }
 
-/** Рекурсивно собирает таблицы и строит "остаток" JSON без извлечённых ключей (на любой глубине) */
+/** Recursively collect tables and build JSON "remainder" without extracted keys (any depth) */
 function processValue(val: unknown): { parts: DisplayPart[]; rest: unknown } {
     if (val === null || typeof val !== 'object') {
         return { parts: [], rest: val }
@@ -253,13 +253,13 @@ function processValue(val: unknown): { parts: DisplayPart[]; rest: unknown } {
 
 const MAX_FLAT_TABLE_ROWS = 5
 
-/** Строит таблицу "поле | значение" с макс. 5 строками; при необходимости — несколько пар колонок (поле, значение) */
+/** Build field | value table with max 5 rows; multiple field/value column pairs if needed */
 function flatObjectToTable(rest: Record<string, string | number | boolean | null>): { columns: string[]; rows: unknown[][] } {
     const entries = Object.entries(rest)
     const N = entries.length
     if (N === 0) return { columns: [], rows: [] }
     const pairsPerRow = Math.ceil(N / MAX_FLAT_TABLE_ROWS)
-    const columns = Array.from({ length: pairsPerRow }, () => ['поле', 'значение']).flat()
+    const columns = Array.from({ length: pairsPerRow }, () => ['field', 'value']).flat()
     const rowCount = Math.min(MAX_FLAT_TABLE_ROWS, Math.ceil(N / pairsPerRow))
     const rows: unknown[][] = []
     for (let r = 0; r < rowCount; r++) {
@@ -290,7 +290,7 @@ function getDisplayParts(val: unknown): DisplayPart[] {
     return parts.length ? parts : [{ type: 'json', value: val }]
 }
 
-/** Объединяет таблицы с одинаковым title в одну (общие колонки, все строки подряд) */
+/** Merge tables with the same title (shared columns, all rows in sequence) */
 function mergeTableParts(parts: DisplayPart[]): DisplayPart[] {
     const buckets = new Map<string, { columns: string[]; rows: unknown[][] }>()
     for (const part of parts) {
@@ -327,7 +327,7 @@ function mergeTableParts(parts: DisplayPart[]): DisplayPart[] {
     return result
 }
 
-/** Плоский список блоков: текст, таблицы и json для вывода в сообщении */
+/** Flat block list: text, tables, and json for message display */
 const messageDisplayParts = computed(() => {
     const out: DisplayPart[] = []
     for (const seg of messageSegments.value) {
@@ -340,12 +340,12 @@ const messageDisplayParts = computed(() => {
     return mergeTableParts(out)
 })
 
-/** Таблица «поле | значение» (без заголовка, первые две колонки — поле, значение) */
+/** field | value table (no title; first two columns are field, value) */
 function isFlatKeyValueTable(part: DisplayPart): boolean {
-    return part.type === 'table' && part.columns.length >= 2 && part.columns[0] === 'поле' && part.columns[1] === 'значение'
+    return part.type === 'table' && part.columns.length >= 2 && part.columns[0] === 'field' && part.columns[1] === 'value'
 }
 
-/** В таблицах числа показываем с округлением до 3 знаков после запятой */
+/** In tables, show numbers rounded to 3 decimal places */
 function formatTableCell(cell: unknown): unknown {
     if (typeof cell === 'number' && Number.isFinite(cell)) {
         return Number(cell.toFixed(3))
@@ -353,7 +353,7 @@ function formatTableCell(cell: unknown): unknown {
     return cell
 }
 
-/** «только что» / «N сек назад» / «N мин назад» / «N ч назад» из ISO строки */
+/** "just now" / "Ns ago" / "Nm ago" / "Nh ago" from ISO string */
 function timeAgo(iso: string): string {
     const d = new Date(iso)
     if (Number.isNaN(d.getTime())) return '—'
@@ -386,7 +386,7 @@ function timeAgo(iso: string): string {
                         v-if="hasMessageContent"
                         type="button"
                         class="item-expand-btn"
-                        :aria-label="expanded ? 'Свернуть' : 'Развернуть'"
+                        :aria-label="expanded ? 'Collapse' : 'Expand'"
                         @click="toggleExpanded"
                     >
                         <svg class="item-expand-icon" :class="{ 'item-expand-icon--expanded': expanded }" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -639,7 +639,7 @@ function timeAgo(iso: string): string {
     border-bottom: none;
 }
 
-/* Вертикальные разделители между парами колонок «поле | значение» */
+/* Vertical dividers between field | value column pairs */
 .item-data-table--flat th:nth-child(2n+3),
 .item-data-table--flat td:nth-child(2n+3) {
     border-left: 1px solid rgba(0, 0, 0, 0.12);

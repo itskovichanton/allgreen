@@ -1,4 +1,4 @@
-"""Проводник: папки, размеры, даты, скачивание. root_dir не даёт подняться выше."""
+"""File explorer: folders, sizes, dates, download. root_dir blocks navigating above it."""
 
 import asyncio
 import stat as statmod
@@ -26,7 +26,7 @@ def _compile(pattern: str | re.Pattern | None) -> re.Pattern | None:
     try:
         return re.compile(pattern)
     except re.error as ex:
-        raise ValueError(f"Некорректное регулярное выражение: {pattern}") from ex
+        raise ValueError(f"Invalid regular expression: {pattern}") from ex
 
 
 def _as_dir(value: str | Path | None) -> Path | None:
@@ -37,13 +37,13 @@ def _as_dir(value: str | Path | None) -> Path | None:
 
 def format_size(num: int) -> str:
     size = float(num)
-    for unit in ("Б", "КБ", "МБ", "ГБ"):
-        if size < 1024 or unit == "ГБ":
-            if unit == "Б":
+    for unit in ("B", "KB", "MB", "GB"):
+        if size < 1024 or unit == "GB":
+            if unit == "B":
                 return f"{int(size)} {unit}"
             return f"{size:.1f} {unit}"
         size /= 1024
-    return f"{int(num)} Б"
+    return f"{int(num)} B"
 
 
 def _format_mtime(ts: float) -> str:
@@ -63,15 +63,15 @@ class _Entry:
 
 
 class FileExplorer(ft.Column):
-    """Список файлов и папок.
+    """File and folder list.
 
-    file_filter и folder_filter — регулярные выражения по имени (не по полному пути).
-    Пустое значение показывает все файлы или все папки.
-    searching_enabled добавляет строку поиска: подстрока сужает список, регулярки остаются.
-    В браузер уходит только текущая страница (page_size), фильтры применяются ко всему каталогу.
-    Если задан root_dir, переход выше этой папки закрыт.
-    can_upload_multiple_file / can_upload_mutiple_file и can_upload_single_file показывают «Загрузить».
-    can_delete_file и can_rename_file действуют на выбранный файл: удаление только после подтверждения.
+    file_filter and folder_filter are regular expressions on the name (not the full path).
+    Empty shows all files or all folders.
+    searching_enabled adds a search field: substring narrows the list; regex filters still apply.
+    Only the current page (page_size) is sent to the browser; filters apply to the whole directory.
+    If root_dir is set, navigation above that folder is blocked.
+    can_upload_multiple_file / can_upload_mutiple_file and can_upload_single_file show Upload.
+    can_delete_file and can_rename_file apply to the selected file; delete requires confirmation.
     """
 
     def __init__(
@@ -123,18 +123,18 @@ class FileExplorer(ft.Column):
         )
         self._up_btn = ft.IconButton(
             icon=ft.Icons.ARROW_UPWARD,
-            tooltip="Вверх",
+            tooltip="Up",
             on_click=self._go_up,
         )
         self._sort_dd = ft.Dropdown(
-            label="Сортировка",
+            label="Sort",
             width=190,
             dense=True,
             value=_SORT_NAME,
             enable_search=False,
             options=[
-                ft.DropdownOption(key=_SORT_NAME, text="По имени"),
-                ft.DropdownOption(key=_SORT_MTIME, text="По дате"),
+                ft.DropdownOption(key=_SORT_NAME, text="By name"),
+                ft.DropdownOption(key=_SORT_MTIME, text="By date"),
             ],
             on_select=self._on_sort,
         )
@@ -147,18 +147,18 @@ class FileExplorer(ft.Column):
         )
         self._refresh_btn = ft.IconButton(
             icon=ft.Icons.REFRESH,
-            tooltip="Обновить",
+            tooltip="Refresh",
             on_click=lambda _e: self._kick_load(),
         )
         self._rows = ft.ListView(expand=True, spacing=0, padding=0)
         self._prev_btn = ft.IconButton(
             icon=ft.Icons.CHEVRON_LEFT,
-            tooltip="Назад",
+            tooltip="Previous",
             on_click=self._prev_page,
         )
         self._next_btn = ft.IconButton(
             icon=ft.Icons.CHEVRON_RIGHT,
-            tooltip="Дальше",
+            tooltip="Next",
             on_click=self._next_page,
         )
         self._page_label = ft.Text("", size=13, color=AppColors.text_secondary)
@@ -168,7 +168,7 @@ class FileExplorer(ft.Column):
             controls=[self._prev_btn, self._page_label, self._next_btn],
         )
         self._upload_btn = ft.FilledButton(
-            "Загрузить",
+            "Upload",
             icon=ft.Icons.UPLOAD_FILE,
             height=40,
             style=accent_button_style(),
@@ -176,7 +176,7 @@ class FileExplorer(ft.Column):
             on_click=lambda e: asyncio.create_task(self._upload(e)),
         )
         self._delete_btn = ft.OutlinedButton(
-            "Удалить",
+            "Delete",
             icon=ft.Icons.DELETE_OUTLINE,
             height=40,
             visible=self._can_delete,
@@ -184,7 +184,7 @@ class FileExplorer(ft.Column):
             on_click=self._ask_delete,
         )
         self._rename_btn = ft.OutlinedButton(
-            "Переименовать",
+            "Rename",
             icon=ft.Icons.DRIVE_FILE_RENAME_OUTLINE,
             height=40,
             visible=self._can_rename,
@@ -196,9 +196,9 @@ class FileExplorer(ft.Column):
             visible=self._can_upload or self._can_delete or self._can_rename,
             controls=[self._upload_btn, self._delete_btn, self._rename_btn],
         )
-        self._status = ft.Text("Загрузка…", size=12, color=AppColors.text_secondary)
+        self._status = ft.Text("Loading…", size=12, color=AppColors.text_secondary)
         self._search_field = ft.TextField(
-            hint_text="Поиск по имени",
+            hint_text="Search by name",
             expand=True,
             dense=True,
             bgcolor=AppColors.field_fill,
@@ -213,7 +213,7 @@ class FileExplorer(ft.Column):
             controls=[
                 self._search_field,
                 ft.FilledButton(
-                    "Поиск",
+                    "Search",
                     icon=ft.Icons.SEARCH,
                     height=40,
                     style=accent_button_style(),
@@ -243,14 +243,14 @@ class FileExplorer(ft.Column):
                     spacing=8,
                     controls=[
                         ft.Container(width=28),
-                        ft.Text("Имя", expand=True, size=12, weight=ft.FontWeight.W_600, color=AppColors.text_secondary),
+                        ft.Text("Name", expand=True, size=12, weight=ft.FontWeight.W_600, color=AppColors.text_secondary),
                         ft.Container(
                             width=100,
-                            content=ft.Text("Размер", size=12, weight=ft.FontWeight.W_600, color=AppColors.text_secondary),
+                            content=ft.Text("Size", size=12, weight=ft.FontWeight.W_600, color=AppColors.text_secondary),
                         ),
                         ft.Container(
                             width=150,
-                            content=ft.Text("Изменён", size=12, weight=ft.FontWeight.W_600, color=AppColors.text_secondary),
+                            content=ft.Text("Modified", size=12, weight=ft.FontWeight.W_600, color=AppColors.text_secondary),
                         ),
                         ft.Container(width=48),
                     ],
@@ -366,9 +366,9 @@ class FileExplorer(ft.Column):
         self._path_text.value = self._path_label()
         self._up_btn.disabled = self._busy.visible or not self._can_go_up()
         if not self._can_go_up() and self._root is not None:
-            self._up_btn.tooltip = "Выше этой папки подняться нельзя"
+            self._up_btn.tooltip = "Cannot go above this folder"
         else:
-            self._up_btn.tooltip = "Вверх"
+            self._up_btn.tooltip = "Up"
 
     def _go_up(self, _e=None):
         if not self._can_go_up() or self._busy.visible:
@@ -438,9 +438,9 @@ class FileExplorer(ft.Column):
     def _store_one(self, name: str, data: bytes) -> str:
         dest = self._dest_for(name)
         if dest is None:
-            raise ValueError(f"Нельзя загрузить {name}")
+            raise ValueError(f"Cannot upload {name}")
         if dest.exists() and not dest.is_file():
-            raise ValueError(f"{name} уже занято папкой")
+            raise ValueError(f"{name} is already a folder")
         dest.write_bytes(data)
         return dest.name
 
@@ -455,7 +455,7 @@ class FileExplorer(ft.Column):
                 if data is None and path:
                     data = Path(path).read_bytes()
                 if data is None:
-                    raise ValueError(f"Пустой файл {name}")
+                    raise ValueError(f"Empty file {name}")
                 saved.append(self._store_one(name, data))
             except Exception as ex:
                 errors.append(str(ex))
@@ -467,12 +467,12 @@ class FileExplorer(ft.Column):
         multiple = self._upload_multiple
         try:
             files = await ft.FilePicker().pick_files(
-                dialog_title="Загрузить файлы" if multiple else "Загрузить файл",
+                dialog_title="Upload files" if multiple else "Upload file",
                 allow_multiple=multiple,
                 with_data=True,
             )
         except Exception as ex:
-            self._status.value = f"Не удалось открыть выбор файла: {ex}"
+            self._status.value = f"Could not open file picker: {ex}"
             self.update()
             return
         if not files:
@@ -485,17 +485,17 @@ class FileExplorer(ft.Column):
             saved, errors = [], [str(ex)]
         parts = []
         if saved:
-            parts.append("Загружено: " + ", ".join(saved))
+            parts.append("Uploaded: " + ", ".join(saved))
         if errors:
-            parts.append("Ошибки: " + "; ".join(errors))
-        self._notice = ". ".join(parts) or "Ничего не загружено"
+            parts.append("Errors: " + "; ".join(errors))
+        self._notice = ". ".join(parts) or "Nothing uploaded"
         self._kick_load()
 
     def _ask_delete(self, _e=None):
         entry = self._selected_entry()
         page = getattr(self, "page", None)
         if entry is None or entry.is_dir or page is None:
-            self._status.value = "Выберите файл"
+            self._status.value = "Select a file"
             if self._attached():
                 self.update()
             return
@@ -510,11 +510,11 @@ class FileExplorer(ft.Column):
 
         dlg = ft.AlertDialog(
             modal=True,
-            title=ft.Text("Удалить файл"),
-            content=ft.Text(f"Удалить «{entry.name}»?"),
+            title=ft.Text("Delete file"),
+            content=ft.Text(f"Delete «{entry.name}»?"),
             actions=[
-                ft.TextButton("Отмена", on_click=lambda _e: page.pop_dialog()),
-                ft.FilledButton("Удалить", on_click=lambda e: asyncio.create_task(_ok(e))),
+                ft.TextButton("Cancel", on_click=lambda _e: page.pop_dialog()),
+                ft.FilledButton("Delete", on_click=lambda e: asyncio.create_task(_ok(e))),
             ],
             actions_alignment=ft.MainAxisAlignment.END,
         )
@@ -528,20 +528,20 @@ class FileExplorer(ft.Column):
             if self._attached():
                 self.update()
             return
-        self._notice = f"Удалён {name}"
+        self._notice = f"Deleted {name}"
         self._kick_load()
 
     def _delete_selected_file(self) -> str:
         entry = self._selected_entry()
         if entry is None or entry.is_dir:
-            raise ValueError("Выберите файл")
+            raise ValueError("Select a file")
         resolved = self._resolve_inside(entry.path)
         if (
             resolved is None
             or not resolved.is_file()
             or (self._file_re is not None and self._file_re.search(resolved.name) is None)
         ):
-            raise ValueError("Файл недоступен")
+            raise ValueError("File not available")
         resolved.unlink()
         self._selected_path = None
         return resolved.name
@@ -550,11 +550,11 @@ class FileExplorer(ft.Column):
         entry = self._selected_entry()
         page = getattr(self, "page", None)
         if entry is None or entry.is_dir or page is None:
-            self._status.value = "Выберите файл"
+            self._status.value = "Select a file"
             if self._attached():
                 self.update()
             return
-        field = ft.TextField(label="Новое имя", value=entry.name, autofocus=True, dense=True)
+        field = ft.TextField(label="New name", value=entry.name, autofocus=True, dense=True)
 
         def _close(_e=None):
             page.pop_dialog()
@@ -574,17 +574,17 @@ class FileExplorer(ft.Column):
                 if self._attached():
                     self.update()
                 return
-            self._notice = f"Переименован в {name}"
+            self._notice = f"Renamed to {name}"
             self._kick_load()
 
         field.on_submit = lambda e: asyncio.create_task(_ok(e))
         dlg = ft.AlertDialog(
             modal=True,
-            title=ft.Text("Переименовать файл"),
+            title=ft.Text("Rename file"),
             content=field,
             actions=[
-                ft.TextButton("Отмена", on_click=_close),
-                ft.FilledButton("Сохранить", on_click=lambda e: asyncio.create_task(_ok(e))),
+                ft.TextButton("Cancel", on_click=_close),
+                ft.FilledButton("Save", on_click=lambda e: asyncio.create_task(_ok(e))),
             ],
             actions_alignment=ft.MainAxisAlignment.END,
         )
@@ -593,13 +593,13 @@ class FileExplorer(ft.Column):
     def _rename_selected(self, new_name: str) -> str:
         entry = self._selected_entry()
         if entry is None or entry.is_dir:
-            raise ValueError("Выберите файл")
+            raise ValueError("Select a file")
         src = self._resolve_inside(entry.path)
         dest = self._dest_for(new_name)
         if src is None or not src.is_file() or dest is None:
-            raise ValueError("Некорректное имя")
+            raise ValueError("Invalid name")
         if dest.exists():
-            raise ValueError("Такое имя уже есть")
+            raise ValueError("Name already exists")
         src.rename(dest)
         self._selected_path = str(dest)
         return dest.name
@@ -611,28 +611,28 @@ class FileExplorer(ft.Column):
             or not resolved.is_file()
             or (self._file_re is not None and self._file_re.search(resolved.name) is None)
         ):
-            self._status.value = "Файл недоступен"
+            self._status.value = "File not available"
             self.update()
             return
         try:
             data = await asyncio.to_thread(resolved.read_bytes)
         except OSError as ex:
-            self._status.value = f"Не удалось прочитать файл: {ex}"
+            self._status.value = f"Could not read file: {ex}"
             self.update()
             return
-        self._status.value = f"Скачивание {resolved.name}"
+        self._status.value = f"Downloading {resolved.name}"
         self.update()
         try:
             await ft.FilePicker().save_file(
-                dialog_title="Скачать файл",
+                dialog_title="Download file",
                 file_name=resolved.name,
                 src_bytes=data or b"\x00",
             )
         except Exception as ex:
-            self._status.value = f"Не удалось скачать: {ex}"
+            self._status.value = f"Download failed: {ex}"
             self.update()
             return
-        self._status.value = f"Файл {resolved.name} отправлен в загрузки браузера"
+        self._status.value = f"File {resolved.name} sent to browser downloads"
         self.update()
 
     def _ordered(self) -> list[_Entry]:
@@ -658,7 +658,7 @@ class FileExplorer(ft.Column):
         if self._error and not chunk:
             self._rows.controls = [self._empty(self._error)]
         elif not chunk:
-            self._rows.controls = [self._empty("Нет файлов и папок по фильтру")]
+            self._rows.controls = [self._empty("No files or folders match the filter")]
         else:
             self._rows.controls = [
                 self._entry_row(
@@ -672,13 +672,13 @@ class FileExplorer(ft.Column):
             ]
         n_dirs = sum(1 for e in shown if e.is_dir)
         n_files = total - n_dirs
-        self._status.value = self._error or self._notice or f"Папок: {n_dirs}, файлов: {n_files}"
+        self._status.value = self._error or self._notice or f"Folders: {n_dirs}, files: {n_files}"
         self._notice = None
         self._sync_actions()
         if total == 0:
             self._page_label.value = "0"
         else:
-            self._page_label.value = f"{start + 1}–{start + len(chunk)} из {total}"
+            self._page_label.value = f"{start + 1}–{start + len(chunk)} of {total}"
         self._pager.visible = total > self._page_size
         self._prev_btn.disabled = self._page <= 0
         self._next_btn.disabled = start + self._page_size >= total
@@ -688,11 +688,11 @@ class FileExplorer(ft.Column):
     def _scan_parts(self) -> tuple[list[_Entry], list[_Entry], str | None]:
         cwd = self._cwd
         if not cwd.is_dir():
-            return [], [], "Папка не найдена"
+            return [], [], "Folder not found"
         try:
             raw = list(cwd.iterdir())
         except OSError as ex:
-            return [], [], f"Не удалось прочитать папку: {ex}"
+            return [], [], f"Could not read folder: {ex}"
 
         dirs: list[_Entry] = []
         files: list[_Entry] = []
@@ -746,7 +746,7 @@ class FileExplorer(ft.Column):
         else:
             action = ft.IconButton(
                 icon=ft.Icons.DOWNLOAD,
-                tooltip="Скачать",
+                tooltip="Download",
                 icon_color=AppColors.accent,
                 on_click=lambda _e, p=path: asyncio.create_task(self._download(p)),
             )

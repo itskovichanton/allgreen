@@ -60,18 +60,18 @@ function submit() {
                 <img src="/logo.png" width="48" height="48" class="login-logo" alt="" />
                 <span class="login-app-name">Allgreen</span>
             </div>
-            <h1 class="login-title">Вход</h1>
+            <h1 class="login-title">Sign in</h1>
 
             <label class="login-field">
-                <span class="login-label">Сервер</span>
+                <span class="login-label">Server</span>
                 <select v-model="serverChoice" class="login-input">
                     <option v-for="(url, index) in serverUrls" :key="url" :value="String(index)">{{ url }}</option>
-                    <option value="custom">Свой адрес</option>
+                    <option value="custom">Custom address</option>
                 </select>
             </label>
 
             <label v-if="serverChoice === 'custom'" class="login-field">
-                <span class="login-label">Адрес сервера</span>
+                <span class="login-label">Server address</span>
                 <input
                     v-model="customUrl"
                     type="text"
@@ -83,19 +83,19 @@ function submit() {
             </label>
 
             <label class="login-field">
-                <span class="login-label">Имя пользователя</span>
+                <span class="login-label">Username</span>
                 <input
                     v-model="username"
                     type="text"
                     class="login-input"
                     autocomplete="username"
-                    placeholder="Введите имя"
+                    placeholder="Enter username"
                     @keydown.enter="submit"
                 />
             </label>
 
             <label class="login-field">
-                <span class="login-label">Пароль (ПИН)</span>
+                <span class="login-label">Password (PIN)</span>
                 <div class="login-pin-display">{{ pin ? '•'.repeat(pin.length) : '' }}</div>
             </label>
 
@@ -122,7 +122,7 @@ function submit() {
                 :disabled="!username.trim() || !pin || !chosenServer"
                 @click="submit"
             >
-                ВХОД
+                SIGN IN
             </button>
         </div>
     </div>

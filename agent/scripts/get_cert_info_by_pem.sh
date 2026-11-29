@@ -1,9 +1,9 @@
 #!/bin/bash
 
-# Скрипт для извлечения данных из PEM/KEY файлов
-# Использование: ./cert_info.sh <файл.pem|файл.key>
+# Extract data from PEM/KEY files
+# Usage: ./cert_info.sh <file.pem|file.key>
 
-# Проверка наличия аргумента
+# Check argument
 if [ $# -ne 1 ]; then
   echo "Usage: $0 <certificate.pem|certificate.key>"
   exit 1
@@ -11,23 +11,23 @@ fi
 
 CERT_FILE="$1"
 
-# Проверка существования файла
+# Check file exists
 if [ ! -f "$CERT_FILE" ]; then
   echo "Error: File '$CERT_FILE' not found"
   exit 1
 fi
 
-# Определяем тип файла по расширению
+# Detect file type by extension
 if [[ "$CERT_FILE" == *.key ]]; then
-  # Для KEY файлов - это приватный ключ
-  # Извлекаем только публичную информацию
+  # KEY files are private keys
+  # Public metadata only
 #  echo "Processing private key file..." >&2
 
-  # Извлекаем информацию из приватного ключа
+  # Read private key metadata
   KEY_TYPE=$(openssl rsa -in "$CERT_FILE" -text -noout 2>/dev/null | head -1 || echo "unknown")
   KEY_SIZE=$(openssl rsa -in "$CERT_FILE" -text -noout 2>/dev/null | grep "Private-Key" | grep -oP '\d+' || echo "unknown")
 
-  # Формируем JSON для ключа
+  # Build JSON for key
   JSON_OUTPUT=$(jq -n \
     --arg type "$KEY_TYPE" \
     --arg size "$KEY_SIZE" \
@@ -40,16 +40,16 @@ if [[ "$CERT_FILE" == *.key ]]; then
     }')
 
 elif [[ "$CERT_FILE" == *.pem ]] || [[ "$CERT_FILE" == *.crt ]]; then
-  # Для PEM/CERT файлов - это сертификат
+  # PEM/CERT files are certificates
 #  echo "Processing certificate file..." >&2
 
-  # Проверка что файл действительно содержит сертификат
+  # Verify file contains a certificate
   if ! openssl x509 -in "$CERT_FILE" -noout 2>/dev/null; then
     echo "Error: '$CERT_FILE' is not a valid certificate file"
     exit 1
   fi
 
-  # Извлечение данных из сертификата
+  # Extract certificate fields
   EXP_DATE=$(openssl x509 -in "$CERT_FILE" -noout -enddate 2>/dev/null | sed 's/notAfter=//;s/UTC/ UTC/')
   ISSUER=$(openssl x509 -in "$CERT_FILE" -noout -issuer 2>/dev/null | sed 's/^issuer=//')
   SUBJECT=$(openssl x509 -in "$CERT_FILE" -noout -subject 2>/dev/null | sed 's/^subject=//')
@@ -57,10 +57,10 @@ elif [[ "$CERT_FILE" == *.pem ]] || [[ "$CERT_FILE" == *.crt ]]; then
   THUMBPRINT=$(openssl x509 -in "$CERT_FILE" -noout -fingerprint 2>/dev/null | sed 's/^Fingerprint=//;s/:/./g')
   START_DATE=$(openssl x509 -in "$CERT_FILE" -noout -startdate 2>/dev/null | sed 's/^notBefore=//')
 
-  # Альтернативный thumbprint через SHA256 (более безопасный)
+  # SHA256 thumbprint (stronger)
   THUMBPRINT_SHA256=$(openssl x509 -in "$CERT_FILE" -noout -fingerprint -sha256 2>/dev/null | sed 's/^Fingerprint=//;s/:/./g')
 
-  # Проверяем, истек ли сертификат
+  # Check expiry
   EXP_TIMESTAMP=$(date -d "$EXP_DATE" +%s 2>/dev/null)
   NOW_TIMESTAMP=$(date +%s)
   if [ "$EXP_TIMESTAMP" -lt "$NOW_TIMESTAMP" ]; then
@@ -69,7 +69,7 @@ elif [[ "$CERT_FILE" == *.pem ]] || [[ "$CERT_FILE" == *.crt ]]; then
     STATUS="valid"
   fi
 
-  # Формирование JSON
+  # Build JSON
   JSON_OUTPUT=$(jq -n \
     --arg exp_date "$EXP_DATE" \
     --arg start_date "$START_DATE" \
@@ -98,5 +98,5 @@ else
   exit 1
 fi
 
-# Вывод результата
+# Print result
 echo "$JSON_OUTPUT"

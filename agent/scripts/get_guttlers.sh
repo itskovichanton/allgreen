@@ -1,10 +1,10 @@
 #!/bin/bash
 
-# Скрипт для определения самых ресурсоемких приложений
-# Выводит ТОЛЬКО JSON
+# Find the most resource-hungry processes
+# Prints JSON only
 
 {
-# CPU - топ процессов по использованию CPU
+# CPU - top processes by CPU usage
 cpu_top=$(ps aux --sort=-%cpu | awk 'NR<=11 {if(NR>1) print $0}' | head -10 | jq -R -s -c '
   split("\n") |
   map(select(length > 0)) |
@@ -18,7 +18,7 @@ cpu_top=$(ps aux --sort=-%cpu | awk 'NR<=11 {if(NR>1) print $0}' | head -10 | jq
   })
 ')
 
-# Memory - топ процессов по использованию памяти
+# Memory - top processes by memory usage
 mem_top=$(ps aux --sort=-%mem | awk 'NR<=11 {if(NR>1) print $0}' | head -10 | jq -R -s -c '
   split("\n") |
   map(select(length > 0)) |
@@ -32,7 +32,7 @@ mem_top=$(ps aux --sort=-%mem | awk 'NR<=11 {if(NR>1) print $0}' | head -10 | jq
   })
 ')
 
-# Disk I/O - процессы с наибольшей активностью диска
+# Disk I/O - processes with highest disk activity
 disk_top=$(
   if [ -d "/proc" ]; then
     for pid in $(find /proc -maxdepth 1 -name '[0-9]*' -type d 2>/dev/null | xargs -n1 basename | sort -n | tail -50); do
@@ -55,7 +55,7 @@ disk_top=$(
   fi
 )
 
-# Network - процессы с наибольшим количеством соединений
+# Network - processes with the most connections
 network_top=$(
   if command -v ss >/dev/null 2>&1; then
     ss -tunap 2>/dev/null | awk '$1 == "tcp" || $1 == "udp" {print $7}' | \
@@ -71,12 +71,12 @@ network_top=$(
   fi
 )
 
-# Получаем системную информацию
+# System info
 cpu_cores=$(nproc 2>/dev/null || echo "null")
 mem_total=$(free -m 2>/dev/null | awk '/^Mem:/ {print $2}' || echo "null")
 mem_used=$(free -m 2>/dev/null | awk '/^Mem:/ {print $3}' || echo "null")
 
-# Сборка финального JSON
+# Assemble final JSON
 jq -n \
   --arg timestamp "$(date -Iseconds)" \
   --arg hostname "$(hostname)" \

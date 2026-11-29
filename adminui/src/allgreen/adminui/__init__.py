@@ -1,6 +1,6 @@
-"""Общая Flet-библиотека UI.
+"""Shared Flet UI library.
 
-Другие проекты: import src.allgreen.adminui.bootstrap и свой MainPage, затем AdminUiApiSupport.mount / mount_ui.
+Other projects: import src.allgreen.adminui.bootstrap and your MainPage, then AdminUiApiSupport.mount / mount_ui.
 """
 
 from src.allgreen.adminui.components.file_explorer import FileExplorer

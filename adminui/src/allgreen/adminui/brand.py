@@ -1,4 +1,4 @@
-"""Фирменные ресурсы UI — логотипы и каталог assets."""
+"""Brand UI assets — logos and assets directory."""
 
 from pathlib import Path
 
@@ -39,7 +39,7 @@ def resolve_product_logo_file(configured: str) -> Path | None:
 
 
 def company_logo(*, size: int = 80, src: str | bytes | None = None) -> ft.Container:
-    """Логотип Allgreen. `src` — URL или bytes; по умолчанию встроенный PNG."""
+    """Allgreen logo. `src` is a URL or bytes; default is embedded PNG."""
     return ft.Container(
         width=size,
         height=size,
@@ -53,7 +53,7 @@ def company_logo(*, size: int = 80, src: str | bytes | None = None) -> ft.Contai
 
 
 def product_logo(*, src: str, height: int = 80) -> ft.Container:
-    """Логотип продукта (широкий)."""
+    """Product logo (wide)."""
     return ft.Container(
         width=int(height * _PRODUCT_ASPECT),
         height=height,
@@ -70,7 +70,7 @@ def logos_header(
     size: int = 80,
     plus_color: str | None = None,
 ) -> ft.Control:
-    """Allgreen всегда; продукт опционально: лого + знак + лого."""
+    """Allgreen always; optional product: logo + plus + logo."""
     company = company_logo(src=company_src, size=size)
     if not product_src:
         return company

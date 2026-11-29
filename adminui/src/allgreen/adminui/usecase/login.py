@@ -1,4 +1,4 @@
-"""Вход по логину/паролю."""
+"""Sign-in with username and password."""
 
 from dataclasses import dataclass
 from typing import Protocol
@@ -31,14 +31,14 @@ class LoginUseCaseImpl(LoginUseCase):
         username = (req.username or "").strip()
         password = req.password or ""
         if not username or not password:
-            raise CoreException(message="Укажите логин и пароль", reason=ERR_REASON_VALIDATION)
+            raise CoreException(message="Enter username and password", reason=ERR_REASON_VALIDATION)
 
         account = self.user_repo.find(Account(username=username))
         if account is None:
-            raise CoreException(message=f"Пользователь {username} не найден", reason=ERR_REASON_ACCESS_DENIED)
+            raise CoreException(message=f"User {username} not found", reason=ERR_REASON_ACCESS_DENIED)
 
         if not self.password_validator.password_are_matched(password, account.password):
-            raise CoreException(message="Неверный пароль", reason=ERR_REASON_ACCESS_DENIED)
+            raise CoreException(message="Invalid password", reason=ERR_REASON_ACCESS_DENIED)
 
         account.password = None
         return account

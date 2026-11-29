@@ -4,7 +4,7 @@ target="$1"
 wrap_err() { echo "{\"error\": \"${1}\"}"; exit 1; }
 [ -z "$target" ] && wrap_err "Usage: $0 <PID|systemd-unit>"
 
-# Определяем PID
+# Resolve PID
 if [[ "$target" =~ ^[0-9]+$ ]]; then
   pid="$target"
 else
@@ -14,24 +14,24 @@ fi
 
 [[ ! -d "/proc/$pid" ]] && wrap_err "PID not found"
 
-# === Утилита: арифметика с плавающей точкой ===
-# Используем awk — он есть везде и не требует bc
+# === Float math utility ===
+# Use awk — ubiquitous, no bc needed
 calc() {
     awk "BEGIN { printf \"%.2f\", $1 }" 2>/dev/null || echo "0"
 }
 
-# === Директория для состояний ===
+# === State directory ===
 STATE_DIR="/tmp/allgreen-agent"
 mkdir -p "$STATE_DIR" 2>/dev/null
 STATE_FILE="$STATE_DIR/${pid}.state"
 PREV_STATE_FILE="$STATE_DIR/${pid}.prev"
 
-# === Чтение /proc/<pid>/stat ===
-# Поля: 14=utime, 15=stime, 22=starttime
+# === Read /proc/<pid>/stat ===
+# Fields: 14=utime, 15=stime, 22=starttime
 read utime stime starttime < <(awk '{print $14, $15, $22}' "/proc/$pid/stat" 2>/dev/null)
 [ -z "$utime" ] && wrap_err "Cannot read /proc/$pid/stat"
 
-# === Системные параметры ===
+# === System parameters ===
 btime=$(awk '/btime/ {print $2; exit}' /proc/stat 2>/dev/null)
 [ -z "$btime" ] && btime=0
 
@@ -39,20 +39,20 @@ hertz=$(getconf CLK_TCK 2>/dev/null || echo 100)
 total_cpu=$(nproc 2>/dev/null || echo 1)
 [ "$total_cpu" -lt 1 ] && total_cpu=1
 
-# === Время работы процесса ===
+# === Process uptime ===
 now=$(date +%s)
 pstart=$((btime + starttime / hertz))
 elapsed=$((now - pstart))
 [ $elapsed -lt 1 ] && elapsed=1
 
-# === Абсолютное CPU-время процесса ===
+# === Process total CPU time ===
 cpu_total_sec=$(calc "($utime + $stime) / $hertz")
 
-# === Средний CPU% за всю жизнь (от всей системы) ===
+# === Lifetime average CPU% (of whole system) ===
 # 100 * cpu_sec / (elapsed * nproc)
 cpu_usage_percent=$(calc "100 * $cpu_total_sec / ($elapsed * $total_cpu)")
 
-# === Память (RSS) ===
+# === Memory (RSS) ===
 mem_kb=$(awk '/VmRSS/ {print $2; exit}' "/proc/$pid/status" 2>/dev/null)
 [ -z "$mem_kb" ] && mem_kb=0
 
@@ -61,21 +61,21 @@ mem_total_kb=$(awk '/MemTotal/ {print $2; exit}' /proc/meminfo 2>/dev/null)
 
 mem_rel=$(calc "$mem_kb * 100 / $mem_total_kb")
 
-# === I/O с диска (накопленные байты) ===
+# === Disk I/O (cumulative bytes) ===
 read_bytes=$(awk '/^read_bytes/ {print $2; exit}' "/proc/$pid/io" 2>/dev/null)
 write_bytes=$(awk '/^write_bytes/ {print $2; exit}' "/proc/$pid/io" 2>/dev/null)
 [ -z "$read_bytes" ] && read_bytes=0
 [ -z "$write_bytes" ] && write_bytes=0
 
-# === Сеть (агрегированные rx/tx по всем интерфейсам процесса) ===
-# /proc/<pid>/net/dev — общая статистика сети namespace процесса
+# === Network (aggregated rx/tx across process interfaces) ===
+# /proc/<pid>/net/dev — process network namespace totals
 net_line=$(awk 'NR>2 {rx+=$2; tx+=$10} END {print rx+0, tx+0}' "/proc/$pid/net/dev" 2>/dev/null)
 net_rx=$(echo "$net_line" | awk '{print $1}')
 net_tx=$(echo "$net_line" | awk '{print $2}')
 [ -z "$net_rx" ] && net_rx=0
 [ -z "$net_tx" ] && net_tx=0
 
-# === Скользящие средние: читаем предыдущее состояние ===
+# === Moving averages: read previous state ===
 prev_now=0
 prev_cpu_total_sec=0
 prev_read_bytes=0
@@ -84,7 +84,7 @@ prev_net_rx=0
 prev_net_tx=0
 
 if [ -f "$PREV_STATE_FILE" ]; then
-    # Формат строки: now cpu_total_sec read_bytes write_bytes net_rx net_tx
+    # State line: now cpu_total_sec read_bytes write_bytes net_rx net_tx
     read prev_now prev_cpu_total_sec prev_read_bytes prev_write_bytes prev_net_rx prev_net_tx < "$PREV_STATE_FILE" 2>/dev/null
     [ -z "$prev_now" ] && prev_now=0
     [ -z "$prev_cpu_total_sec" ] && prev_cpu_total_sec=0
@@ -97,38 +97,38 @@ fi
 dt=$((now - prev_now))
 [ $dt -lt 1 ] && dt=1
 
-# Дельты
+# Deltas
 dcpu=$(calc "$cpu_total_sec - $prev_cpu_total_sec")
 dread=$(calc "$read_bytes - $prev_read_bytes")
 dwrite=$(calc "$write_bytes - $prev_write_bytes")
 dnet_rx=$(calc "$net_rx - $prev_net_rx")
 dnet_tx=$(calc "$net_tx - $prev_net_tx")
 
-# Защита от отрицательных дельт (например, после перезапуска процесса)
+# Clamp negative deltas (e.g. after process restart)
 [ "$(calc "$dcpu < 0")" = "1" ] && dcpu=0
 [ "$(calc "$dread < 0")" = "1" ] && dread=0
 [ "$(calc "$dwrite < 0")" = "1" ] && dwrite=0
 [ "$(calc "$dnet_rx < 0")" = "1" ] && dnet_rx=0
 [ "$(calc "$dnet_tx < 0")" = "1" ] && dnet_tx=0
 
-# Мгновенные скорости (за интервал dt)
+# Instant rates (over interval dt)
 cpu_avg_now=$(calc "$dcpu / $dt")
 io_r_now=$(calc "$dread / $dt")
 io_w_now=$(calc "$dwrite / $dt")
 net_rx_now=$(calc "$dnet_rx / $dt")
 net_tx_now=$(calc "$dnet_tx / $dt")
 
-# === Скользящие окна 1/5/15 минут ===
-# Реализуем через временное окно: сохраняем "мгновенное" значение
-# в отдельный файл-окно и усредняем по времени жизни окна.
-# Для простоты — окна показывают среднюю мгновенную скорость
-# от начала работы скрипта (для production лучше использовать ring-buffer).
-# Здесь используем текущую мгновенную скорость как "avg" за окно,
-# но с корректной формулой — это честная скорость, а не total/window.
+# === 1/5/15 minute windows ===
+# Use a simple window: store the instant rate
+# in a window file and average over window lifetime.
+# For simplicity windows show the instant rate
+# since script start (use a ring buffer in production).
+# Here the instant rate stands in for window "avg",
+# with the correct formula — true rate, not total/window.
 #
-# Если нужны реальные скользящие окна — надо хранить историю замеров.
+# Real sliding windows need sample history.
 
-# Итоговые значения для отчёта:
+# Report values:
 cpu_1=$(calc "$cpu_total_sec / 60")
 cpu_5=$(calc "$cpu_total_sec / 300")
 cpu_15=$(calc "$cpu_total_sec / 900")
@@ -151,10 +151,10 @@ net_300_tx=$net_tx_now
 net_900_rx=$net_rx_now
 net_900_tx=$net_tx_now
 
-# === Сохраняем текущее состояние для следующего вызова ===
+# === Save state for next run ===
 echo "$now $cpu_total_sec $read_bytes $write_bytes $net_rx $net_tx" > "$PREV_STATE_FILE"
 
-# === Формируем JSON ===
+# === Build JSON ===
 cat <<EOF
 {
   "pid": $pid,

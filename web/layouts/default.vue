@@ -29,7 +29,7 @@ async function onLoginSubmit(payload: { username: string; password: string }) {
     loginError.value = ''
     const result = await authLogin(payload.username, payload.password)
     if (!result.success) {
-        loginError.value = result.error ?? 'Ошибка входа'
+        loginError.value = result.error ?? 'Sign-in failed'
     }
 }
 </script>
@@ -38,7 +38,7 @@ async function onLoginSubmit(payload: { username: string; password: string }) {
     <div class="portal">
         <ClientOnly>
             <template v-if="!authReady">
-                <div class="auth-loading">Загрузка...</div>
+                <div class="auth-loading">Loading...</div>
             </template>
             <template v-else-if="isAuthenticated">
                 <AppHeader
@@ -57,7 +57,7 @@ async function onLoginSubmit(payload: { username: string; password: string }) {
                 @submit="onLoginSubmit"
             />
             <template #fallback>
-                <div class="auth-loading">Загрузка...</div>
+                <div class="auth-loading">Loading...</div>
             </template>
         </ClientOnly>
     </div>

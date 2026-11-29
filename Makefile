@@ -6,7 +6,7 @@ PACKAGES := mybootstrap_core_itskovichanton mybootstrap_ioc_itskovichanton myboo
 
 help:
 	@echo "make config    write local config.yml files (localhost, demo password allgreen)"
-	@echo "make dev-db    start Postgres and Redis"
+	@echo "make dev-db    start Postgres, Redis, and GlitchTip"
 	@echo "make web       Nuxt dev server on :3000"
 	@echo "make images    build Docker images (needs the local framework checkout)"
 	@echo "make up        build and start the full stack"
@@ -42,7 +42,7 @@ ps:
 	docker compose ps
 
 dev-db:
-	docker compose up -d postgres redis
+	docker compose up -d postgres redis migrate glitchtip-db glitchtip
 
 web:
 	cd web && npm install && npm run dev

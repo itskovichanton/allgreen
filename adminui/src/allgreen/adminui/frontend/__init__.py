@@ -1,4 +1,4 @@
-"""Frontend FastAPI-support для админок."""
+"""FastAPI frontend support for admin UIs."""
 
 from src.allgreen.adminui.frontend.paths import PATH_LOGIN
 from src.allgreen.adminui.frontend.support import AdminUiApiSupport

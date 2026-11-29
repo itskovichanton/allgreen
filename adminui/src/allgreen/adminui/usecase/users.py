@@ -1,4 +1,4 @@
-"""CRUD пользователей (только admin в UI)."""
+"""User CRUD (admin only in the UI)."""
 
 from dataclasses import dataclass
 from typing import Protocol
@@ -18,7 +18,7 @@ class UserUpsertRequest:
     name: str = ""
     password: str = ""
     role: str = ROLE_MANAGER
-    """Если True — создание; иначе обновление существующего."""
+    """If True, create; otherwise update an existing user."""
     create: bool = False
 
 
@@ -51,17 +51,17 @@ class UsersUseCaseImpl(UsersUseCase):
         role = (req.role or "").strip() or ROLE_MANAGER
 
         if not username:
-            raise CoreException(message="Укажите логин", reason=ERR_REASON_VALIDATION)
+            raise CoreException(message="Enter a username", reason=ERR_REASON_VALIDATION)
         if role not in ALL_ROLES:
-            raise CoreException(message=f"Неизвестная роль: {role}", reason=ERR_REASON_VALIDATION)
+            raise CoreException(message=f"Unknown role: {role}", reason=ERR_REASON_VALIDATION)
 
         existing = self.user_repo.find(Account(username=username))
 
         if req.create:
             if existing is not None:
-                raise CoreException(message=f"Пользователь {username} уже существует", reason=ERR_REASON_VALIDATION)
+                raise CoreException(message=f"User {username} already exists", reason=ERR_REASON_VALIDATION)
             if not password:
-                raise CoreException(message="Укажите пароль", reason=ERR_REASON_VALIDATION)
+                raise CoreException(message="Enter a password", reason=ERR_REASON_VALIDATION)
             if username == PROTECTED_ADMIN_USERNAME:
                 role = ROLE_ADMIN
             account = Account(
@@ -75,7 +75,7 @@ class UsersUseCaseImpl(UsersUseCase):
             return account
 
         if existing is None:
-            raise CoreException(message=f"Пользователь {username} не найден", reason=ERR_REASON_VALIDATION)
+            raise CoreException(message=f"User {username} not found", reason=ERR_REASON_VALIDATION)
 
         if username == PROTECTED_ADMIN_USERNAME:
             role = ROLE_ADMIN
@@ -93,10 +93,10 @@ class UsersUseCaseImpl(UsersUseCase):
     def delete(self, username: str, *, actor_username: str | None = None) -> None:
         username = (username or "").strip()
         if not username:
-            raise CoreException(message="Укажите логин", reason=ERR_REASON_VALIDATION)
+            raise CoreException(message="Enter a username", reason=ERR_REASON_VALIDATION)
         if username == PROTECTED_ADMIN_USERNAME:
-            raise CoreException(message="Системного администратора нельзя удалить", reason=ERR_REASON_VALIDATION)
+            raise CoreException(message="The system administrator cannot be deleted", reason=ERR_REASON_VALIDATION)
         if actor_username and username == actor_username:
-            raise CoreException(message="Нельзя удалить свою учётную запись", reason=ERR_REASON_VALIDATION)
+            raise CoreException(message="You cannot delete your own account", reason=ERR_REASON_VALIDATION)
         if not self.user_repo.delete(username):
-            raise CoreException(message=f"Пользователь {username} не найден", reason=ERR_REASON_VALIDATION)
+            raise CoreException(message=f"User {username} not found", reason=ERR_REASON_VALIDATION)

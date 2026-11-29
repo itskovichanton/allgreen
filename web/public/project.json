@@ -1,30 +1,30 @@
 [
   {
     "id": 7,
-    "name": "Проверки по КИБ Ишеним",
-    "country": "КГ",
-    "message": "Очередь пуста, последняя заявка обработана 10сек назад",
+    "name": "KYB Ishenim checks",
+    "country": "KG",
+    "message": "Queue is empty; last application processed 10s ago",
     "hasError": false
   },
   {
     "id": 1,
-    "name": "ПКБ-Отправки",
-    "country": "КЗ",
-    "message": "4 пакетов отправлены 1ч 33мин назад",
+    "name": "CRB submissions",
+    "country": "KZ",
+    "message": "4 packages sent 1h 33min ago",
     "hasError": false
   },
   {
     "id": 5,
-    "name": "Машина КМП-КГ",
-    "country": "КГ",
-    "message": "Диск заполнен на 93%, необходимо очистить пространство",
+    "name": "KMP-KG machine",
+    "country": "KG",
+    "message": "Disk 93% full; free up space",
     "hasError": true
   },
   {
     "id": 2,
-    "name": "Финцерт",
-    "country": "РФ",
-    "message": "ФИДы не обновлялись уже 9ч > 8ч",
+    "name": "Fincert",
+    "country": "RU",
+    "message": "FIDs not updated for 9h > 8h",
     "hasError": true
   },
   {
@@ -36,16 +36,16 @@
   },
   {
     "id": 4,
-    "name": "ГКБ-Отправки",
-    "country": "КЗ",
-    "message": "Отправка пакетов от 14:30:00 завершилась с ошибкой:\nСервер ГКБ не отвечает: HTTPConnectionError when connecting to https://gkb.kz/api/upload (500 Internal Error)",
+    "name": "GKB submissions",
+    "country": "KZ",
+    "message": "Package upload from 14:30:00 failed:\nGKB server not responding: HTTPConnectionError when connecting to https://gkb.kz/api/upload (500 Internal Error)",
     "hasError": true
   },
   {
     "id": 6,
-    "name": "КМП-КГ-Сервер",
-    "country": "КГ",
-    "message": "Увеличилось время ответов от БД = 11сек > 2сек",
+    "name": "KMP-KG server",
+    "country": "KG",
+    "message": "DB response time increased to 11s > 2s",
     "hasError": true
   }
 ]

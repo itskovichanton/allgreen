@@ -1,4 +1,4 @@
-"""Сжатие текстовых логов http/sql перед архивацией: BLOB/base64 → ``<bytes>``, вырезание огромных XML-кусков."""
+"""Compress http/sql text logs before archiving: BLOB/base64 → ``<bytes>``, strip huge XML chunks."""
 import json
 import re
 import urllib
@@ -11,7 +11,7 @@ from src.mybootstrap_ioc_itskovichanton.ioc import bean
 
 @bean
 class LogCompressorImpl(LogCompressor):
-    """compress(file) по типу логгера; compress_entry — одна JSON-запись в рантайме."""
+    """compress(file) by logger type; compress_entry — one JSON record at runtime."""
 
     def compress(self, log_type: str, file: str) -> str:
         match log_type:
@@ -46,7 +46,7 @@ class LogCompressorImpl(LogCompressor):
                     a = a.encode('raw_unicode_escape').decode('unicode_escape')
                     a = self._compress_bytearray(a)
                     a = re.sub("query='[^']*'", "", a)
-                    a = re.sub("parameters=\{[^{}]*\}", "", a)
+                    a = re.sub(r"parameters=\{[^{}]*\}", "", a)
                     a = a.replace("args=", "")
                     a = re.sub("with_descs=[^']*;", "", a)
                     a = re.sub("return_col_types=[^']*;", "", a)

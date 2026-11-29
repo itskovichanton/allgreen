@@ -1,4 +1,4 @@
-"""Декоратор on_mbclient_api: единообразные HTTP-вызовы к allgreen-сервисам с конфигом и auth."""
+"""Decorator on_mbclient_api: uniform HTTP calls to Allgreen services with config and auth."""
 
 import functools
 from dataclasses import dataclass
@@ -14,7 +14,7 @@ from src.mybootstrap_pyauth_itskovichanton.entities import AuthArgs
 
 @dataclass
 class MBClientConfig:
-    """Настройки клиента: базовый URL, язык и AuthArgs."""
+    """Client settings: base URL, language, and AuthArgs."""
 
     url: str
     lang: str = None
@@ -27,7 +27,7 @@ _config_service = _injector.inject(ConfigService)
 
 
 def on_mbclient_api(_name, request_id_field_name="request_id"):
-    """Декоратор метода: подставляет url, session, lang, Authorization и parse_response."""
+    """Method decorator: supplies url, session, lang, Authorization, and parse_response."""
 
     def decor(func):
 

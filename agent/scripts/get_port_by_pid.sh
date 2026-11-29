@@ -1,9 +1,9 @@
 #!/bin/bash
 
-# PID сервиса
+# Service PID
 pid=$1
 
-# Находим порт по PID с помощью команды ss и grep
+# Find port by PID via ss and grep
 port=$(ss -ntlp | grep -w "$pid" | grep -oP "(?<=:)(\d+)(?=\s)")
 
-echo "Порт для PID $pid: $port"
+echo "Port for PID $pid: $port"

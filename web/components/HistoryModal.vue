@@ -21,14 +21,14 @@ defineEmits<{
                 <button
                     type="button"
                     class="modal-close"
-                    aria-label="Закрыть"
+                    aria-label="Close"
                     @click="$emit('close')"
                 >
                     ×
                 </button>
             </div>
             <div class="modal-body">
-                <div v-if="history.length === 0" class="modal-empty">Нет изменений</div>
+                <div v-if="history.length === 0" class="modal-empty">No changes</div>
                 <ul v-else class="history-list">
                     <li
                         v-for="(entry, idx) in [...history].reverse()"

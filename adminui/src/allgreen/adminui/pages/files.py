@@ -1,4 +1,4 @@
-"""Страница «Файлы»: список и скачивание materials/paas текущего сервиса."""
+"""Files page: list and download materials/paas for the current service."""
 
 from pathlib import Path
 
@@ -12,20 +12,20 @@ from src.allgreen.adminui.theme import AppColors
 
 
 def paas_materials_dir() -> Path:
-    """Каталог materials/paas от cwd процесса сервиса."""
+    """materials/paas directory relative to the service process cwd."""
     return Path.cwd().joinpath("materials", "paas")
 
 
 @bean
 class FilesPage:
-    """ОбщЧасть: файлы materials/paas во всех админках."""
+    """Shared shell: materials/paas files in all admin UIs."""
 
     app_shell: AppShell
     app_nav: AppNav
 
     def init(self, **kwargs):
         self.app_nav.register(
-            "Файлы",
+            "Files",
             "/files",
             icon=ft.Icons.FOLDER_OUTLINED,
             order=25,
@@ -38,9 +38,9 @@ class FilesPage:
             expand=True,
             spacing=12,
             controls=[
-                ft.Text("Файлы", size=22, weight=ft.FontWeight.W_700, color=AppColors.text_primary),
-                ft.Text("Каталог materials/paas", size=13, color=AppColors.text_secondary),
+                ft.Text("Files", size=22, weight=ft.FontWeight.W_700, color=AppColors.text_primary),
+                ft.Text("materials/paas directory", size=13, color=AppColors.text_secondary),
                 explorer,
             ],
         )
-        self.app_shell.mount(page, body, title=f"{self.app_shell.app_name} — Файлы")
+        self.app_shell.mount(page, body, title=f"{self.app_shell.app_name} — Files")

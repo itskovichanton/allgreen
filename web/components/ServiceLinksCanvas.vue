@@ -150,8 +150,8 @@ function openService(payload: { node: { data: LinkNode } }) {
 function availabilityText(node: LinkNode): string {
     if (node.available == null) return ''
     const up = node.available
-    if (node.kind === 'database') return up ? 'доступна' : 'недоступна'
-    return up ? 'доступен' : 'недоступен'
+    if (node.kind === 'database') return up ? 'available' : 'unavailable'
+    return up ? 'available' : 'unavailable'
 }
 
 function statuses(endpoint: LinkEndpoint): string {
@@ -162,7 +162,7 @@ function statuses(endpoint: LinkEndpoint): string {
 
 function seconds(value: number | undefined): string {
     if (value == null || Number.isNaN(value)) return '—'
-    return `${value.toFixed(2)} с`
+    return `${value.toFixed(2)} s`
 }
 
 function nodeNote(node: LinkNode): string {
@@ -292,14 +292,14 @@ function releaseTip() {
             <template v-if="tip.kind === 'node'">
                 <div class="tip-title">{{ tip.node.title }}</div>
                 <div class="tip-line">{{ tip.node.address }}</div>
-                <div v-if="availabilityText(tip.node)" class="tip-line">доступность: {{ availabilityText(tip.node) }}</div>
+                <div v-if="availabilityText(tip.node)" class="tip-line">availability: {{ availabilityText(tip.node) }}</div>
                 <template v-if="tip.node.kind === 'database' || tip.node.kind === 'redis'"></template>
                 <template v-else-if="tip.node.contact">
                     <p class="member-name">
                         <MetaIcon name="user" />
                         <span>{{ tip.node.contact.name || tip.node.contact.username || '—' }}</span>
                     </p>
-                    <p v-if="tip.node.contact.role" class="member-line">роль: {{ tip.node.contact.role }}</p>
+                    <p v-if="tip.node.contact.role" class="member-line">role: {{ tip.node.contact.role }}</p>
                     <p v-if="tip.node.contact.email" class="member-line">
                         <MetaIcon name="mail" />
                         <a class="text-link" :href="mailHref(tip.node.contact.email)">{{ tip.node.contact.email }}</a>
@@ -318,22 +318,22 @@ function releaseTip() {
                         >{{ tip.node.contact.telegram_username }}</a>
                     </p>
                 </template>
-                <div v-else class="tip-line">автор: {{ tip.node.author || '—' }}</div>
+                <div v-else class="tip-line">author: {{ tip.node.author || '—' }}</div>
                 <div v-if="nodeNote(tip.node)" class="tip-line">{{ nodeNote(tip.node) }}</div>
-                <div v-else-if="!tip.node.description" class="tip-line">описания нет</div>
+                <div v-else-if="!tip.node.description" class="tip-line">no description</div>
             </template>
             <template v-else>
-                <div class="tip-title">Запросы</div>
+                <div class="tip-title">Requests</div>
                 <div v-for="(endpoint, index) in tip.edge.endpoints" :key="`${endpoint.url}-${index}`" class="endpoint">
                     <div v-if="endpoint.name" class="tip-title">{{ endpoint.name }}</div>
                     <div class="tip-url">{{ endpoint.url }}</div>
                     <div v-if="endpoint.detail" class="tip-line">{{ endpoint.detail }}</div>
                     <template v-if="!endpoint.detail">
-                    <div class="tip-line">успешных соединений: {{ endpoint.success_count ?? 0 }}</div>
-                    <div class="tip-line">ошибок соединения: {{ endpoint.fail_count ?? 0 }}</div>
-                    <div class="tip-line">ответов с ошибкой: {{ endpoint.error_response_count ?? 0 }}</div>
-                    <div v-if="statuses(endpoint)" class="tip-line">коды: {{ statuses(endpoint) }}</div>
-                    <div class="tip-line">среднее: {{ seconds(endpoint.avg_time) }}, максимум: {{ seconds(endpoint.max_time) }}</div>
+                    <div class="tip-line">successful connections: {{ endpoint.success_count ?? 0 }}</div>
+                    <div class="tip-line">connection failures: {{ endpoint.fail_count ?? 0 }}</div>
+                    <div class="tip-line">error responses: {{ endpoint.error_response_count ?? 0 }}</div>
+                    <div v-if="statuses(endpoint)" class="tip-line">codes: {{ statuses(endpoint) }}</div>
+                    <div class="tip-line">avg: {{ seconds(endpoint.avg_time) }}, max: {{ seconds(endpoint.max_time) }}</div>
                     </template>
                 </div>
             </template>

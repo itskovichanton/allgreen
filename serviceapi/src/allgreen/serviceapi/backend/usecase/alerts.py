@@ -20,43 +20,43 @@ from src.allgreen.serviceapi.common.events import EVENT_DEPLOY_HEALTHCHECK_BAD, 
 
 def _get_status(status: str):
     if status == DEPLOY_ACTION_STATUS_STARTED:
-        return "начало"
+        return "started"
     if status == DEPLOY_ACTION_STATUS_DONE:
-        return "успех"
+        return "success"
     if status == DEPLOY_ACTION_STATUS_FAILED:
-        return "неуспех"
+        return "failed"
     return status
 
 
 def _get_action(action: str):
     if action == DEPLOY_ACTION_RESTART:
-        return "перезапуск"
+        return "restart"
     if action == DEPLOY_ACTION_STOP:
-        return "стоп"
+        return "stop"
     return action
 
 
 def _get_machine_title(machine: Machine):
     return f"""
-Машина:
+Machine:
 ip = {machine.ip}
-имя = {machine.name}
-описание = {machine.description}
+name = {machine.name}
+description = {machine.description}
 """
 
 
 def _get_machine_msg(machine: Machine):
     return f"""
-Машина:
-имя = {machine.name}
-описание = {machine.description}
-окруж = {machine.env}
-доступность = {machine.info.available}
-использ.диска = {int(100 * machine.info.disk.used_perc()) if machine.info.disk else "none"}%
-использ.озу = {int(100 * machine.info.ram.used_perc()) if machine.info.ram else "none"}%
-использ.цп = {int(100 * machine.info.cpu.used_perc()) if machine.info.cpu else "none"}%
-самый тяжелый для цп процесс = {machine.info.cpu.stressing_process if machine.info.cpu else "none"},
-тест соединения = {str(machine.info.connection_error) if machine.info.connection_error else "OK"}
+Machine:
+name = {machine.name}
+description = {machine.description}
+env = {machine.env}
+available = {machine.info.available}
+disk usage = {int(100 * machine.info.disk.used_perc()) if machine.info.disk else "none"}%
+RAM usage = {int(100 * machine.info.ram.used_perc()) if machine.info.ram else "none"}%
+CPU usage = {int(100 * machine.info.cpu.used_perc()) if machine.info.cpu else "none"}%
+heaviest CPU process = {machine.info.cpu.stressing_process if machine.info.cpu else "none"},
+connection test = {str(machine.info.connection_error) if machine.info.connection_error else "OK"}
 """
 
 
@@ -80,12 +80,12 @@ def _get_recipients(recipients: list[User]):
 
 def _get_deploy_healthcheck_msg(healthcheck_result: HealthcheckResult):
     return "\n".join(
-        [f"Проверка: {f['checker']}\n\nРезультат:\n{f['output']}" for f in healthcheck_result.get_fails()])
+        [f"Check: {f['checker']}\n\nResult:\n{f['output']}" for f in healthcheck_result.get_fails()])
 
 
 def _get_deploy_healthcheck_warning(healthcheck_result: HealthcheckResult):
     return "\n".join(
-        [f"Проверка: {f['checker']}\n\nРезультат:\n{f['output']}" for f in healthcheck_result.get_warnings()])
+        [f"Check: {f['checker']}\n\nResult:\n{f['output']}" for f in healthcheck_result.get_warnings()])
 
 
 def _sql_query(message):
@@ -155,7 +155,7 @@ class Alerts:
                                ttl_sec=60,
                                key=key,
                                level=level,
-                               message=f"Отчет:\n{trim_string(message, limit=2000)}\n{machine_title}".strip(),
+                               message=f"Report:\n{trim_string(message, limit=2000)}\n{machine_title}".strip(),
                                thread=deploy.machine.country,
                                recipients=_get_recipients(teammates)),
                          )
@@ -176,29 +176,29 @@ class Alerts:
         return False
 
     def _on_healthcheck_bad(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
-        self.send_to_deploy_team(subject=f"Healthcheck деплоя '{deploy.get_name()}' показал плохое здоровье",
+        self.send_to_deploy_team(subject=f"Deploy '{deploy.get_name()}' healthcheck reported poor health",
                                  message=_get_deploy_healthcheck_msg(healthcheck_result),
                                  deploy=deploy,
                                  level=1)
 
     def _on_healthcheck_fixed(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
-        self.send_to_deploy_team(subject=f"Healthcheck восстановился для деплоя '{deploy.get_name()}'",
+        self.send_to_deploy_team(subject=f"Healthcheck recovered for deploy '{deploy.get_name()}'",
                                  message=_get_deploy_healthcheck_msg(healthcheck_result),
                                  deploy=deploy,
                                  level=1)
 
     def _on_deploy_action_finished(self, deploy: Deploy, action: str, machine: Machine | str, status: str, err=None):
-        self.send_to_deploy_team(subject=f"Действие '{_get_action(action)}' с деплоем '{deploy.get_name()}'",
-                                 message=f"Статус действия: {_get_status(status)}\nОшибка: {err}\n\nМашина: {machine.ip}",
+        self.send_to_deploy_team(subject=f"Action '{_get_action(action)}' on deploy '{deploy.get_name()}'",
+                                 message=f"Action status: {_get_status(status)}\nError: {err}\n\nMachine: {machine.ip}",
                                  deploy=deploy,
                                  level=1)
 
     def _on_machine_healthcheck_bad(self, symptoms: set, machine: Machine):
         if not self.enabled:
             return
-        self.send_to_machine_team(subject=f"Healthcheck машины {machine.ip} показал плохое здоровье",
+        self.send_to_machine_team(subject=f"Machine {machine.ip} healthcheck reported poor health",
                                   thread=machine.country,
-                                  message=f"Симптомы: {symptoms}\n"
+                                  message=f"Symptoms: {symptoms}\n"
                                           f"{_get_machine_msg(machine)}\n"
                                           f"{_get_cpu_recommendations(machine.info.cpu.full_info if machine.info.cpu else None)}\n\n"
                                           f"{_get_machine_resource_guttlers(machine.info.guttlers) if machine.info else None}\n",
@@ -206,7 +206,7 @@ class Alerts:
                                   level=1)
 
     def _on_machine_healthcheck_fixed(self, machine: Machine):
-        self.send_to_machine_team(subject=f"Healthcheck машины {machine.ip} нормализовал здоровье",
+        self.send_to_machine_team(subject=f"Machine {machine.ip} healthcheck returned to normal",
                                   thread=machine.country,
                                   message=_get_machine_msg(machine),
                                   ip=machine.ip,
@@ -215,7 +215,7 @@ class Alerts:
     def _on_deploy_healthcheck_warning(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
         if not self.enabled:
             return
-        self.send_to_deploy_team(subject=f"Деплой '{deploy.get_name()}' показал предупреждение",
+        self.send_to_deploy_team(subject=f"Deploy '{deploy.get_name()}' reported a warning",
                                  message=_get_deploy_healthcheck_warning(healthcheck_result),
                                  deploy=deploy,
                                  level=1)
@@ -235,7 +235,8 @@ class Alerts:
                (f'{sender["systemd-unit"]}-{sender["machine-ip"]}-{sender["app-name"]}-{msg}'))
         last_time = self._last_times.get(key)
         nowtime = datetime.datetime.now()
-        if last_time and (nowtime - last_time < datetime.timedelta(minutes=project.time_treshold_min)):
+        if last_time and project.time_treshold_min and (
+                nowtime - last_time < datetime.timedelta(minutes=project.time_treshold_min)):
             return
         self._last_times[key] = nowtime
 
@@ -243,14 +244,14 @@ class Alerts:
         deploy.name = sender['app-name']
         deploy.prepare()
         self.send_to_deploy_team(
-            subject=f"Деплой {deploy.get_name()} прислал отчет", deploy=deploy, message=_get_error_details(data),
+            subject=f"Deploy {deploy.get_name()} sent a report", deploy=deploy, message=_get_error_details(data),
             level=1,
         )
 
     def _on_sentry_event_received(self, data):
         print(data)
         # self.send_to_deploy_team(
-        #     subject=f"Деплой {deploy.get_name()} прислал отчет", deploy=deploy,
+        #     subject=f"Deploy {deploy.get_name()} sent a report", deploy=deploy,
         #     message=_get_error_details(data),
         #     level=1,
         # )

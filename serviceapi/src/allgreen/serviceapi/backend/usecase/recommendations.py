@@ -2,8 +2,8 @@ def _get_cpu_recommendations(info: dict) -> str:
     if not info:
         return ""
     """
-    Возвращает текстовые рекомендации по оптимизации работы CPU на основе метрик.
-    Формат вывода — телеграм‑маркдаун.
+    Returns text recommendations for CPU tuning based on metrics.
+    Output format is Telegram markdown.
     """
 
     rec = []
@@ -21,41 +21,41 @@ def _get_cpu_recommendations(info: dict) -> str:
     load5 = load.get("5min", 0)
     load15 = load.get("15min", 0)
 
-    # 1. Проверка загрузки CPU
+    # 1. CPU utilization check
     if load_per_core > 0.9:
         rec.append(
-            "- Наблюдается высокая загрузка CPU. Рассмотрите:\n"
-            "  – оптимизацию наиболее тяжёлых процессов\n"
-            "  – ограничение фоновых задач\n"
-            "  – добавление вычислительных ядер\n"
-            "  – перенос части нагрузки на другое оборудование"
+            "- CPU utilization is high. Consider:\n"
+            "  – optimizing the heaviest processes\n"
+            "  – limiting background jobs\n"
+            "  – adding CPU cores\n"
+            "  – moving part of the load to other hardware"
         )
     elif load_per_core < 0.3:
         rec.append(
-            "- Средняя загрузка CPU низкая. Конфигурация выглядит достаточной, "
-            "можно запускать дополнительные сервисы при необходимости."
+            "- Average CPU utilization is low. The configuration looks adequate; "
+            "you can run additional services if needed."
         )
 
-    # 3. Частота CPU
+    # 3. CPU frequency
     curr_freq = freq.get("current_mhz")
     max_freq = freq.get("max_mhz")
     if max_freq != 'unknown' and curr_freq != 'unknown' and curr_freq and max_freq and float(curr_freq) < float(
             max_freq) * 0.6:
         rec.append(
-            "- Текущая частота CPU значительно ниже максимальной. Возможные действия:\n"
-            "  – отключить ограничения энергосбережения\n"
-            "  – проверить, не происходит ли thermal throttling\n"
-            "  – убедиться, что нагрузка действительно требует повышения частоты"
+            "- Current CPU frequency is well below the maximum. Possible actions:\n"
+            "  – disable power-saving limits\n"
+            "  – check for thermal throttling\n"
+            "  – confirm the workload actually needs higher frequency"
         )
 
-    # 4. Троттлинг
+    # 4. Throttling
     if throttling != 'unknown' and throttling > 0:
         rec.append(
-            "- Обнаружен throttling CPU. Это снижает производительность.\n"
-            "  Рекомендуется улучшить охлаждение и проверить температуру � под нагрузкой."
+            "- CPU throttling detected. This reduces performance.\n"
+            "  Improve cooling and check temperature under load."
         )
 
-    # 5. Прерывания и системные вызовы
+    # 5. Interrupts and system calls
     irq = interrupts.get("irq_total", 0)
     softirq = interrupts.get("softirq_total", 0)
     ctxt = extended.get("context_switches", 0)
@@ -63,47 +63,47 @@ def _get_cpu_recommendations(info: dict) -> str:
 
     if steal != 'unknown' and steal > 5:
         rec.append(
-            "- Высокий steal time. Виртуальная машина недополучает CPU.\n"
-            "  Рекомендации:\n"
-            "  – перенести VM на менее загруженный хост\n"
-            "  – увеличить гарантированные ресурсы в гипервизоре"
+            "- High steal time. The virtual machine is not getting its fair share of CPU.\n"
+            "  Recommendations:\n"
+            "  – move the VM to a less loaded host\n"
+            "  – increase guaranteed resources in the hypervisor"
         )
 
     if ctxt > 1000000:
         rec.append(
-            "- Очень высокое количество переключений контекста. Возможны:\n"
-            "  – чрезмерное количество мелких процессов\n"
-            "  – проблемы с IRQ/драйверами\n"
-            "  – неэффективное распределение потоков\n"
-            "  Рекомендуется проанализировать процессы top/htop."
+            "- Very high context-switch rate. Possible causes:\n"
+            "  – too many small processes\n"
+            "  – IRQ/driver issues\n"
+            "  – inefficient thread scheduling\n"
+            "  Review processes with top/htop."
         )
 
     if irq > 1000000 or softirq > 1000000:
         rec.append(
-            "- Высокая активность IRQ/SoftIRQ. Возможные причины:\n"
-            "  – перегруженная сеть\n"
-            "  – интенсивная работа дисков\n"
-            "  – проблемы с драйверами\n"
-            "  Рекомендуется включить irqbalance и проверить нагрузку сетевой карты."
+            "- High IRQ/SoftIRQ activity. Possible causes:\n"
+            "  – network overload\n"
+            "  – heavy disk I/O\n"
+            "  – driver issues\n"
+            "  Enable irqbalance and check network adapter load."
         )
 
-    # 6. Общие рекомендации при явной высокой нагрузке
+    # 6. General advice under clear high load
     if load1 > cores * 1.2:
         rec.append(
-            "- Средняя нагрузка за 1 минуту превышает количество ядер.\n"
-            "  Машина работает на пределе, рекомендуются масштабирование или оптимизация."
+            "- 1-minute load average exceeds core count.\n"
+            "  The machine is at its limit; scaling or optimization is recommended."
         )
 
-    # 7. Если нет проблем
+    # 7. No issues
     if not rec:
-        rec.append("- Работа CPU выглядит стабильной и не требует вмешательства.")
+        rec.append("- CPU behavior looks stable and needs no intervention.")
 
-    # Финальная строка
-    return "Рекомендации по оптимизации CPU (модель={cpu_model})\n\n" + '\n\n'.join(rec)
+    # Final line
+    return "CPU optimization recommendations (model={cpu_model})\n\n" + '\n\n'.join(rec)
 
 
 def _get_machine_resource_guttlers(info: dict) -> str:
     if not info:
         return ""
     info = info.get("summary")
-    return f'Самые тяжелые процессы:\n{info}'
+    return f'Heaviest processes:\n{info}'

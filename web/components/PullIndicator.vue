@@ -10,8 +10,8 @@ defineProps<{
         <span class="pull-indicator-text">
             {{
                 pullDistance >= pullThreshold
-                    ? 'Отпустите для обновления'
-                    : 'Потяните для обновления'
+                    ? 'Release to refresh'
+                    : 'Pull to refresh'
             }}
         </span>
     </div>

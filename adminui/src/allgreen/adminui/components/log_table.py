@@ -1,4 +1,4 @@
-"""Таблица логов с горизонтальным скроллом и ресайзом колонок (инфраструктура)."""
+"""Log table with horizontal scroll and column resize (infrastructure)."""
 
 from __future__ import annotations
 
@@ -18,8 +18,8 @@ _PAGE_SIZE = 40
 
 class LogTable(ft.Column):
     """
-    Строки не виртуализируются Flet ListView: каждый Container/Text уходит в Flutter.
-    Поэтому в дерево кладём только текущую страницу (_PAGE_SIZE), остальное — в Python.
+    Rows are not virtualized in Flet ListView: every Container/Text goes to Flutter.
+    Only the current page (_PAGE_SIZE) is in the tree; the rest stays in Python.
     """
 
     def __init__(
@@ -115,7 +115,7 @@ class LogTable(ft.Column):
                 disabled=self._page <= 0,
             ),
             ft.Text(
-                f"{start + 1}–{end} из {total}",
+                f"{start + 1}–{end} of {total}",
                 size=12,
                 color=ft.Colors.BLUE_GREY_700,
             ),
@@ -244,7 +244,7 @@ def _cell_opener(full: str, title: str) -> Callable:
                 height=420,
                 padding=12,
             ),
-            actions=[ft.TextButton("Закрыть", on_click=lambda _e: page.pop_dialog())],
+            actions=[ft.TextButton("Close", on_click=lambda _e: page.pop_dialog())],
         )
         page.show_dialog(dlg)
 

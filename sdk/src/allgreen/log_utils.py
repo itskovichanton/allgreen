@@ -1,9 +1,9 @@
-"""Форматтер JSON-лога, который перед записью сжимает запись через LogCompressor."""
+"""JSON log formatter that compresses each record via LogCompressor before writing."""
 from src.mybootstrap_core_itskovichanton.logger import LogCompressor, SimpleJsonFormatter
 
 
 class CompressedLogFormatter(SimpleJsonFormatter):
-    """JSON-форматтер: в preprocess_log_record вызывает compressor.compress_entry(имя логгера, запись)."""
+    """JSON formatter: preprocess_log_record calls compressor.compress_entry(logger name, record)."""
 
     def __init__(self, *args, name, compressor: LogCompressor = None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -11,5 +11,5 @@ class CompressedLogFormatter(SimpleJsonFormatter):
         self._name = name
 
     def preprocess_log_record(self, log_record):
-        """Ужимает поля записи (BLOB, длинные SQL/HTTP) перед сериализацией в JSON."""
+        """Shrinks record fields (BLOB, long SQL/HTTP) before JSON serialization."""
         self._compressor.compress_entry(self._name, log_record)

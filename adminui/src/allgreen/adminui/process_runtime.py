@@ -1,6 +1,6 @@
-"""Сведения о текущем процессе и управление им.
+"""Current process info and controls.
 
-Stop/Restart идут в systemd (systemctl). Exit и Kill завершают этот интерпретатор.
+Stop/Restart use systemd (systemctl). Exit and Kill terminate this interpreter.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ _HEX_ID_RE = re.compile(r"[0-9a-f]{12,64}")
 
 @dataclass
 class RuntimeInfo:
-    """Снимок того, как запущен текущий процесс."""
+    """Snapshot of how the current process is running."""
 
     pid: int
     ppid: int
@@ -46,7 +46,7 @@ class RuntimeInfo:
 
 
 def collect_runtime() -> RuntimeInfo:
-    """Собирает pid, время работы, пользователя, машину, systemd и контейнер."""
+    """Collect pid, uptime, user, host, systemd, and container info."""
     pid = os.getpid()
     ppid = os.getppid()
     uid = _uid()
@@ -89,15 +89,15 @@ def collect_runtime() -> RuntimeInfo:
 
 
 def systemctl_action(action: str, info: RuntimeInfo) -> tuple[bool, str]:
-    """Останавливает или перезапускает systemd-unit текущего процесса.
+    """Stop or restart the current process systemd unit.
 
-    action — «stop» или «restart». Возвращает (успех, текст для статуса).
+    action is "stop" or "restart". Returns (success, status text).
     """
     if action not in ("stop", "restart"):
-        return False, f"Неизвестное действие: {action}"
+        return False, f"Unknown action: {action}"
     unit = info.systemd_service
     if not unit:
-        return False, "Процесс не запущен как systemd service — systemctl не к чему применить"
+        return False, "Process is not a systemd service — nothing for systemctl to act on"
     cmd = ["systemctl", "--no-ask-password"]
     if info.systemd_user:
         cmd.append("--user")
@@ -106,24 +106,24 @@ def systemctl_action(action: str, info: RuntimeInfo) -> tuple[bool, str]:
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
     except FileNotFoundError:
-        return False, "systemctl не найден в PATH"
+        return False, "systemctl not found in PATH"
     except subprocess.TimeoutExpired:
-        return False, f"{shown}: нет ответа за 20 с"
+        return False, f"{shown}: no response within 20 s"
     except OSError as ex:
         return False, f"{shown}: {ex}"
     text = "\n".join(p.strip() for p in (proc.stdout, proc.stderr) if p and p.strip())
     if proc.returncode == 0:
-        return True, text or f"{shown}: выполнено"
-    return False, text or f"{shown}: код {proc.returncode}"
+        return True, text or f"{shown}: done"
+    return False, text or f"{shown}: exit code {proc.returncode}"
 
 
 def exit_process() -> None:
-    """Штатное завершение интерпретатора."""
+    """Graceful interpreter shutdown."""
     sys.exit(0)
 
 
 def kill_process() -> None:
-    """Немедленное завершение без очистки и без atexit."""
+    """Immediate exit without cleanup or atexit."""
     os._exit(1)
 
 
@@ -142,12 +142,12 @@ def format_uptime(info: RuntimeInfo) -> str:
     minutes, seconds = divmod(rem, 60)
     parts: list[str] = []
     if days:
-        parts.append(f"{days} д")
+        parts.append(f"{days} d")
     if days or hours:
-        parts.append(f"{hours} ч")
+        parts.append(f"{hours} h")
     if days or hours or minutes:
-        parts.append(f"{minutes} мин")
-    parts.append(f"{seconds} с")
+        parts.append(f"{minutes} min")
+    parts.append(f"{seconds} s")
     return " ".join(parts)
 
 
@@ -156,13 +156,13 @@ def format_rss(info: RuntimeInfo) -> str:
     if n is None:
         return "—"
     size = float(n)
-    for unit in ("Б", "КБ", "МБ", "ГБ"):
-        if size < 1024 or unit == "ГБ":
-            if unit == "Б":
+    for unit in ("B", "KB", "MB", "GB"):
+        if size < 1024 or unit == "GB":
+            if unit == "B":
                 return f"{int(size)} {unit}"
             return f"{size:.1f} {unit}"
         size /= 1024
-    return f"{n} Б"
+    return f"{n} B"
 
 
 def _uid() -> int | None:
@@ -246,7 +246,7 @@ def _linux_rss() -> int | None:
 
 
 def _ps_snapshot(pid: int) -> tuple[datetime | None, int | None, str | None]:
-    """lstart, rss (байты) и %cpu через ps. LC_ALL=C фиксирует формат даты."""
+    """lstart, rss (bytes) and %cpu via ps. LC_ALL=C fixes the date format."""
     try:
         proc = subprocess.run(
             ["ps", "-p", str(pid), "-o", "lstart=,rss=,%cpu="],
@@ -313,7 +313,7 @@ def _cgroup_paths() -> list[str]:
 
 
 def _systemd(pid: int) -> tuple[str | None, bool, str | None, str | None, str | None]:
-    """Возвращает service, user-mode, прочий unit, ActiveState, FragmentPath."""
+    """Returns service, user-mode, other unit, ActiveState, FragmentPath."""
     service, user_mode, other = _systemd_from_cgroup()
     if service is None:
         found = _systemd_from_systemctl(pid)
@@ -423,10 +423,10 @@ def _systemd_label(
             bits.append(fragment)
         return ", ".join(bits)
     if other:
-        return f"{other} (unit, не service)"
+        return f"{other} (unit, not a service)"
     if os.environ.get("INVOCATION_ID"):
-        return f"systemd (INVOCATION_ID {os.environ['INVOCATION_ID']}), unit не определён"
-    return "не под systemd"
+        return f"systemd (INVOCATION_ID {os.environ['INVOCATION_ID']}), unit unknown"
+    return "not under systemd"
 
 
 def _container() -> tuple[str | None, str | None]:
@@ -456,7 +456,7 @@ def _container() -> tuple[str | None, str | None]:
 
 def _container_label(kind: str | None, cid: str | None) -> str:
     if not kind:
-        return "не в контейнере"
+        return "not in a container"
     if cid:
         return f"{kind} {cid[:12]}"
     return kind

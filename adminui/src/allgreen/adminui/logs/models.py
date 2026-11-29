@@ -1,4 +1,4 @@
-"""Модели просмотра логов."""
+"""Log viewer models."""
 
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -7,7 +7,7 @@ from typing import Any, Optional
 
 @dataclass(frozen=True)
 class ColumnDef:
-    """Колонка таблицы логов."""
+    """Log table column."""
 
     id: str
     title: str
@@ -16,7 +16,7 @@ class ColumnDef:
 
 @dataclass
 class LogQuery:
-    """Параметры поиска по логам."""
+    """Log search parameters."""
 
     kind: str
     t_from: Optional[datetime] = None
@@ -27,9 +27,9 @@ class LogQuery:
 
 @dataclass
 class LogQueryResult:
-    """Результат запроса: только limit строк, без всего файла в памяти."""
+    """Query result: only limit rows, not the whole file in memory."""
 
     columns: list[ColumnDef]
     rows: list[dict[str, str]]
     scanned_lines: int = 0
-    truncated: bool = False  # True, если могли быть ещё строки сверх limit
+    truncated: bool = False  # True if more rows may exist beyond limit

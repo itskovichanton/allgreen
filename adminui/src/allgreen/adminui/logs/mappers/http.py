@@ -1,4 +1,4 @@
-"""Маппер http-логов входящих запросов (инфраструктура)."""
+"""Incoming HTTP request log mapper (infrastructure)."""
 
 from src.allgreen.adminui.logs.mappers.base import LogMapperRegistry, cell, contains_any, dig
 from src.allgreen.adminui.logs.models import ColumnDef
@@ -9,7 +9,7 @@ from src.mybootstrap_ioc_itskovichanton.ioc import bean
 class HttpLogMapper:
     """
     Method, URL, request.headers, request.body, response.headers, response.body,
-    response.code, время исполнения.
+    response.code, elapsed time.
     """
 
     kind = "http"
@@ -20,7 +20,7 @@ class HttpLogMapper:
 
     def columns(self) -> list[ColumnDef]:
         return [
-            ColumnDef("t", "Время"),
+            ColumnDef("t", "Time"),
             ColumnDef("method", "Method"),
             ColumnDef("url", "URL"),
             ColumnDef("req_headers", "request.headers"),
@@ -28,7 +28,7 @@ class HttpLogMapper:
             ColumnDef("res_headers", "response.headers"),
             ColumnDef("res_body", "response.body"),
             ColumnDef("res_code", "response.code"),
-            ColumnDef("elapsed", "Время исполнения"),
+            ColumnDef("elapsed", "Elapsed"),
         ]
 
     def map_row(self, entry: dict) -> dict[str, str]:
@@ -53,5 +53,5 @@ class HttpLogMapper:
         }
 
     def include_row(self, mapped: dict[str, str]) -> bool:
-        """Служебные URL (healthcheck / webui / assets) не показываем."""
+        """Hide internal URLs (healthcheck / webui / assets)."""
         return mapped.get("method") != "HEAD" and not contains_any(mapped.get("url") or "", ["healthcheck", "webui", "assets"])

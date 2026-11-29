@@ -1,16 +1,16 @@
 #!/bin/bash
 
-# Вывод заголовка
-echo "Загрузка CPU за последние 10 минут (в %)"
+# Header
+echo "CPU load over the last 10 minutes (%)"
 
-# Цикл для получения загрузки CPU каждую минуту
+# Loop: CPU load each minute
 for i in {1..10}; do
-    # Получаем среднюю загрузку CPU за последние 1 минуту
+    # 1-minute CPU load average
     cpu_load=$(top -bn1 | grep "Cpu(s)" | sed "s/.*, *\([0-9.]*\)%* id.*/\1/" | awk '{print 100 - $1}')
     
-    # Выводим номер минуты и загруженность CPU
-    echo "Минутa $i: $cpu_load%"
+    # Print minute index and CPU load
+    echo "Minute $i: $cpu_load%"
     
-    # Ждем 60 секунд перед следующей итерацией
+    # Wait 60 seconds
     sleep 30
 done

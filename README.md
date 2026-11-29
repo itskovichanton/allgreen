@@ -30,7 +30,11 @@ Open http://localhost:3000
 | 8081 | serviceapi, deploys and health |
 | 8082 | adminapi, catalog, users, PIN login |
 | 8084 | alerts |
-Postgres and Redis stay on the Compose network. They are not published on the host.
+| 8000 | GlitchTip (pulled from Docker Hub, image `glitchtip/glitchtip:7`) |
+
+Postgres, Redis, and the GlitchTip database stay on the Compose network. They are not published on the host.
+
+GlitchTip is the error tracker. Open http://localhost:8000 and create the first organization there. Mail is printed to the GlitchTip logs (`EMAIL_URL=consolemail://`). Set `GLITCHTIP_SECRET_KEY` and `GLITCHTIP_DOMAIN` before exposing port 8000. The web UI links issues to `http://localhost:8000` unless `PUBLIC_SENTRY_URL` is set.
 
 The published images use the demo password `allgreen` for Postgres and for the service-to-service accounts. Change `PGPASSWORD`, `SERVICEAPI_AUTH_PASSWORD`, `ADMINAPI_AUTH_PASSWORD`, `JWT_SECRET`, and `AGENT_PASSWORD` before the ports are reachable from anywhere but your machine.
 

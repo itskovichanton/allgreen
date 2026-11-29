@@ -1,4 +1,4 @@
-"""MD5-проверка пароля — для этого продукта достаточно."""
+"""MD5 password verification — sufficient for this product."""
 
 from src.mybootstrap_core_itskovichanton.utils import md5
 from src.mybootstrap_ioc_itskovichanton.ioc import bean

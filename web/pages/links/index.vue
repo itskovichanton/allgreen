@@ -2,7 +2,7 @@
 import { linksFromSelected } from '~/composables/useServiceLinks'
 
 definePageMeta({ ssr: false })
-useHead({ title: 'Связи' })
+useHead({ title: 'Links' })
 
 const FLAG_SRC: Record<string, string> = {
     az: '/flags/az.svg',
@@ -170,7 +170,7 @@ onUnmounted(() => {
             <aside class="tools">
                 <div class="tool-row">
                     <button type="button" class="reset-btn" @click="settingsOpen = true">
-                        Настройки
+                        Settings
                     </button>
                     <span class="tool-actions">
                         <button
@@ -179,7 +179,7 @@ onUnmounted(() => {
                             :disabled="visible.nodes.length === 0"
                             @click="arrangeVisible"
                         >
-                            Разместить
+                            Arrange
                         </button>
                         <button
                             type="button"
@@ -187,12 +187,12 @@ onUnmounted(() => {
                             :disabled="selectedIds.length === 0"
                             @click="resetSelection"
                         >
-                            Сбросить
+                            Reset
                         </button>
                     </span>
                 </div>
-                <h2 class="section">Сервисы</h2>
-                <div v-if="countries.length" class="countries" role="group" aria-label="Страны">
+                <h2 class="section">Services</h2>
+                <div v-if="countries.length" class="countries" role="group" aria-label="Countries">
                     <button
                         v-for="country in countries"
                         :key="country.code"
@@ -211,13 +211,13 @@ onUnmounted(() => {
                     v-model="searchQuery"
                     type="search"
                     class="search"
-                    placeholder="Поиск сервиса..."
+                    placeholder="Search service..."
                     autocomplete="off"
-                    aria-label="Поиск сервиса"
+                    aria-label="Search service"
                 />
-                <p v-if="isLoading" class="hint">Загрузка...</p>
-                <p v-else-if="hasLoadError" class="hint">Не удалось загрузить связи</p>
-                <p v-else-if="filteredDeploys.length === 0" class="hint">Сервисы не найдены</p>
+                <p v-if="isLoading" class="hint">Loading...</p>
+                <p v-else-if="hasLoadError" class="hint">Failed to load links</p>
+                <p v-else-if="filteredDeploys.length === 0" class="hint">No services found</p>
                 <ul v-else class="deploy-list">
                     <li v-for="deploy in filteredDeploys" :key="deploy.id">
                         <label class="deploy">
@@ -245,10 +245,10 @@ onUnmounted(() => {
             </aside>
 
             <section class="board">
-                <p v-if="isLoading && graph.nodes.length === 0" class="hint board-hint">Загрузка...</p>
-                <p v-else-if="hasLoadError && graph.nodes.length === 0" class="hint board-hint">Не удалось загрузить связи</p>
+                <p v-if="isLoading && graph.nodes.length === 0" class="hint board-hint">Loading...</p>
+                <p v-else-if="hasLoadError && graph.nodes.length === 0" class="hint board-hint">Failed to load links</p>
                 <template v-else>
-                    <p v-show="visible.nodes.length === 0" class="hint board-hint">Отметьте сервисы слева</p>
+                    <p v-show="visible.nodes.length === 0" class="hint board-hint">Select services on the left</p>
                     <ServiceLinksCanvas
                         v-show="visible.nodes.length > 0"
                         :nodes="visible.nodes"
@@ -267,19 +267,19 @@ onUnmounted(() => {
         <div v-if="settingsOpen" class="settings-overlay" @click.self="settingsOpen = false">
             <div class="settings" role="dialog" aria-labelledby="links-settings-title">
                 <div class="settings-header">
-                    <h2 id="links-settings-title" class="settings-title">Настройки</h2>
-                    <button type="button" class="settings-close" aria-label="Закрыть" @click="settingsOpen = false">×</button>
+                    <h2 id="links-settings-title" class="settings-title">Settings</h2>
+                    <button type="button" class="settings-close" aria-label="Close" @click="settingsOpen = false">×</button>
                 </div>
                 <div class="settings-body">
                     <section class="settings-section">
-                        <h3 class="settings-section-title">Отображение</h3>
-                        <div class="edge-styles" role="group" aria-label="Вид стрелок">
+                        <h3 class="settings-section-title">Display</h3>
+                        <div class="edge-styles" role="group" aria-label="Arrow style">
                             <button
                                 type="button"
                                 class="edge-btn"
                                 :class="{ 'edge-btn--on': edgeStyle === 'angular' }"
                                 :aria-pressed="edgeStyle === 'angular'"
-                                title="Угловатые"
+                                title="Angular"
                                 @click="setEdgeStyle('angular')"
                             >
                                 <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -292,7 +292,7 @@ onUnmounted(() => {
                                 class="edge-btn"
                                 :class="{ 'edge-btn--on': edgeStyle === 'straight' }"
                                 :aria-pressed="edgeStyle === 'straight'"
-                                title="Прямые"
+                                title="Straight"
                                 @click="setEdgeStyle('straight')"
                             >
                                 <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -307,18 +307,18 @@ onUnmounted(() => {
                                 :checked="showDev"
                                 @change="setShowDev(($event.target as HTMLInputElement).checked)"
                             />
-                            <span>показывать dev-сервисы</span>
+                            <span>show dev services</span>
                         </label>
                     </section>
                     <section class="settings-section">
-                        <h3 class="settings-section-title">Узлы</h3>
+                        <h3 class="settings-section-title">Nodes</h3>
                         <label class="show-dev">
                             <input
                                 type="checkbox"
                                 :checked="showDatabases"
                                 @change="setShowDatabases(($event.target as HTMLInputElement).checked)"
                             />
-                            <span>базы данных</span>
+                            <span>databases</span>
                         </label>
                         <label class="show-dev">
                             <input

@@ -1,11 +1,11 @@
 <script setup lang="ts">
 /**
- * Здоровье сервисов — мониторинг проектов с отслеживанием изменений и ошибок.
+ * Service health — project monitoring with change and error tracking.
  */
 
 import type { ProjectId } from '~/types/project'
 
-useHead({ title: 'Здоровье сервисов' })
+useHead({ title: 'Service health' })
 
 const { isAuthenticated } = useAuth()
 const headerChrome = useHeaderChrome()
@@ -35,9 +35,9 @@ const {
 
 const selectedProjectId = ref<ProjectId | null>(null)
 
-/** Строка поиска (ввод пользователя) */
+/** Search string (user input) */
 const searchQuery = ref('')
-/** Строка поиска с задержкой — фильтр применяется после окончания ввода */
+/** Debounced search string — filter applies after typing stops */
 const debouncedSearchQuery = ref('')
 const searchDropdownOpen = ref(false)
 const searchRowRef = ref<HTMLElement | null>(null)
@@ -99,7 +99,7 @@ function selectSearchHistoryItem(item: string) {
     searchDropdownOpen.value = false
 }
 
-/** Список проектов: все слова запроса должны встречаться в project.name или project.message (порядок и регистр не важны) */
+/** Project list: every query word must appear in project.name or project.message (order and case ignored) */
 const filteredProjects = computed(() => {
     const source = errorsOnlyEnabled.value
         ? sortedProjects.value.filter((p) => p.hasError)
@@ -115,7 +115,7 @@ const filteredProjects = computed(() => {
 })
 
 const headerStatusText = computed(() => {
-    if (isLoading.value) return 'Обновление...'
+    if (isLoading.value) return 'Refreshing...'
     if (lastUpdateTime.value) return `${formatTimeAgo(lastUpdateTime.value)}`
     return '—'
 })
@@ -204,7 +204,7 @@ onUnmounted(() => {
                         class="voice-toggle-input"
                     />
                     <span class="voice-toggle-switch" aria-hidden="true"></span>
-                    <span class="voice-toggle-label">Звук</span>
+                    <span class="voice-toggle-label">Sound</span>
                 </label>
                 <label class="voice-toggle">
                     <input
@@ -213,7 +213,7 @@ onUnmounted(() => {
                         class="voice-toggle-input"
                     />
                     <span class="voice-toggle-switch" aria-hidden="true"></span>
-                    <span class="voice-toggle-label">Голос</span>
+                    <span class="voice-toggle-label">Voice</span>
                 </label>
                 <label class="voice-toggle">
                     <input
@@ -223,7 +223,7 @@ onUnmounted(() => {
                         @change="onBrowserNotificationsToggle"
                     />
                     <span class="voice-toggle-switch" aria-hidden="true"></span>
-                    <span class="voice-toggle-label">Уведомления</span>
+                    <span class="voice-toggle-label">Notifications</span>
                 </label>
                 <label class="voice-toggle">
                     <input
@@ -232,7 +232,7 @@ onUnmounted(() => {
                         class="voice-toggle-input"
                     />
                     <span class="voice-toggle-switch" aria-hidden="true"></span>
-                    <span class="voice-toggle-label">Только ошибки</span>
+                    <span class="voice-toggle-label">Errors only</span>
                 </label>
             </div>
             <PullIndicator :pull-distance="pullDistance" :pull-threshold="PULL_THRESHOLD" />
@@ -248,9 +248,9 @@ onUnmounted(() => {
                         v-model="searchQuery"
                         type="search"
                         class="search-input"
-                        placeholder="Поиск..."
+                        placeholder="Search..."
                         autocomplete="off"
-                        aria-label="Поиск"
+                        aria-label="Search"
                         @focus="onSearchFocus"
                         @blur="onSearchBlur"
                         @keydown="onSearchKeydown"

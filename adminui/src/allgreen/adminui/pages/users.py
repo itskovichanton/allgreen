@@ -1,4 +1,4 @@
-"""Страница «Пользователи»: CRUD аккаунтов (только admin)."""
+"""Users page: account CRUD (admin only)."""
 
 import asyncio
 
@@ -22,13 +22,13 @@ from src.mybootstrap_mvc_itskovichanton.exceptions import CoreException
 
 def _err_text(ex: BaseException) -> str:
     if isinstance(ex, CoreException):
-        return ex.message or str(ex) or "Ошибка"
-    return str(ex) or "Ошибка"
+        return ex.message or str(ex) or "Error"
+    return str(ex) or "Error"
 
 
 @bean
 class UsersPage:
-    """ОбщЧасть: управление пользователями SQLite."""
+    """Shared shell: SQLite user management."""
 
     app_shell: AppShell
     app_nav: AppNav
@@ -36,7 +36,7 @@ class UsersPage:
 
     def init(self, **kwargs):
         self.app_nav.register(
-            "Пользователи",
+            "Users",
             "/users",
             icon=ft.Icons.GROUP_OUTLINED,
             order=30,
@@ -55,9 +55,9 @@ class UsersPage:
         header_row = ft.Row(spacing=0, tight=True)
 
         col_specs = [
-            ("username", "Логин", 160.0),
-            ("name", "Имя", 220.0),
-            ("role", "Роль", 120.0),
+            ("username", "Username", 160.0),
+            ("name", "Name", 220.0),
+            ("role", "Role", 120.0),
             ("actions", "", 200.0),
         ]
 
@@ -77,7 +77,7 @@ class UsersPage:
         def _show_form(*, create: bool, username: str = "", name: str = "", role: str = ROLE_MANAGER):
             is_protected = (not create) and username == PROTECTED_ADMIN_USERNAME
             username_field = ft.TextField(
-                label="Логин",
+                label="Username",
                 value=username,
                 read_only=not create,
                 filled=True,
@@ -85,14 +85,14 @@ class UsersPage:
                 border_radius=12,
             )
             name_field = ft.TextField(
-                label="Имя",
+                label="Name",
                 value=name,
                 filled=True,
                 bgcolor=AppColors.field_fill,
                 border_radius=12,
             )
             password_field = ft.TextField(
-                label="Пароль" if create else "Новый пароль (оставьте пустым, чтобы не менять)",
+                label="Password" if create else "New password (leave blank to keep)",
                 password=True,
                 can_reveal_password=True,
                 filled=True,
@@ -100,7 +100,7 @@ class UsersPage:
                 border_radius=12,
             )
             role_dd = ft.Dropdown(
-                label="Роль",
+                label="Role",
                 value=ROLE_ADMIN if is_protected else (role if role in ALL_ROLES else ROLE_MANAGER),
                 options=[ft.DropdownOption(key=r, text=ROLE_LABELS.get(r, r)) for r in ALL_ROLES],
                 disabled=is_protected,
@@ -134,7 +134,7 @@ class UsersPage:
 
             dlg = ft.AlertDialog(
                 modal=True,
-                title=ft.Text("Новый пользователь" if create else "Редактирование"),
+                title=ft.Text("New user" if create else "Edit user"),
                 content=ft.Column(
                     tight=True,
                     spacing=12,
@@ -142,8 +142,8 @@ class UsersPage:
                     controls=[username_field, name_field, password_field, role_dd, err],
                 ),
                 actions=[
-                    ft.TextButton("Отмена", on_click=_close_dialog),
-                    ft.FilledButton("Сохранить", style=accent_button_style(), on_click=lambda e: asyncio.create_task(_save(e))),
+                    ft.TextButton("Cancel", on_click=_close_dialog),
+                    ft.FilledButton("Save", style=accent_button_style(), on_click=lambda e: asyncio.create_task(_save(e))),
                 ],
                 actions_alignment=ft.MainAxisAlignment.END,
             )
@@ -168,12 +168,12 @@ class UsersPage:
             page.show_dialog(
                 ft.AlertDialog(
                     modal=True,
-                    title=ft.Text("Удалить пользователя?"),
-                    content=ft.Text(f"Удалить «{username}» безвозвратно?"),
+                    title=ft.Text("Delete user?"),
+                    content=ft.Text(f"Permanently delete «{username}»?"),
                     actions=[
-                        ft.TextButton("Отмена", on_click=_close_dialog),
+                        ft.TextButton("Cancel", on_click=_close_dialog),
                         ft.FilledButton(
-                            "Удалить",
+                            "Delete",
                             style=ft.ButtonStyle(bgcolor="#DC2626", color=AppColors.on_accent),
                             on_click=lambda e: asyncio.create_task(_do(e)),
                         ),
@@ -211,14 +211,14 @@ class UsersPage:
                             tight=True,
                             controls=[
                                 ft.TextButton(
-                                    "Изменить",
+                                    "Edit",
                                     icon=ft.Icons.EDIT_OUTLINED,
                                     on_click=lambda _e, u=uname, n=a.name or "", r=a.role or ROLE_MANAGER: _show_form(
                                         create=False, username=u, name=n, role=r
                                     ),
                                 ),
                                 ft.TextButton(
-                                    "Удалить",
+                                    "Delete",
                                     icon=ft.Icons.DELETE_OUTLINE,
                                     disabled=protected,
                                     style=ft.ButtonStyle(color="#DC2626"),
@@ -234,21 +234,21 @@ class UsersPage:
                         border=ft.Border(bottom=ft.BorderSide(1, "#E2E8F0")),
                     )
                 )
-            status.value = f"Пользователей: {len(accounts)}"
+            status.value = f"Users: {len(accounts)}"
 
         async def _reload(_e=None):
-            status.value = "Загрузка…"
+            status.value = "Loading…"
             page.update()
             try:
                 accounts = await asyncio.to_thread(self.users_uc.list_users)
                 _apply_rows(accounts)
             except BaseException as ex:
-                status.value = f"Ошибка: {_err_text(ex)}"
+                status.value = f"Error: {_err_text(ex)}"
                 rows_list.controls.clear()
             page.update()
 
         add_btn = ft.FilledButton(
-            content="Добавить",
+            content="Add",
             icon=ft.Icons.PERSON_ADD_ALT_1,
             style=accent_button_style(),
             on_click=lambda _e: _show_form(create=True),
@@ -262,7 +262,7 @@ class UsersPage:
                 ft.Row(
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                     controls=[
-                        ft.Text("Пользователи", size=20, weight=ft.FontWeight.W_600, color=AppColors.text_primary),
+                        ft.Text("Users", size=20, weight=ft.FontWeight.W_600, color=AppColors.text_primary),
                         add_btn,
                     ],
                 ),
@@ -274,5 +274,5 @@ class UsersPage:
                 ft.Container(expand=True, content=rows_list),
             ],
         )
-        self.app_shell.mount(page, body, title=f"{self.app_shell.app_name} — Пользователи")
+        self.app_shell.mount(page, body, title=f"{self.app_shell.app_name} — Users")
         asyncio.create_task(_reload())

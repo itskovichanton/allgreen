@@ -2,7 +2,7 @@ const nowTick = ref(Date.now())
 
 export function useFormatTime() {
     function formatTime(date: Date) {
-        return date.toLocaleTimeString('ru-RU', {
+        return date.toLocaleTimeString('en-US', {
             hour: '2-digit',
             minute: '2-digit',
             second: '2-digit',
@@ -11,12 +11,12 @@ export function useFormatTime() {
 
     function formatTimeAgo(date: Date): string {
         const sec = Math.floor((nowTick.value - date.getTime()) / 1000)
-        if (sec < 5) return 'только что'
-        if (sec < 60) return `${sec} сек назад`
+        if (sec < 5) return 'just now'
+        if (sec < 60) return `${sec}s ago`
         const min = Math.floor(sec / 60)
-        if (min < 60) return `${min} мин назад`
+        if (min < 60) return `${min}m ago`
         const h = Math.floor(min / 60)
-        return `${h} ч назад`
+        return `${h}h ago`
     }
 
     function formatDateTime(date: Date) {

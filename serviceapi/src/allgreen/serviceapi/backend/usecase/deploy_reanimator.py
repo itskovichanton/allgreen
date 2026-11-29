@@ -23,7 +23,7 @@ class _RestartStat:
 
 
 def _backoff_sec(restarts_done: int) -> int:
-    """60с, 120с, 240с, дальше 10 минут."""
+    """60s, 120s, 240s, then 10 minutes."""
     if restarts_done <= 0:
         return 0
     step = min(restarts_done - 1, 100)

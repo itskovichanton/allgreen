@@ -12,8 +12,8 @@ PID=$(ss -ltnp sport = :"$PORT" | awk -F 'pid=' 'NF>1 {print $2}' | cut -d',' -f
 [ -z "$PID" ] && PID=null
 
 if [ "$PID" != "null" ]; then
-    # Отдельные -o с пустым заголовком (=): формат %cpu=%,%mem=%
-    # заставляет ps напечатать строку заголовка, и она попадает в значения.
+    # Separate -o with empty header (=): %cpu=%,%mem=%
+    # makes ps print a header line that pollutes values.
     CPU=$(ps -p "$PID" -o %cpu= | awk '{print $1}')
     MEM=$(ps -p "$PID" -o %mem= | awk '{print $1}')
     CMD=$(ps -p "$PID" -o cmd= | sed 's/^[[:space:]]*//')
@@ -58,9 +58,9 @@ if command -v nft >/dev/null 2>&1; then
     TRAFFIC_OUT=$(nft -a list table inet "$NFT_TABLE" 2>/dev/null | awk "/sport $PORT/ && /counter/ {print \$NF}" | tr -d ')')
 
 elif command -v iptables >/dev/null 2>&1; then
-    # PORT_$PORT_IN — это $PORT_ и $PORT_IN, а не PORT_<port>_IN.
-    # Обе цепочки получали имя PORT_, и второй iptables -N писал
-    # «Chain already exists» в stderr.
+    # PORT_$PORT_IN is $PORT_ + $PORT_IN, not PORT_<port>_IN.
+    # Both chains were named PORT_; the second iptables -N
+    # wrote "Chain already exists" to stderr.
     CHAIN_IN="PORT_${PORT}_IN"
     CHAIN_OUT="PORT_${PORT}_OUT"
 

@@ -8,7 +8,7 @@ const { detail, files, downloading, isLoading, isRefreshing, hasLoadError, notFo
 const headerChrome = useHeaderChrome()
 
 useHead(computed(() => ({
-    title: detail.value?.title || serviceName.value || 'Сервис',
+    title: detail.value?.title || serviceName.value || 'Service',
 })))
 
 watch(serviceName, () => {
@@ -20,7 +20,7 @@ watchEffect(() => {
     headerChrome.showStatus = true
     headerChrome.isLoading = refreshing
     headerChrome.hasLoadError = hasLoadError.value
-    headerChrome.statusText = refreshing ? 'Обновление...' : '—'
+    headerChrome.statusText = refreshing ? 'Refreshing...' : '—'
 })
 
 const teamScrollEl = ref<HTMLElement | null>(null)
@@ -115,7 +115,7 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
 <template>
     <main class="page">
         <div class="toolbar">
-            <NuxtLink to="/service-info" class="back">← к списку</NuxtLink>
+            <NuxtLink to="/service-info" class="back">← back to list</NuxtLink>
             <button
                 type="button"
                 class="refresh-btn"
@@ -124,13 +124,13 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
             >
                 <span v-if="isRefreshing" class="spinner" aria-hidden="true" />
                 <MetaIcon v-else name="restart" />
-                обновить
+                refresh
             </button>
         </div>
 
-        <p v-if="isLoading && !detail" class="state">Загрузка...</p>
-        <p v-else-if="notFound" class="state">Сервис не найден</p>
-        <p v-else-if="hasLoadError && !detail" class="state">Не удалось загрузить сервис</p>
+        <p v-if="isLoading && !detail" class="state">Loading...</p>
+        <p v-else-if="notFound" class="state">Service not found</p>
+        <p v-else-if="hasLoadError && !detail" class="state">Failed to load service</p>
 
         <div v-else-if="show(detail)" class="layout">
             <section class="main">
@@ -159,7 +159,7 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                 </p>
 
                 <div v-if="files.length" class="files">
-                    <h2 class="side-title">Файлы</h2>
+                    <h2 class="side-title">Files</h2>
                     <p v-for="file in files" :key="file.name" class="line">
                         <MetaIcon name="doc" />
                         <button
@@ -182,39 +182,39 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
             </section>
 
             <aside class="side">
-                <h2 class="side-title">Инфо</h2>
+                <h2 class="side-title">Info</h2>
                 <p v-if="detail.env" class="line">
                     <MetaIcon name="layers" />
-                    <span>среда: {{ detail.env }}</span>
+                    <span>environment: {{ detail.env }}</span>
                 </p>
                 <p v-if="detail.serviceType" class="line">
                     <MetaIcon name="box" />
-                    <span>развернут в: {{ detail.serviceType }}</span>
+                    <span>deployed as: {{ detail.serviceType }}</span>
                 </p>
                 <p v-if="detail.author" class="line">
                     <MetaIcon name="user" />
-                    <span>автор: {{ detail.author }}</span>
+                    <span>author: {{ detail.author }}</span>
                 </p>
                 <p v-if="detail.category" class="line">
                     <MetaIcon name="tag" />
-                    <span>категория: {{ detail.category }}</span>
+                    <span>category: {{ detail.category }}</span>
                 </p>
                 <p v-if="detail.createdAt" class="line">
                     <MetaIcon name="calendar" />
-                    <span>дата создания: {{ detail.createdAt }}</span>
+                    <span>created: {{ detail.createdAt }}</span>
                 </p>
                 <p v-if="detail.systemdName" class="line">
                     <MetaIcon name="gear" />
-                    <span class="break">объект ос: {{ detail.systemdName }}</span>
+                    <span class="break">OS unit: {{ detail.systemdName }}</span>
                 </p>
                 <p v-if="detail.machine" class="line">
                     <MetaIcon name="server" />
-                    <span>машина: {{ detail.machine }}</span>
+                    <span>machine: {{ detail.machine }}</span>
                 </p>
                 <p v-if="detail.adminUrl" class="line">
                     <MetaIcon name="link" />
                     <span>
-                        админка:
+                        admin:
                         <a
                             v-if="hrefOf(detail.adminUrl)"
                             class="text-link"
@@ -230,7 +230,7 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                     <a class="text-link" :href="detail.sentryUrl" target="_blank" rel="noopener noreferrer">sentry</a>
                 </p>
 
-                <h2 class="side-title">Действия</h2>
+                <h2 class="side-title">Actions</h2>
                 <div class="action-buttons">
                     <button
                         type="button"
@@ -240,7 +240,7 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                     >
                         <span v-if="pendingAction === 'restart'" class="spinner" aria-hidden="true" />
                         <MetaIcon v-else name="restart" />
-                        рестарт
+                        restart
                     </button>
                     <button
                         type="button"
@@ -250,18 +250,18 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                     >
                         <span v-if="pendingAction === 'stop'" class="spinner" aria-hidden="true" />
                         <MetaIcon v-else name="stop" />
-                        стоп
+                        stop
                     </button>
                 </div>
 
-                <h2 class="side-title">Запуск</h2>
+                <h2 class="side-title">Runtime</h2>
                 <p class="line">
                     <MetaIcon name="hash" />
                     <span>pid: {{ detail.pid || '—' }}</span>
                 </p>
                 <p class="line">
                     <MetaIcon name="clock" />
-                    <span>запущен: {{ detail.lastStart || '—' }}</span>
+                    <span>started: {{ detail.lastStart || '—' }}</span>
                 </p>
                 <p class="line">
                     <MetaIcon name="activity" />
@@ -277,16 +277,16 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                 </p>
                 <p class="line">
                     <MetaIcon name="plug" />
-                    <span>порт: {{ detail.port || '—' }}</span>
+                    <span>port: {{ detail.port || '—' }}</span>
                     <span class="port-dot" :class="`port-dot--${statusKind}`" />
                     <span class="port-status" :class="`port-status--${statusKind}`">{{ detail.portStatus || '—' }}</span>
                 </p>
             </aside>
 
             <aside class="team">
-                <h2 class="side-title">Команда</h2>
+                <h2 class="side-title">Team</h2>
                 <div ref="teamScrollEl" class="team-scroll">
-                <p v-if="detail.teamLoaded && !detail.team.length" class="team-empty">нет участников</p>
+                <p v-if="detail.teamLoaded && !detail.team.length" class="team-empty">no members</p>
                 <article
                     v-for="(member, index) in detail.team"
                     :key="`${member.name}-${index}`"
@@ -296,8 +296,8 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                         <MetaIcon name="user" />
                         <span>{{ member.name || '—' }}</span>
                     </p>
-                    <p v-if="member.role" class="member-line">роль: {{ member.role }}</p>
-                    <p v-if="member.serviceRole" class="member-line">роль в сервисе: {{ member.serviceRole }}</p>
+                    <p v-if="member.role" class="member-line">role: {{ member.role }}</p>
+                    <p v-if="member.serviceRole" class="member-line">service role: {{ member.serviceRole }}</p>
                     <p v-if="member.email" class="member-line">
                         <MetaIcon name="mail" />
                         <a class="text-link" :href="mailHref(member.email)">{{ member.email }}</a>

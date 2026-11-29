@@ -1,4 +1,4 @@
-"""Отдача файлов из materials/paas сервиса: список и скачивание без авторизации."""
+"""Serves files from the service materials/paas directory: list and download without auth."""
 
 import hashlib
 from pathlib import Path
@@ -12,12 +12,12 @@ _PAAS_DIR_NAME = ("materials", "paas")
 
 
 def paas_materials_dir() -> Path:
-    """Каталог materials/paas от cwd процесса сервиса."""
+    """materials/paas directory relative to the service process cwd."""
     return Path.cwd().joinpath(*_PAAS_DIR_NAME)
 
 
 def file_sha256(path: Path) -> str:
-    """SHA-256 содержимого файла, hex в нижнем регистре."""
+    """File content SHA-256, lowercase hex."""
     digest = hashlib.sha256()
     with path.open("rb") as source:
         for chunk in iter(lambda: source.read(1024 * 1024), b""):
@@ -26,7 +26,7 @@ def file_sha256(path: Path) -> str:
 
 
 def list_paas_files() -> list[dict]:
-    """Относительные пути, размеры и sha256. Нет каталога — пустой список."""
+    """Relative paths, sizes, and sha256. Missing directory — empty list."""
     root = paas_materials_dir()
     if not root.is_dir():
         return []
@@ -43,7 +43,7 @@ def list_paas_files() -> list[dict]:
 
 
 def resolve_paas_file(rel: str) -> Path | None:
-    """Файл внутри materials/paas. Выход из каталога и отсутствие файла — None."""
+    """File inside materials/paas. Path escape or missing file — None."""
     root = paas_materials_dir()
     if not root.is_dir():
         return None
@@ -65,7 +65,7 @@ def _escapes(rel: str) -> bool:
 
 @bean
 class PaasFastAPISupport:
-    """GET /paas/files и GET /paas/files/{path} для каталога materials/paas."""
+    """GET /paas/files and GET /paas/files/{path} for the materials/paas directory."""
 
     def mount(self, fast_api: FastAPI) -> None:
         @fast_api.get("/paas/files")
@@ -76,5 +76,5 @@ class PaasFastAPISupport:
         def paas_file(file_path: str):
             path = resolve_paas_file(file_path)
             if path is None:
-                raise HTTPException(status_code=404, detail="файл не найден")
+                raise HTTPException(status_code=404, detail="file not found")
             return FileResponse(path, filename=path.name)

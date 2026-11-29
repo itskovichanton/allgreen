@@ -94,7 +94,7 @@ def _normalize_urls(urls: set[str]) -> set[str]:
         scheme = parsed.scheme
         host = parsed.hostname
 
-        # если порта нет — подставляем стандартный для схемы
+        # If port is missing, use the default for the scheme
         if parsed.port:
             port = parsed.port
         else:
@@ -197,7 +197,7 @@ class HealthcheckUseCase:
         try:
             if not deploy.port:
                 raise CoreException(
-                    message=f"Порт не доступен, статусы={deploy.active}, {deploy.status}, {deploy.load}",
+                    message=f"Port not available, statuses={deploy.active}, {deploy.status}, {deploy.load}",
                 )
             req = self._request_deploy_healthcheck(deploy)
             if req.status_code == 404:
@@ -300,7 +300,7 @@ class HealthcheckUseCase:
                 if x:
                     x = collapse_by_url(x)
                 if x:
-                    problems.append(f'Ошибки API с кодом={code}\n' + json.dumps(x, ensure_ascii=True))
+                    problems.append(f'API errors with code={code}\n' + json.dumps(x, ensure_ascii=True))
 
         def get_problem_desc(data: dict):
 
@@ -316,15 +316,15 @@ class HealthcheckUseCase:
                 avg_response_time_sec = calc_avg_response_time_sec(data)
                 if avg_response_time_sec >= self.config.get_server_response_max_time_sec(deploy.name):
                     problems.append(
-                        f"Среднее время ответа сервера стало равным {avg_response_time_sec:.2f} сек > {self.config.get_server_response_max_time_sec(deploy.name)} сек, детали: {data['time']}")
+                        f"Average server response time is {avg_response_time_sec:.2f} sec > {self.config.get_server_response_max_time_sec(deploy.name)} sec, details: {data['time']}")
 
                 most_long_requests = d['basic_stats'].pop('most_long_requests', None)
                 if most_long_requests:
-                    problems.append("Самые долгие запросы")
+                    problems.append("Slowest requests")
                     problems.append(json.dumps(most_long_requests, ensure_ascii=True))
 
             if not (data["responses"] or data["time"]):
-                return "пока не было запросов"
+                return "no requests yet"
 
             return ("\n".join(problems)).strip()
 
@@ -396,17 +396,17 @@ class HealthcheckUseCase:
 
                     if url_stats.get("connection_problem_actual"):
                         url_problems.append(
-                            f"Ошибки соединения: {url_stats['last_err']}, количество={url_stats['connection_fail_count']}",
+                            f"Connection errors: {url_stats['last_err']}, count={url_stats['connection_fail_count']}",
                         )
 
                     if url_stats.get("err_response_problem_actual"):
                         url_problems.append(
-                            f"Ответ содержит ошибки {url_stats['last_err_response']}, количество={url_stats['err_response_count']}",
+                            f"Response contains errors {url_stats['last_err_response']}, count={url_stats['err_response_count']}",
                         )
 
                     if url_stats.get("avg_time", 0) > self.config.get_external_urls_response_max_time_sec(deploy.name):
                         url_problems.append(
-                            f"время ответа составляет {url_stats['avg_time']:.2f}сек > {self.config.get_external_urls_response_max_time_sec(deploy.name)}сек\n\nдетали\n{url_stats}",
+                            f"response time is {url_stats['avg_time']:.2f} sec > {self.config.get_external_urls_response_max_time_sec(deploy.name)} sec\n\ndetails\n{url_stats}",
                         )
 
                     if url_problems:
@@ -423,15 +423,15 @@ class HealthcheckUseCase:
                     url = urlparse(url)
                     port_health = self.agent.get_port_health(url.hostname, url.port)
                     if port_health.latency_seconds > self.config.port_max_latency_seconds:
-                        problems[f"availability:{url_str}"] = (f"[Состояние порта {url.hostname}:{url.port}]:\n"
-                                                               f"задержка={port_health.latency_seconds}сек > {self.config.port_max_latency_seconds}сек, рекомендуется поставить балансирощик нагрузки на этот порт, детали: {asdict(port_health)}")
+                        problems[f"availability:{url_str}"] = (f"[Port status {url.hostname}:{url.port}]:\n"
+                                                               f"latency={port_health.latency_seconds} sec > {self.config.port_max_latency_seconds} sec, consider putting a load balancer on this port, details: {asdict(port_health)}")
                 except:
                     ...
 
             s = []
             for service, problem in problems.items():
                 if problem:
-                    s.append(f"Ответы от API '{service}', URL={problems[service]['url']}")
+                    s.append(f"API responses for '{service}', URL={problems[service]['url']}")
                     problems_holder = problem.pop('problems', None)
                     if problems_holder:
                         try:
@@ -442,11 +442,11 @@ class HealthcheckUseCase:
                                 except:
                                     s.append(str(problems_holder))
                             else:
-                                s.append("Ошибок нет\n")
+                                s.append("No errors\n")
                         except:
-                            s.append("Ошибок нет\n")
+                            s.append("No errors\n")
                     else:
-                        s.append("Ошибок нет\n")
+                        s.append("No errors\n")
             return ("\n".join(s)) if s else problems
 
         self._preprocess_warning_check(deploy, results, "_outcoming_requests_stats", has_problem, get_problem_desc)
@@ -465,11 +465,11 @@ class HealthcheckUseCase:
             most_long_requests = data.pop('most_long_requests', None)
             time_problem = ""
             if calc_response_avg_time_sec(data) > self.config.get_db_response_max_time_sec(deploy.name):
-                time_problem += (f"Время обработки запросов в БД = {calc_response_avg_time_sec(data)} сек > "
-                                 f"{self.config.get_db_response_max_time_sec(deploy.name)} сек, детали: {data}")
+                time_problem += (f"DB query processing time = {calc_response_avg_time_sec(data)} sec > "
+                                 f"{self.config.get_db_response_max_time_sec(deploy.name)} sec, details: {data}")
 
             if most_long_requests:
-                time_problem += ("\n\nСамые долгие запросы:\n" +
+                time_problem += ("\n\nSlowest queries:\n" +
                                  "\n".join(
                                      [f'{r["name"]}: elapsed={r["duration"]}ms' for r in most_long_requests]).strip())
 
@@ -506,5 +506,5 @@ class HealthcheckUseCase:
             results.append({
                 "checker": f"{check_name}_warning",
                 "passed": True,
-                "output": "warning:" + f"не удалось собрать проблемы по '{check_name}': {traceback.format_exc()}",
+                "output": "warning:" + f"could not collect issues for '{check_name}': {traceback.format_exc()}",
             })

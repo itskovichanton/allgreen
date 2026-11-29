@@ -1,9 +1,9 @@
-/** id с сервера. У плашки одной проверки healthcheck — строка `${id}::checker::n`. */
+/** id from server. Per healthcheck card id is string `${id}::checker::n`. */
 export type ProjectId = number | string
 
 /**
- * Модель проекта: данные с сервера (checklistapp/get_items).
- * Отчёт healthcheck с массивом results разворачивается в отдельную плашку на каждую проверку.
+ * Project model: data from server (checklistapp/get_items).
+ * A healthcheck report with a results array expands into one card per check.
  */
 export interface Project {
     id: ProjectId

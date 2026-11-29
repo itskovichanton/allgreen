@@ -1,4 +1,4 @@
-"""Общая оболочка авторизованных страниц: шапка (юзер + вкладки + выход + лого), контент, подвал."""
+"""Authenticated shell: header (user, tabs, logout, logo), content, footer."""
 
 import flet as ft
 from src.mybootstrap_ioc_itskovichanton.config import ConfigService
@@ -19,11 +19,11 @@ def current_user(page: ft.Page) -> Account | None:
     port=("server.port", int, 8550),
     host=("server.host", str, "127.0.0.1"),
     ui_title=("ui.title", str, ""),
-    developer=("ui.developer", str, "Анон Ицкович"),
+    developer=("ui.developer", str, "Anton Itskovich"),
     product_logo=("ui.product_logo", str, ""),
 )
 class AppShell:
-    """ОбщЧасть layout для Main, Logs и страниц продукта."""
+    """Shared shell layout for Main, Logs, and product pages."""
 
     app_nav: AppNav
     config_service: ConfigService
@@ -33,7 +33,7 @@ class AppShell:
         return resolve_ui_title(self.config_service, self.ui_title)
 
     def mount(self, page: ft.Page, body: ft.Control, *, title: str | None = None) -> None:
-        """Рисует страницу: меню вкладок подряд, активная отмечена."""
+        """Renders the page: tab menu in a row; active tab highlighted."""
         apply_theme(page, fill=True)
         page.title = title or self.app_name
         user = current_user(page)
@@ -57,7 +57,7 @@ class AppShell:
                     spacing=2,
                     controls=[
                         ft.Text(
-                            display_name or "Пользователь",
+                            display_name or "User",
                             size=15,
                             weight=ft.FontWeight.W_600,
                             color=AppColors.footer,
@@ -71,7 +71,7 @@ class AppShell:
         nav_tabs = self.app_nav.build_tabs(page, active_route)
 
         logout_btn = ft.OutlinedButton(
-            content="Выйти",
+            content="Sign out",
             icon=ft.Icons.LOGOUT,
             on_click=on_logout,
             style=ft.ButtonStyle(

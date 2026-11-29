@@ -1,4 +1,4 @@
-"""MVC Actions и контроллер healthcheck: отчёт и принудительный failed (роль doctor)."""
+"""MVC Actions and healthcheck controller: report and forced failed (doctor role)."""
 
 from typing import Any
 
@@ -13,29 +13,29 @@ from src.allgreen.apis.common.hc.backend.hc import HealthCheckUsecase
 
 @bean
 class HealthCheckAction(Action):
-    """Action: JSON-снимок всех checks через how_are_you."""
+    """Action: JSON snapshot of all checks via how_are_you."""
 
     hc: HealthCheckUsecase
 
     def run(self, params: Any = None) -> Any:
-        """Синхронный вызов how_are_you без параметров."""
+        """Synchronous how_are_you call with no parameters."""
         return self.hc.how_are_you()
 
 
 @bean
 class HealthCheckSetFailedAction(Action):
-    """Action: set_failed в usecase для тестирования алертов."""
+    """Action: set_failed on the use case to test alerts."""
 
     hc: HealthCheckUsecase
 
     def run(self, params: Any = None) -> Any:
-        """Возвращает строку подтверждения от set_failed."""
+        """Returns the confirmation string from set_failed."""
         return self.hc.set_failed()
 
 
 @bean(check_caller_role=("apis.healthcheck.check_caller_role", bool, False))
 class HealthCheckController:
-    """Опционально требует роль doctor перед вызовом health Actions."""
+    """Optionally requires the doctor role before health Actions run."""
 
     healthcheck_action: HealthCheckAction
     healthcheck_set_failed_action: HealthCheckSetFailedAction
@@ -43,13 +43,13 @@ class HealthCheckController:
     get_user_action: GetUserAction
 
     def _validate(self, caller: Caller):
-        """При check_caller_role требует роль doctor у сессии caller."""
+        """When check_caller_role is on, requires the doctor role on the caller session."""
         if self.check_caller_role:
             session = self.get_user_action.run(caller)
-            CheckCallerRoleAction(required_role="doctor", fail_msg="Не достаточно прав").run(session)
+            CheckCallerRoleAction(required_role="doctor", fail_msg="Insufficient permissions").run(session)
 
     async def check_health(self, caller: Caller):
-        """Возвращает dict healthcheck для GET /healthcheck."""
+        """Returns the healthcheck dict for GET /healthcheck."""
         def _check_role_and_get_health(*args):
             self._validate(caller)
             return self.healthcheck_action.run()
@@ -57,7 +57,7 @@ class HealthCheckController:
         return await self.action_runner.run(_check_role_and_get_health, call=caller)
 
     def set_failed(self, caller: Caller):
-        """Синхронный путь (await_) для GET /healthcheck/set_failed."""
+        """Synchronous path (await_) for GET /healthcheck/set_failed."""
         def _check_role_and_get_health(*args):
             self._validate(caller)
             return self.healthcheck_set_failed_action.run()

@@ -1,4 +1,4 @@
-"""Маппер legacy outgoing-*-логов (не outgoing_http_*)."""
+"""Legacy outgoing-* log mapper (not outgoing_http_*)."""
 
 from src.allgreen.adminui.logs.mappers.base import LogMapperRegistry, cell
 from src.allgreen.adminui.logs.models import ColumnDef
@@ -8,8 +8,8 @@ from src.mybootstrap_ioc_itskovichanton.ioc import bean
 @bean
 class OutgoingLogMapper:
     """
-    Legacy исходящие: outgoing / outgoing-* (например outgoing-dropbox).
-    Для get_logged_session → outgoing_http_<slug> см. OutgoingHttpLogMapper.
+    Legacy outgoing: outgoing / outgoing-* (e.g. outgoing-dropbox).
+    For get_logged_session → outgoing_http_<slug> see OutgoingHttpLogMapper.
     """
 
     kind = "outgoing"
@@ -20,7 +20,7 @@ class OutgoingLogMapper:
 
     def columns(self) -> list[ColumnDef]:
         return [
-            ColumnDef("t", "Время"),
+            ColumnDef("t", "Time"),
             ColumnDef("method", "Method"),
             ColumnDef("url", "URL"),
             ColumnDef("req_headers", "request.headers"),
@@ -28,7 +28,7 @@ class OutgoingLogMapper:
             ColumnDef("res_headers", "response.headers"),
             ColumnDef("res_body", "response.body"),
             ColumnDef("res_code", "response.code"),
-            ColumnDef("elapsed", "Время исполнения"),
+            ColumnDef("elapsed", "Elapsed"),
         ]
 
     def map_row(self, entry: dict) -> dict[str, str]:

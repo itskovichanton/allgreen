@@ -31,7 +31,7 @@ class DeployControllerUseCaseImpl(DeployControllerUseCase):
     def execute(self, deploy: Deploy | str, action: str, machine: Machine | str):
 
         if action not in (DEPLOY_ACTION_RESTART, DEPLOY_ACTION_STOP):
-            raise CoreException(message=f"Действие {action} не поддерживается", reason=ERR_REASON_VALIDATION)
+            raise CoreException(message=f"Action {action} is not supported", reason=ERR_REASON_VALIDATION)
 
         machine_ip = machine
         if type(machine_ip) == Machine:
@@ -44,7 +44,7 @@ class DeployControllerUseCaseImpl(DeployControllerUseCase):
             deploys = self.list_deploys_uc.find(Deploy(systemd_name=deploy, machine=machine), with_machines=True,
                                                 with_healthcheck=False).deploys
             if len(deploys) == 0:
-                raise CoreException(message="деплой не найден", reason=ERR_REASON_SERVER_RESPONDED_WITH_ERROR_NOT_FOUND)
+                raise CoreException(message="deploy not found", reason=ERR_REASON_SERVER_RESPONDED_WITH_ERROR_NOT_FOUND)
             deploy = deploys[0]
             machine = deploy.machine
 

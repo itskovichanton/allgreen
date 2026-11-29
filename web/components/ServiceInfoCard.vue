@@ -9,8 +9,8 @@ const flag = computed(() => flagEmoji(props.item.countryCode))
 
 const authorLine = computed(() => {
     const parts: string[] = []
-    if (props.item.author) parts.push(`автор: ${props.item.author}`)
-    if (props.item.category) parts.push(`категория: ${props.item.category}`)
+    if (props.item.author) parts.push(`author: ${props.item.author}`)
+    if (props.item.category) parts.push(`category: ${props.item.category}`)
     return parts.join(', ')
 })
 
@@ -76,7 +76,7 @@ function flagEmoji(code: string): string {
                     <polyline points="2 17 12 22 22 17"/>
                     <polyline points="2 12 12 17 22 12"/>
                 </svg>
-                <span>среда: {{ item.env }}</span>
+                <span>environment: {{ item.env }}</span>
             </p>
             <p v-if="item.author" class="card-line">
                 <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -85,12 +85,12 @@ function flagEmoji(code: string): string {
                 </svg>
                 <span>{{ authorLine }}</span>
             </p>
-            <p v-else-if="item.category" class="card-meta">категория: {{ item.category }}</p>
+            <p v-else-if="item.category" class="card-meta">category: {{ item.category }}</p>
         </div>
 
         <div class="card-port">
-            <p class="card-port-label">порт: {{ portText }}</p>
-            <span class="port-dot" :class="`port-dot--${statusKind}`" :title="item.portStatus || 'нет данных'" />
+            <p class="card-port-label">port: {{ portText }}</p>
+            <span class="port-dot" :class="`port-dot--${statusKind}`" :title="item.portStatus || 'no data'" />
             <p class="card-port-status" :class="`port-status--${statusKind}`">{{ item.portStatus || '—' }}</p>
         </div>
 

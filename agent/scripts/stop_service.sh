@@ -1,30 +1,30 @@
 #!/bin/bash
 #
 # stop_service.sh
-# Останавливает systemd-сервис или docker-контейнер по имени.
+# Stops a systemd service or docker container by name.
 #
-# Использование:
+# Usage:
 #   ./stop_service.sh <service_name>
 #
-# Логика:
-#   1. Если существует systemd-юнит с таким именем — жёстко убиваем все
-#      процессы юнита и делаем systemctl stop.
-#   2. Иначе ищем docker-контейнер с таким именем и делаем docker stop.
-#   3. Иначе возвращаем ошибку.
+# Logic:
+#   1. If a systemd unit with this name exists — forcibly kill all
+#      unit processes and run systemctl stop.
+#   2. Else find a docker container with this name and docker stop.
+#   3. Else return an error.
 #
-# Возвращает JSON в stdout.
+# Returns JSON on stdout.
 
 set -o pipefail
 
 service_name="$1"
 
-# === Проверка аргумента ===
+# === Argument check ===
 if [ -z "$service_name" ]; then
-    printf '%s\n' '{"error":{"message":"Не указано имя сервиса"}}'
+    printf '%s\n' '{"error":{"message":"Service name not specified"}}'
     exit 1
 fi
 
-# === Функция ответа об ошибке ===
+# === Error response helper ===
 fail() {
     local msg="$1"
     msg=$(printf '%s' "$msg" | tr -d '\n\r' | sed 's/"/\\"/g')
@@ -32,21 +32,21 @@ fail() {
     exit 1
 }
 
-# === Функция ответа об успехе ===
+# === Success response helper ===
 ok() {
-    local kind="$1"  # "systemd" или "docker"
+    local kind="$1"  # "systemd" or "docker"
     printf '{"result":"ok","type":"%s"}\n' "$kind"
     exit 0
 }
 
 # =============================================================
-# ВЕТКА 1: systemd
+# BRANCH 1: systemd
 # =============================================================
 is_systemd_unit() {
     local name="$1"
-    # list-unit-files печатает полное имя с суффиксом (.service), а systemctl
-    # stop/status короткое имя принимают и дописывают .service сами.
-    # LoadState использует то же разрешение имени, что и stop.
+    # list-unit-files prints the full name with suffix (.service); systemctl
+    # stop/status accept the short name and append .service themselves.
+    # LoadState uses the same name resolution as stop.
     local state
     state=$(systemctl show -p LoadState --value "$name" 2>/dev/null) || return 1
     [ -n "$state" ] && [ "$state" != "not-found" ]
@@ -54,51 +54,51 @@ is_systemd_unit() {
 
 if is_systemd_unit "$service_name"; then
 
-    # 1.1. Проверяем состояние юнита
+    # 1.1. Check unit state
     active_state=$(systemctl is-active "$service_name" 2>/dev/null || true)
     load_state=$(systemctl is-enabled "$service_name" 2>/dev/null || true)
 
-    # Если юнит уже неактивен — нечего останавливать
+    # If unit is already inactive — nothing to stop
     if [ "$active_state" = "inactive" ]; then
         ok "systemd"
     fi
 
-    # Если юнит в failed — уже не работает, но можно сбросить состояние
+    # If unit is failed — not running, but we can reset state
     if [ "$active_state" = "failed" ]; then
         systemctl reset-failed "$service_name" 2>/dev/null
         ok "systemd"
     fi
 
-    # 1.2. Получаем PID основного процесса
+    # 1.2. Get main process PID
     main_pid=$(systemctl show -p MainPID --value "$service_name" 2>/dev/null)
 
-    # 1.3. Если PID существует и не равен 0 — жёстко убиваем всю группу процессов
+    # 1.3. If PID exists and is not 0 — forcibly kill the process group
     if [ -n "$main_pid" ] && [ "$main_pid" != "0" ]; then
         pgid=$(ps -o pgid= "$main_pid" 2>/dev/null | tr -d ' ')
         if [ -n "$pgid" ]; then
-            # Убиваем всю группу процессов
+            # Kill the whole process group
             kill -9 -"$pgid" 2>/dev/null
         else
-            # Fallback: убиваем только главный процесс
+            # Fallback: kill only the main process
             kill -9 "$main_pid" 2>/dev/null
         fi
 
-        # Даём системе время «увидеть» смерть процесса
+        # Give the system time to notice the process death
         sleep 0.5
     fi
 
-    # 1.4. Сбрасываем failed-состояние (на случай, если оно возникло после kill)
+    # 1.4. Clear failed state (in case it appeared after kill)
     systemctl reset-failed "$service_name" 2>/dev/null
 
-    # 1.5. Останавливаем сервис
+    # 1.5. Stop the service
     stop_output=$(systemctl stop "$service_name" 2>&1)
     rc=$?
 
     if [ $rc -eq 0 ]; then
         ok "systemd"
     else
-        # Если сервис уже был остановлен, systemctl может вернуть ошибку,
-        # но фактически всё ок. Проверим ещё раз.
+        # If service was already stopped, systemctl may error,
+        # but that is fine. Check again.
         active_state=$(systemctl is-active "$service_name" 2>/dev/null || true)
         if [ "$active_state" = "inactive" ] || [ "$active_state" = "failed" ]; then
             ok "systemd"
@@ -108,7 +108,7 @@ if is_systemd_unit "$service_name"; then
 fi
 
 # =============================================================
-# ВЕТКА 2: docker
+# BRANCH 2: docker
 # =============================================================
 is_docker_container() {
     local name="$1"
@@ -118,48 +118,48 @@ is_docker_container() {
 
 if is_docker_container "$service_name"; then
 
-    # 2.1. Проверяем состояние контейнера
+    # 2.1. Check container state
     state=$(docker inspect --format '{{.State.Status}}' "$service_name" 2>/dev/null)
 
     case "$state" in
         running|paused|restarting)
-            # OK, можно останавливать
+            # OK, can stop
             ;;
         created|exited)
-            # Уже остановлен — нечего делать
+            # Already stopped — nothing to do
             ok "docker"
             ;;
         dead|removing)
-            # Пытаемся принудительно удалить
+            # Try forced removal
             docker rm -f "$service_name" >/dev/null 2>&1
             fail "Container $service_name was in state '$state', removed"
             ;;
         *)
-            # Неизвестное состояние — пробуем остановить
+            # Unknown state — try stop
             ;;
     esac
 
-    # 2.2. Если контейнер запущен — жёстко убиваем его процессы
+    # 2.2. If container is running — forcibly kill its processes
     if [ "$state" = "running" ] || [ "$state" = "paused" ]; then
         main_pid=$(docker inspect --format '{{.State.Pid}}' "$service_name" 2>/dev/null)
         if [ -n "$main_pid" ] && [ "$main_pid" != "0" ]; then
-            # Убиваем главный процесс — контейнер сам завершится
+            # Kill main process — container will exit
             kill -9 "$main_pid" 2>/dev/null
             sleep 0.5
         fi
     fi
 
-    # 2.3. Останавливаем контейнер
-    # После kill -9 контейнер может быть уже не running.
-    # docker stop в этом случае вернёт ошибку "already stopped".
-    # Это не ошибка — просто проверяем финальное состояние.
+    # 2.3. Stop container
+    # After kill -9 the container may no longer be running.
+    # docker stop may then return "already stopped".
+    # Not an error — just verify final state.
     stop_output=$(docker stop "$service_name" 2>&1)
     rc=$?
 
     if [ $rc -eq 0 ]; then
         ok "docker"
     else
-        # Проверяем финальное состояние
+        # Check final state
         final_state=$(docker inspect --format '{{.State.Status}}' "$service_name" 2>/dev/null)
         if [ "$final_state" = "exited" ] || [ "$final_state" = "created" ]; then
             ok "docker"
@@ -169,6 +169,6 @@ if is_docker_container "$service_name"; then
 fi
 
 # =============================================================
-# ВЕТКА 3: ничего не найдено
+# BRANCH 3: nothing found
 # =============================================================
 fail "Neither systemd unit nor docker container found: $service_name"

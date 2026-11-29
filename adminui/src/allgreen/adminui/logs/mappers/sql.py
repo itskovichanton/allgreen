@@ -1,4 +1,4 @@
-"""Маппер sql-логов (инфраструктура)."""
+"""SQL log mapper (infrastructure)."""
 
 from src.allgreen.adminui.logs.mappers.base import LogMapperRegistry, cell, contains_any
 from src.allgreen.adminui.logs.models import ColumnDef
@@ -8,8 +8,8 @@ from src.mybootstrap_ioc_itskovichanton.ioc import bean
 @bean
 class SqlLogMapper:
     """
-    Колонки: запрос, параметры, результат, время выполнения.
-    Поля: kwargs.proc_name|kwargs.query, kwargs.parameters, result, elapsed.
+    Columns: query, parameters, result, elapsed.
+    Fields: kwargs.proc_name|kwargs.query, kwargs.parameters, result, elapsed.
     """
 
     kind = "sql"
@@ -20,11 +20,11 @@ class SqlLogMapper:
 
     def columns(self) -> list[ColumnDef]:
         return [
-            ColumnDef("t", "Время"),
-            ColumnDef("query", "Запрос"),
-            ColumnDef("parameters", "Параметры"),
-            ColumnDef("result", "Результат"),
-            ColumnDef("elapsed", "Время выполнения"),
+            ColumnDef("t", "Time"),
+            ColumnDef("query", "Query"),
+            ColumnDef("parameters", "Parameters"),
+            ColumnDef("result", "Result"),
+            ColumnDef("elapsed", "Elapsed"),
         ]
 
     def map_row(self, entry: dict) -> dict[str, str]:
@@ -42,5 +42,5 @@ class SqlLogMapper:
         }
 
     def include_row(self, mapped: dict[str, str]) -> bool:
-        """Служебные запросы к RDB$ / IS_MONOPOL не показываем."""
+        """Hide internal RDB$ / IS_MONOPOL queries."""
         return not contains_any(mapped.get("query") or "", ["RDB$DATABASE", "IS_MONOPOL"])

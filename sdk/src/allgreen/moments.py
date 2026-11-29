@@ -1,7 +1,7 @@
 """
-Контрольные «моменты» сервиса в Redis: событие должно повторяться не реже чем раз в N часов.
+Service control "moments" in Redis: an event must recur at least once every N hours.
 
-Просроченные моменты попадают в healthcheck (warning или fail, если critical=True).
+Overdue moments appear in healthcheck (warning or fail when critical=True).
 """
 import datetime
 import json
@@ -17,7 +17,7 @@ from src.allgreen.apis.common.hc.backend.hc import HealthCheckUsecase, warn
 
 @dataclass
 class _Moment:
-    """Одно зарегистрированное событие: когда было, насколько критично, допустимый простой."""
+    """One registered event: when it last happened, severity, and allowed gap."""
 
     critical: bool = False
     happened_at: datetime = datetime.datetime.now()
@@ -27,7 +27,7 @@ class _Moment:
 
 @bean
 class Moments:
-    """Hash ``{app}:moments``. ``register`` создаёт «давнее» событие, чтобы сразу загорелся health, пока не вызовут happened."""
+    """Hash ``{app}:moments``. ``register`` creates an old event so health fails until ``happened`` is called."""
 
     rds: RedisService
     healthcheck_uc: HealthCheckUsecase
@@ -37,12 +37,12 @@ class Moments:
         self.healthcheck_uc.get_health().add_check(self._important_moments)
 
     def reset(self, name):
-        """Убрать момент из Redis (проверка больше не участвует в health)."""
+        """Remove a moment from Redis (check no longer participates in health)."""
         self._moments.delete(name)
 
     @log("register", _action="notify-happened")
     def register(self, name, next_moment_within_dur_hours=24):
-        """Завести слот, если его ещё нет: happened_at = «давно», чтобы health требовал первое реальное событие."""
+        """Create a slot if missing: happened_at far in the past so health requires the first real event."""
         if not self._moments.get(name):
             return self.happened(
                 name,
@@ -52,7 +52,7 @@ class Moments:
 
     @log("moments", _action="notify-happened")
     def happened(self, name, extra=None, next_moment_within_dur_hours=24, when=None, critical=False):
-        """Зафиксировать, что событие произошло сейчас (или в ``when``)."""
+        """Record that the event occurred now (or at ``when``)."""
         if not when:
             when = datetime.datetime.now()
         self._moments.set(
@@ -67,7 +67,7 @@ class Moments:
         return self._moments.get(name)
 
     def _important_moments(self):
-        """Колбэк healthcheck: свежие vs просроченные; critical просрочка роняет health в fail."""
+        """Healthcheck callback: fresh vs overdue; critical overdue fails health."""
         now = datetime.datetime.now()
         problems = []
         oks = []
@@ -79,12 +79,12 @@ class Moments:
                 warning_mode = False
             if last > max_dur:
                 problems.append(
-                    {f"Событие '{name}' произошло в {m.happened_at}, что {human(last)} > {max_dur}": m.extra}
+                    {f"Event '{name}' last occurred at {m.happened_at}, {human(last)} ago > {max_dur}": m.extra}
                 )
             else:
-                oks.append({f"Событие '{name}' произошло {human(last)} < {max_dur}": m.extra})
+                oks.append({f"Event '{name}' occurred {human(last)} ago < {max_dur}": m.extra})
         if oks or problems:
-            r = json.dumps({"Свежие": oks or 0, "Просроченные": problems or 0}, default=str)
+            r = json.dumps({"Fresh": oks or 0, "Overdue": problems or 0}, default=str)
             if warning_mode and problems:
                 r = warn(r)
         else:

@@ -1,4 +1,4 @@
-"""Fallback-маппер для неизвестных kind (инфраструктура)."""
+"""Fallback mapper for unknown kinds (infrastructure)."""
 
 from src.allgreen.adminui.logs.mappers.base import LogMapperRegistry, cell
 from src.allgreen.adminui.logs.models import ColumnDef
@@ -7,7 +7,7 @@ from src.mybootstrap_ioc_itskovichanton.ioc import bean
 
 @bean
 class GenericLogMapper:
-    """Колонки: время + компактный summary полей записи."""
+    """Columns: time plus a compact summary of entry fields."""
 
     kind = "generic"
     registry: LogMapperRegistry
@@ -18,8 +18,8 @@ class GenericLogMapper:
 
     def columns(self) -> list[ColumnDef]:
         return [
-            ColumnDef("t", "Время"),
-            ColumnDef("summary", "Данные"),
+            ColumnDef("t", "Time"),
+            ColumnDef("summary", "Data"),
         ]
 
     def map_row(self, entry: dict) -> dict[str, str]:

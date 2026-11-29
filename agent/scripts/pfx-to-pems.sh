@@ -1,39 +1,39 @@
 #!/bin/sh
 
-# Имена файлов
+# File names
 PFX_FILE="certificate.pfx"
 CERT_OUT="client-cert.pem"
 KEY_OUT="client-key.pem"
 
-# Проверка наличия исходного файла
+# Check source file exists
 if [ ! -f "$PFX_FILE" ]; then
-    echo "Ошибка: Файл $PFX_FILE не найден в текущей директории!"
+    echo "Error: File $PFX_FILE not found in the current directory!"
     exit 1
 fi
 
-# Запрос пароля от PFX
-echo -n "Введите пароль от PFX-файла: "
+# Prompt for PFX password
+echo -n "Enter PFX file password: "
 stty -echo
 read -r PASSWORD
 stty echo
 echo ""
 
-# Извлечение сертификата
-echo "Экспорт сертификата..."
+# Extract certificate
+echo "Exporting certificate..."
 if openssl pkcs12 -in "$PFX_FILE" -clcerts -nokeys -out "$CERT_OUT" -password pass:"$PASSWORD" 2>/dev/null; then
-    echo "Успешно: $CERT_OUT создан."
+    echo "Success: $CERT_OUT created."
 else
-    echo "Ошибка при экспорте сертификата (возможно, неверный пароль)."
+    echo "Certificate export failed (wrong password?)."
     exit 1
 fi
 
-# Извлечение закрытого ключа (без шифрования)
-echo "Экспорт закрытого ключа..."
+# Extract private key (unencrypted)
+echo "Exporting private key..."
 if openssl pkcs12 -in "$PFX_FILE" -nocerts -out "$KEY_OUT" -nodes -password pass:"$PASSWORD" 2>/dev/null; then
-    echo "Успешно: $KEY_OUT создан."
+    echo "Success: $KEY_OUT created."
 else
-    echo "Ошибка при экспорте закрытого ключа."
+    echo "Private key export failed."
     exit 1
 fi
 
-echo "Готово! Все файлы успешно созданы."
+echo "Done! All files created successfully."

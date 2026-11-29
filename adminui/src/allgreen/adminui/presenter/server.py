@@ -1,4 +1,4 @@
-"""HTTP frontend: FastAPI + Flet в одном процессе, как presenter в City Vibe."""
+"""HTTP frontend: FastAPI + Flet in one process."""
 
 import threading
 import webbrowser
@@ -14,7 +14,7 @@ from src.allgreen.adminui.frontend.support import AdminUiApiSupport
 
 @bean(port=("server.port", int, 8550), host=("server.host", str, "127.0.0.1"))
 class Server:
-    """Тестовый сервер: монтирует AdminUiApiSupport и Flet-UI."""
+    """Test server: mounts AdminUiApiSupport and the Flet UI."""
 
     config_service: ConfigService
     error_handler_fast_api_support: ErrorHandlerFastAPISupport
@@ -35,7 +35,7 @@ class Server:
     def init_fast_api(self) -> FastAPI:
         app = FastAPI(
             title="allgreen-adminui",
-            description="Общая Flet-библиотека + HTTP API",
+            description="Shared Flet library + HTTP API",
             version="1.0.0",
             docs_url="/docs",
             redoc_url="/redoc",

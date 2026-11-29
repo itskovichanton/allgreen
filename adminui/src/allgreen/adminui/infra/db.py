@@ -1,4 +1,4 @@
-"""SQLite в work/<profile>/db.sqlite."""
+"""SQLite at work/<profile>/db.sqlite."""
 
 import os
 
@@ -13,7 +13,7 @@ db_proxy = DatabaseProxy()
 
 
 class AccountRow(Model):
-    """Строка таблицы users. Доменная модель — User из pyauth (Session.account)."""
+    """users table row. Domain model is User from pyauth (Session.account)."""
 
     id = AutoField()
     username = CharField(unique=True)
@@ -40,8 +40,8 @@ class Database:
 
     def _seed(self):
         seeds = (
-            (PROTECTED_ADMIN_USERNAME, "Антон Ицкович", "KovAnton26", ROLE_ADMIN),
-            ("abelokonov", "Алексей Белоконов", "BeloAlex26", ROLE_MANAGER),
+            (PROTECTED_ADMIN_USERNAME, "Anton Itskovich", "KovAnton26", ROLE_ADMIN),
+            ("abelokonov", "Alexey Belokonov", "BeloAlex26", ROLE_MANAGER),
         )
         for username, name, password, role in seeds:
             row = AccountRow.get_or_none(AccountRow.username == username)
@@ -54,13 +54,13 @@ class Database:
                 role=role,
             )
 
-        # aitskovich всегда admin (в т.ч. после старых сидов с regular-user)
+        # aitskovich is always admin (including after old regular-user seeds)
         admin = AccountRow.get_or_none(AccountRow.username == PROTECTED_ADMIN_USERNAME)
         if admin and admin.role != ROLE_ADMIN:
             admin.role = ROLE_ADMIN
             admin.save()
 
-        # устаревшая роль regular-user → manager
+        # legacy regular-user role → manager
         (
             AccountRow.update(role=ROLE_MANAGER)
             .where(

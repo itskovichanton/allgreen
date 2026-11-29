@@ -1,4 +1,4 @@
-"""Запрос к логам: фильтр по времени и колонкам, лимит строк."""
+"""Log query: time and column filters, row limit."""
 
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -29,12 +29,12 @@ def _ensure_aware(dt: Optional[datetime]) -> Optional[datetime]:
 
 @bean
 class LogQueryService:
-    """Собирает ограниченный набор строк для UI без полной загрузки файлов."""
+    """Collect a bounded row set for the UI without loading full files."""
 
     catalog: LogCatalog
     reader: LogReader
     registry: LogMapperRegistry
-    # инжект мапперов — чтобы их init() зарегистрировал правила
+    # inject mappers so their init() registers rules
     sql_mapper: SqlLogMapper
     http_mapper: HttpLogMapper
     shell_mapper: ShellLogMapper
@@ -93,6 +93,6 @@ class LogQueryService:
 
     @staticmethod
     def default_time_range() -> tuple[datetime, datetime]:
-        """По умолчанию — последние 24 часа (меньше скана)."""
+        """Default: last 24 hours (less scanning)."""
         now = datetime.now(timezone.utc)
         return now - timedelta(hours=24), now

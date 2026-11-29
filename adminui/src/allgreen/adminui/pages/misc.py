@@ -1,4 +1,4 @@
-"""Страница «Разное»: раздел «Запуск» — сведения о процессе и управление им."""
+"""Misc page: Runtime section with process info and controls."""
 
 import asyncio
 
@@ -23,14 +23,14 @@ from src.allgreen.adminui.theme import AppColors, accent_button_style
 
 @bean
 class MiscPage:
-    """ОбщЧасть: как запущен текущий процесс. Видна только admin."""
+    """Shared shell: how the current process is running. Admin only."""
 
     app_shell: AppShell
     app_nav: AppNav
 
     def init(self, **kwargs):
         self.app_nav.register(
-            "Разное",
+            "Misc",
             "/misc",
             icon=ft.Icons.TUNE,
             order=40,
@@ -117,7 +117,7 @@ class MiscPage:
             has_unit = bool(info.systemd_service)
             stop_btn.disabled = not has_unit
             restart_btn.disabled = not has_unit
-            unit_tip = info.systemd_service or "процесс не в systemd service"
+            unit_tip = info.systemd_service or "process is not a systemd service"
             stop_btn.tooltip = f"systemctl stop {unit_tip}"
             restart_btn.tooltip = f"systemctl restart {unit_tip}"
 
@@ -136,7 +136,7 @@ class MiscPage:
                     title=ft.Text(title),
                     content=ft.Text(body),
                     actions=[
-                        ft.TextButton("Отмена", on_click=_close),
+                        ft.TextButton("Cancel", on_click=_close),
                         ft.FilledButton(label, style=style, on_click=on_ok),
                     ],
                     actions_alignment=ft.MainAxisAlignment.END,
@@ -146,11 +146,11 @@ class MiscPage:
         def _ask_systemctl(action: str):
             info = state["info"]
             if info is None or not info.systemd_service:
-                status.value = "Нет systemd service для этого процесса"
+                status.value = "No systemd service for this process"
                 status.color = "#DC2626"
                 page.update()
                 return
-            verb = "Остановить" if action == "stop" else "Перезапустить"
+            verb = "Stop" if action == "stop" else "Restart"
             mode = "--user " if info.systemd_user else ""
 
             def go(_e):
@@ -158,8 +158,8 @@ class MiscPage:
                 asyncio.create_task(_run_systemctl(action))
 
             _confirm(
-                f"{verb} процесс?",
-                f"Будет выполнен systemctl {mode}{action} {info.systemd_service}.",
+                f"{verb} process?",
+                f"Will run systemctl {mode}{action} {info.systemd_service}.",
                 verb,
                 go,
                 danger=action == "stop",
@@ -177,7 +177,7 @@ class MiscPage:
             try:
                 ok, message = await asyncio.to_thread(systemctl_action, action, info)
             except BaseException as ex:
-                ok, message = False, str(ex) or "Ошибка"
+                ok, message = False, str(ex) or "Error"
             status.value = message
             status.color = AppColors.text_secondary if ok else "#DC2626"
             if state["info"] is not None:
@@ -192,8 +192,8 @@ class MiscPage:
                 exit_process()
 
             _confirm(
-                "Завершить процесс?",
-                "Будет вызван sys.exit(0). Интерпретатор остановится штатно.",
+                "Exit process?",
+                "Will call sys.exit(0). The interpreter shuts down normally.",
                 "Exit",
                 go,
             )
@@ -204,21 +204,21 @@ class MiscPage:
                 kill_process()
 
             _confirm(
-                "Убить процесс?",
-                "Будет вызван os._exit(1). Процесс оборвётся сразу, без atexit и сброса буферов.",
+                "Kill process?",
+                "Will call os._exit(1). The process ends immediately without atexit or buffer flush.",
                 "Kill",
                 go,
                 danger=True,
             )
 
         async def _reload(_e=None):
-            status.value = "Обновление…"
+            status.value = "Refreshing…"
             status.color = AppColors.text_secondary
             page.update()
             try:
                 info = await asyncio.to_thread(collect_runtime)
             except BaseException as ex:
-                status.value = str(ex) or "Не удалось прочитать процесс"
+                status.value = str(ex) or "Failed to read process info"
                 status.color = "#DC2626"
                 page.update()
                 return
@@ -228,7 +228,7 @@ class MiscPage:
 
         refresh_btn = ft.IconButton(
             icon=ft.Icons.REFRESH,
-            tooltip="Обновить",
+            tooltip="Refresh",
             on_click=lambda e: asyncio.create_task(_reload(e)),
         )
 
@@ -243,7 +243,7 @@ class MiscPage:
                         alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
                         controls=[
-                            ft.Text("Запуск", size=16, weight=ft.FontWeight.W_600, color=AppColors.text_primary),
+                            ft.Text("Runtime", size=16, weight=ft.FontWeight.W_600, color=AppColors.text_primary),
                             refresh_btn,
                         ],
                     ),
@@ -251,20 +251,20 @@ class MiscPage:
                         spacing=8,
                         controls=[
                             fact("pid", "PID"),
-                            fact("ppid", "Родитель"),
-                            fact("user", "Пользователь"),
-                            fact("host", "Машина"),
-                            fact("system", "Система"),
+                            fact("ppid", "Parent"),
+                            fact("user", "User"),
+                            fact("host", "Host"),
+                            fact("system", "System"),
                             fact("python", "Python"),
-                            fact("command", "Команда"),
-                            fact("cwd", "Каталог"),
-                            fact("started", "Запущен"),
-                            fact("uptime", "Работает"),
-                            fact("rss", "Память (RSS)"),
+                            fact("command", "Command"),
+                            fact("cwd", "Working directory"),
+                            fact("started", "Started"),
+                            fact("uptime", "Uptime"),
+                            fact("rss", "Memory (RSS)"),
                             fact("cpu", "CPU, %"),
-                            fact("load", "Загрузка"),
+                            fact("load", "Load"),
                             fact("systemd", "systemd"),
-                            fact("container", "Контейнер"),
+                            fact("container", "Container"),
                         ],
                     ),
                     ft.Row(
@@ -273,7 +273,7 @@ class MiscPage:
                         controls=[stop_btn, restart_btn, exit_btn, kill_btn],
                     ),
                     ft.Text(
-                        "Stop и Restart вызывают systemctl для service этого процесса. "
+                        "Stop and Restart run systemctl for this process's service. "
                         "Exit — sys.exit(0). Kill — os._exit(1).",
                         size=12,
                         color=AppColors.text_secondary,
@@ -288,9 +288,9 @@ class MiscPage:
             spacing=16,
             scroll=ft.ScrollMode.AUTO,
             controls=[
-                ft.Text("Разное", size=20, weight=ft.FontWeight.W_600, color=AppColors.text_primary),
+                ft.Text("Misc", size=20, weight=ft.FontWeight.W_600, color=AppColors.text_primary),
                 section,
             ],
         )
-        self.app_shell.mount(page, body, title=f"{self.app_shell.app_name} — Разное")
+        self.app_shell.mount(page, body, title=f"{self.app_shell.app_name} — Misc")
         asyncio.create_task(_reload())

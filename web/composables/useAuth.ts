@@ -16,16 +16,16 @@ function clientUserAgentTag(): string {
     return `allgreen-web-${detectBrowserName()}`
 }
 
-// Глобальное состояние авторизации (делится между всеми вызовами useAuth)
+// Global auth state (shared across all useAuth calls)
 const token = ref('')
 const lastUsername = ref('')
 const authReady = ref(false)
 let authInitialized = false
 
-/** Заставляет пересчитывать срок действия JWT по таймеру (Date.now() не реактивен). */
+/** Re-evaluate JWT expiry on a timer (Date.now() is not reactive). */
 const sessionClock = ref(0)
 
-/** Извлечь JWT из типичных полей ответа (в т.ч. вложенных). */
+/** Extract JWT from typical response fields (including nested). */
 function extractJwtFromAuthResponse(data: unknown): string | null {
     const fromRecord = (o: Record<string, unknown>): string | null => {
         const keys = ['jwtToken', 'jwt', 'token', 'accessToken', 'access_token', 'id_token'] as const
@@ -67,7 +67,7 @@ function extractJwtFromResponseHeaders(response: Response): string | null {
     return m?.[1]?.trim() ?? null
 }
 
-/** JWT exp в секундах; если пришло в мс — приводим к секундам. */
+/** JWT exp in seconds; convert from ms if needed. */
 function normalizeJwtExpSeconds(raw: unknown): number | null {
     if (raw === undefined || raw === null) return null
     let n: number
@@ -166,8 +166,8 @@ function ensureAuthInitialized() {
             token.value = ''
             if (wasLoggedIn) {
                 push({
-                    title: 'Сессия истекла',
-                    detail: 'Войдите снова, чтобы продолжить работу.',
+                    title: 'Session expired',
+                    detail: 'Sign in again to continue.',
                     variant: 'warning',
                     durationMs: 9000,
                 })
@@ -187,15 +187,15 @@ export function useAuth() {
         const u = String(username ?? '').trim()
         const p = String(password ?? '')
         if (!u || !p) {
-            return { success: false, error: 'Введите имя пользователя и пароль' }
+            return { success: false, error: 'Enter username and password' }
         }
         try {
             const response = await fetchWithFailover('/user/auth_with_pin', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    // В браузере заголовок User-Agent запрещён к установке.
-                    // Поэтому отправляем идентификатор клиента в X-User-Agent.
+                    // Browsers forbid setting the User-Agent header.
+                    // Send client id via X-User-Agent instead.
                     'X-User-Agent': clientUserAgentTag(),
                 },
                 body: JSON.stringify({ username: u, pin: p }),
@@ -207,9 +207,9 @@ export function useAuth() {
                     data?.message ??
                     data?.error ??
                     (typeof data?.detail === 'string' ? data.detail : null) ??
-                    `Ошибка ${response.status}`
+                    `Error ${response.status}`
                 const reason = data?.error?.reason
-                showServerError(msg, reason ? `Код: ${reason}` : undefined)
+                showServerError(msg, reason ? `Code: ${reason}` : undefined)
                 return { success: false, error: msg }
             }
             const payload = data?.result ?? data
@@ -226,15 +226,15 @@ export function useAuth() {
                 extractJwtFromAuthResponse(data) ??
                 extractJwtFromResponseHeaders(response)
             if (!jwt || typeof jwt !== 'string') {
-                showServerError('Сервер не вернул токен')
-                return { success: false, error: 'Сервер не вернул токен' }
+                showServerError('Server did not return a token')
+                return { success: false, error: 'Server did not return a token' }
             }
             token.value = jwt
             lastUsername.value = u
             return { success: true }
         } catch (e) {
-            showRequestFailed('Ошибка входа', e)
-            const msg = e instanceof Error ? e.message : 'Ошибка сети'
+            showRequestFailed('Sign-in failed', e)
+            const msg = e instanceof Error ? e.message : 'Network error'
             return { success: false, error: msg }
         }
     }

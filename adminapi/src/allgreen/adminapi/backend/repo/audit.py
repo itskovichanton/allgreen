@@ -55,10 +55,10 @@ class AuditRepoImpl(AuditRepo):
         r = []
         for hn, hv in a.hook.items():
             if hn == "deploy":
-                r.append(f"деплой: {hv.name}, {hv.systemd_name}")
+                r.append(f"deploy: {hv.name}, {hv.systemd_name}")
             elif hn == "author":
                 if type(hv) == Session:
                     hv = hv.account
                 if type(hv) == User:
-                    r.append(f"автор: {hv.username}, {hv.name}, ip: {hv.ip}")
+                    r.append(f"author: {hv.username}, {hv.name}, ip: {hv.ip}")
         return f"[{', '.join(r)}]"

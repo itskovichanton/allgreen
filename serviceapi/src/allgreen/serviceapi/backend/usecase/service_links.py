@@ -54,7 +54,7 @@ class LinkNode:
 @dataclass
 class LinkEdge:
     id: str
-    # Стрелка: от вызываемого адреса к сервису, который делает запрос.
+    # Arrow: from the called address to the service that makes the request.
     source: str
     target: str
     endpoints: list[LinkEndpoint] = field(default_factory=list)
@@ -329,7 +329,7 @@ def _resource_of(url: str):
     elif scheme in ("postgres", "postgresql"):
         kind, title = "database", "Postgres"
     else:
-        kind, title = "database", "База данных"
+        kind, title = "database", "Database"
     return _endpoint(host, port), url.strip(), kind, title
 
 
@@ -354,19 +354,19 @@ def _db_detail(data: dict) -> str:
     parts = []
     count = int(_num(stats.get("count")))
     if count:
-        parts.append(f"запросов: {count}")
+        parts.append(f"queries: {count}")
         parts.append(
-            f"среднее: {_seconds_from_ms(stats.get('avg')):.2f} с, "
-            f"максимум: {_seconds_from_ms(stats.get('max')):.2f} с"
+            f"avg: {_seconds_from_ms(stats.get('avg')):.2f} s, "
+            f"max: {_seconds_from_ms(stats.get('max')):.2f} s"
         )
     longest = stats.get("most_long_requests")
     if isinstance(longest, list) and longest:
         first = longest[0]
         if isinstance(first, dict) and _text(first.get("name")):
-            parts.append(f"долгий: {_text(first.get('name'))[:180]}")
+            parts.append(f"slow: {_text(first.get('name'))[:180]}")
     obtain = data.get("obtain_connection")
     if isinstance(obtain, dict) and obtain.get("avg_attempts") is not None:
-        parts.append(f"попыток соединения: {_num(obtain.get('avg_attempts')):.0f}")
+        parts.append(f"connection attempts: {_num(obtain.get('avg_attempts')):.0f}")
     return ", ".join(parts)
 
 
@@ -425,13 +425,13 @@ def _attach_resources(nodes, edges, services, caller: str, result: dict, machine
     redis_item = _checker(result, "_check_redis")
     redis = _json_output(redis_item)
     if redis and _text(redis.get("address")):
-        # localhost в конфиге — Redis на той же машине, что и сервис. Подставляем её IP, как у HTTP-вызовов.
+        # localhost in config means Redis on the same machine as the service. Substitute its IP like HTTP calls.
         parsed = _resource_of(_prepare_url(_text(redis.get("address")), machine_ip))
         if parsed:
             available = redis.get("available")
             if not isinstance(available, bool):
                 available = None if redis_item.get("passed") is None else bool(redis_item.get("passed"))
-            state = "доступен" if available is not False else "недоступен"
+            state = "available" if available is not False else "unavailable"
             _link_resource(nodes, edges, services, caller, parsed[0], parsed[1], parsed[2], parsed[3],
                            available, state)
 
@@ -523,7 +523,7 @@ class ServiceLinksUseCaseImpl(ServiceLinksUseCase):
         env=None
         if self.config.ignore_dev_deploys and self.config.ignore_dev_machines:
             env = "prod"
-        # IP и порт вершины — это машина и порт деплоя, которые агент сообщает при обходе машин.
+        # Vertex IP and port are the machine and deploy port reported by the agent when scanning machines.
         listing = self.list_deploys_uc.find(filter=Deploy(env=env), with_machines=False, with_healthcheck=True,
                                             with_syslog_problems=False)
         links = build_service_links(listing.deploys or [])

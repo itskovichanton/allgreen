@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # ============================
-#  ОПЕРАЦИОННАЯ ПАМЯТЬ
+#  RAM
 # ============================
 
 mem_total=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
@@ -10,18 +10,18 @@ swap_total=$(awk '/SwapTotal/ {print $2}' /proc/meminfo)
 swap_free=$(awk '/SwapFree/ {print $2}' /proc/meminfo)
 
 # ============================
-#  IO / ДИСКИ
+#  I/O / DISKS
 # ============================
 
-# Среднее iowait из /proc/stat
+# Average iowait from /proc/stat
 iowait=$(awk '/cpu / {print $6}' /proc/stat)
 
-# Чтение/запись по всем дискам
+# Read/write across all disks
 disk_read=$(awk '/read_bytes/ {sum+=$3} END{print sum+0}' /proc/diskstats)
 disk_write=$(awk '/write_bytes/ {sum+=$7} END{print sum+0}' /proc/diskstats)
 
 # ============================
-#  СЕТИ
+#  NETWORK
 # ============================
 
 net_rx=$(awk 'NR>2{sum+=$2} END{print sum+0}' /proc/net/dev)
@@ -37,7 +37,7 @@ cpu_guest=$(awk '/cpu / {print $10}' /proc/stat)
 
 
 # ============================
-#  ОСНОВНЫЕ ПАРАМЕТРЫ (как были)
+#  CORE METRICS (unchanged)
 # ============================
 
 uptime_seconds=$(awk '{print int($1)}' /proc/uptime)

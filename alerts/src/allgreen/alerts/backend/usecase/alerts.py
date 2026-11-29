@@ -50,5 +50,5 @@ class AlertsImpl(Alerts):
             msg += f"\n{a.message}"
         # if a.recipients:
         #     recipients = [f"@{x}" for x in a.recipients]
-        #     msg += "\n\nКому:\n" + '\n'.join(recipients)
+        #     msg += "\n\nTo:\n" + '\n'.join(recipients)
         await self.tg.send_msg(text=msg, thread=a.thread, key=a.key, ttl_sec=a.ttl_sec)

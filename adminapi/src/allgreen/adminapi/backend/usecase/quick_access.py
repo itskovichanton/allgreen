@@ -30,7 +30,7 @@ class _Config:
 
 
 def _raise_access_denied():
-    raise CoreException(message="Доступ запрещен", reason=ERR_REASON_ACCESS_DENIED)
+    raise CoreException(message="Access denied", reason=ERR_REASON_ACCESS_DENIED)
 
 
 @bean(cfg=("quick_access", _Config, _Config()))

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-useHead({ title: 'Инфо о сервисах' })
+useHead({ title: 'Service info' })
 
 const headerChrome = useHeaderChrome()
 const { formatTimeAgo, startTickInterval } = useFormatTime()
@@ -81,7 +81,7 @@ const pageItems = computed(() => {
 const pageNumbers = computed(() => Array.from({ length: pageCount.value }, (_, index) => index + 1))
 
 const headerStatusText = computed(() => {
-    if (isLoading.value || isRefreshing.value) return 'Обновление...'
+    if (isLoading.value || isRefreshing.value) return 'Refreshing...'
     if (lastUpdateTime.value) return formatTimeAgo(lastUpdateTime.value)
     return '—'
 })
@@ -94,9 +94,9 @@ watchEffect(() => {
 })
 
 const emptyText = computed(() => {
-    if (items.value.length === 0 && (isLoading.value || isRefreshing.value)) return 'Загрузка...'
-    if (debouncedSearchQuery.value.trim() || selectedCountries.value.length > 0) return 'Ничего не найдено'
-    return 'Сервисы не найдены'
+    if (items.value.length === 0 && (isLoading.value || isRefreshing.value)) return 'Loading...'
+    if (debouncedSearchQuery.value.trim() || selectedCountries.value.length > 0) return 'Nothing found'
+    return 'No services found'
 })
 
 let refreshTimer: ReturnType<typeof setInterval> | null = null
@@ -130,13 +130,13 @@ onUnmounted(() => {
                     v-model="searchQuery"
                     type="search"
                     class="search-input"
-                    placeholder="Поиск по имени, описанию, стране..."
+                    placeholder="Search by name, description, country..."
                     autocomplete="off"
-                    aria-label="Поиск сервисов"
+                    aria-label="Search services"
                 />
             </div>
             <div class="search-tools">
-                <div v-if="countries.length" class="countries" role="group" aria-label="Страны">
+                <div v-if="countries.length" class="countries" role="group" aria-label="Countries">
                     <button
                         v-for="country in countries"
                         :key="country.code"
@@ -155,8 +155,8 @@ onUnmounted(() => {
                     type="button"
                     class="refresh-btn"
                     :disabled="isLoading || isRefreshing"
-                    aria-label="Обновить"
-                    title="Обновить"
+                    aria-label="Refresh"
+                    title="Refresh"
                     @click="fetchDeploys()"
                 >
                     <span v-if="isRefreshing" class="spinner" aria-hidden="true" />
@@ -172,7 +172,7 @@ onUnmounted(() => {
             </li>
         </ul>
 
-        <nav v-if="pageCount > 1" class="pager" aria-label="Страницы">
+        <nav v-if="pageCount > 1" class="pager" aria-label="Pages">
             <button
                 type="button"
                 class="page-btn"

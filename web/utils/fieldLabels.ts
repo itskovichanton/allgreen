@@ -1,65 +1,65 @@
 /**
- * Словарь перевода имён полей JSON (с сервера) на русский для отображения в таблицах и UI.
- * Ключ — имя поля в API, значение — подпись на русском.
+ * Maps API JSON field names to human-readable labels for tables and UI.
+ * Key is the API field name; value is the display label.
  */
 export const FIELD_LABELS: Record<string, string> = {
-    // Блоки / заголовки таблиц
-    most_long_requests: 'Самые долгие запросы',
-    stats_by_url: 'Статистика по URL',
+    // Table blocks / titles
+    most_long_requests: 'Longest requests',
+    stats_by_url: 'Stats by URL',
 
-    // Колонка ключа мапы
+    // Map key column
     url: 'URL',
-    key: 'Ключ',
+    key: 'Key',
 
-    // Статистика по запросам (stats_by_url)
-    avg_time: 'Среднее время, с',
-    max_time: 'Макс. время, с',
-    ago: 'Прошло, с',
-    ago_sec: 'Прошло, с',
-    connection_fail_count: 'Ошибок соединения',
-    connection_success_count: 'Успешных соединений',
-    connection_problem_actual: 'Проблема соединения актуальна',
-    err_response_count: 'Ошибочных ответов',
-    err_response_problem_actual: 'Проблема ответов актуальна',
-    response_statuses: 'Коды ответов',
+    // Request stats (stats_by_url)
+    avg_time: 'Avg time, s',
+    max_time: 'Max time, s',
+    ago: 'Elapsed, s',
+    ago_sec: 'Elapsed, s',
+    connection_fail_count: 'Connection failures',
+    connection_success_count: 'Successful connections',
+    connection_problem_actual: 'Connection problem active',
+    err_response_count: 'Error responses',
+    err_response_problem_actual: 'Response problem active',
+    response_statuses: 'Response codes',
 
-    // Метрики и перцентили (таблицы ключ-значение)
-    avg: 'Среднее',
-    min: 'Мин.',
-    max: 'Макс.',
-    p50: 'p50 (медиана)',
+    // Metrics and percentiles (key-value tables)
+    avg: 'Average',
+    min: 'Min',
+    max: 'Max',
+    p50: 'p50 (median)',
     p95: 'p95',
     p99: 'p99',
-    median: 'Медиана',
-    mean: 'Среднее',
+    median: 'Median',
+    mean: 'Mean',
 
-    // Типичные поля запросов (most_long_requests и др.)
-    method: 'Метод',
-    duration: 'Длительность, мс',
-    status: 'Статус',
-    path: 'Путь',
-    request_url: 'URL запроса',
-    response_time: 'Время ответа, с',
-    timestamp: 'Время',
-    count: 'Количество',
-    total: 'Всего',
-    success: 'Успешно',
-    failed: 'Ошибки',
-    error: 'Ошибка',
-    message: 'Сообщение',
-    name: 'Название',
-    type: 'Тип',
+    // Typical request fields (most_long_requests, etc.)
+    method: 'Method',
+    duration: 'Duration, ms',
+    status: 'Status',
+    path: 'Path',
+    request_url: 'Request URL',
+    response_time: 'Response time, s',
+    timestamp: 'Time',
+    count: 'Count',
+    total: 'Total',
+    success: 'Success',
+    failed: 'Failures',
+    error: 'Error',
+    message: 'Message',
+    name: 'Name',
+    type: 'Type',
     id: 'ID',
-    code: 'Код',
-    reason: 'Причина',
-    created_at: 'Создано',
-    updated_at: 'Обновлено',
-    hasError: 'Есть ошибка',
-    has_error: 'Есть ошибка',
+    code: 'Code',
+    reason: 'Reason',
+    created_at: 'Created',
+    updated_at: 'Updated',
+    hasError: 'Has error',
+    has_error: 'Has error',
 }
 
 /**
- * Возвращает русскую подпись для поля или исходный ключ, если перевода нет.
+ * Returns a display label for a field, or the original key if no mapping exists.
  */
 export function translateField(key: string): string {
     if (!key || typeof key !== 'string') return key

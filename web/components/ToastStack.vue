@@ -25,7 +25,7 @@ function iconPath(t: ToastItem) {
                     :class="`toast--${t.variant}`"
                     role="alert"
                 >
-                    <button type="button" class="toast-close" aria-label="Закрыть" @click="remove(t.id)">
+                    <button type="button" class="toast-close" aria-label="Close" @click="remove(t.id)">
                         ×
                     </button>
                     <div class="toast-row">

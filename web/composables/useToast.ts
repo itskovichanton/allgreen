@@ -19,15 +19,15 @@ function isLikelyNetworkError(err: unknown): boolean {
     return /failed to fetch|networkerror|load failed|network request failed/i.test(msg)
 }
 
-/** Текст с деталями для сетевых и прочих исключений */
+/** Detail text for network and other exceptions */
 export function formatErrorDetail(err: unknown): string {
     if (err === null || err === undefined) return ''
     if (err instanceof Error) {
         const parts = [`${err.name}: ${err.message}`]
-        if (err.cause) parts.push(`Причина: ${String(err.cause)}`)
+        if (err.cause) parts.push(`Cause: ${String(err.cause)}`)
         if (isLikelyNetworkError(err)) {
             parts.push(
-                'Проверьте подключение к сети, доступность сервера и настройки CORS/HTTPS.'
+                'Check network connectivity, server availability, and CORS/HTTPS settings.'
             )
         }
         return parts.join('\n')
@@ -58,16 +58,16 @@ export function useToast() {
         setTimeout(() => remove(id), ms)
     }
 
-    /** Ошибка ответа сервера (HTTP / JSON error) */
+    /** Server response error (HTTP / JSON error) */
     function showServerError(message: string, extraDetail?: string) {
         push({
-            title: message || 'Ошибка сервера',
+            title: message || 'Server error',
             detail: extraDetail,
             variant: 'error',
         })
     }
 
-    /** Исключение при запросе (часто сеть) */
+    /** Exception during a request (often network) */
     function showRequestFailed(context: string, err: unknown) {
         const detail = formatErrorDetail(err)
         push({

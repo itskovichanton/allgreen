@@ -1,26 +1,26 @@
 #!/bin/bash
 
-# Скрипт для фильтрации логов по systemd-юниту, PID или другим параметрам
+# Filter logs by systemd unit, PID, or other parameters
 
-# Функция для вывода справки
+# Help text
 show_help() {
-    echo "Использование: $0 [ПАРАМЕТРЫ]"
+    echo "Usage: $0 [OPTIONS]"
     echo ""
-    echo "Параметры:"
-    echo "  --last-hours HOURS    Количество часов для поиска (обязательно)"
-    echo "  --name UNIT_NAME      Имя systemd-юнита для фильтрации"
-    echo "  --pid PROCESS_PID     PID процесса для фильтрации"
-    echo "  --filter PATTERN      Паттерн для дополнительной фильтрации через grep"
-    echo "  --log-files FILES     Список лог-файлов через пробел (по умолчанию: /var/log/messages /var/log/syslog)"
-    echo "  --help                Показать эту справку"
+    echo "Options:"
+    echo "  --last-hours HOURS    Hours to search back (required)"
+    echo "  --name UNIT_NAME      systemd unit name to filter"
+    echo "  --pid PROCESS_PID     Process PID to filter"
+    echo "  --filter PATTERN      Extra grep filter pattern"
+    echo "  --log-files FILES     Space-separated log files (default: /var/log/messages /var/log/syslog)"
+    echo "  --help                Show this help"
     echo ""
-    echo "Примеры:"
+    echo "Examples:"
     echo "  $0 --last-hours 2 --name sshd"
     echo "  $0 --last-hours 24 --pid 1234 --filter \"error\|failed\""
     echo "  $0 --last-hours 1 --name nginx --log-files \"/var/log/nginx/*.log\""
 }
 
-# Парсинг аргументов командной строки
+# Parse command-line arguments
 parse_args() {
     while [[ $# -gt 0 ]]; do
         case $1 in
@@ -53,7 +53,7 @@ parse_args() {
                 exit 0
                 ;;
             *)
-                echo "Неизвестный параметр: $1"
+                echo "Unknown option: $1"
                 show_help
                 exit 1
                 ;;
@@ -61,53 +61,53 @@ parse_args() {
     done
 }
 
-# Проверка обязательных параметров
+# Validate required parameters
 validate_args() {
     if [[ -z "$LAST_HOURS" ]]; then
-        echo "Ошибка: параметр --last-hours обязателен"
+        echo "Error: --last-hours is required"
         show_help
         exit 1
     fi
 
     if [[ -z "$UNIT_NAME" && -z "$PROCESS_PID" ]]; then
-        echo "Ошибка: необходимо указать либо --name, либо --pid"
+        echo "Error: specify either --name or --pid"
         show_help
         exit 1
     fi
 
     if [[ -n "$UNIT_NAME" && -n "$PROCESS_PID" ]]; then
-        echo "Ошибка: нельзя указывать одновременно --name и --pid"
+        echo "Error: cannot specify both --name and --pid"
         show_help
         exit 1
     fi
 }
 
-# Основная функция поиска логов
+# Main log search
 search_logs() {
     local since_time=$(date -d "-${LAST_HOURS} hours" '+%Y-%m-%d %H:%M:%S')
     local journalctl_since=$(date -d "-${LAST_HOURS} hours" '+%Y-%m-%d %H:%M:00')
 
-    echo "Поиск логов за последние ${LAST_HOURS} часов (с ${since_time})"
+    echo "Searching logs for the last ${LAST_HOURS} hours (since ${since_time})"
     echo "=============================================================="
 
-    # Определение паттерна для поиска
+    # Build search pattern
     local search_pattern=""
     if [[ -n "$UNIT_NAME" ]]; then
         search_pattern="_SYSTEMD_UNIT=${UNIT_NAME}"
-        echo "Systemd юнит: ${UNIT_NAME}"
+        echo "Systemd unit: ${UNIT_NAME}"
     elif [[ -n "$PROCESS_PID" ]]; then
         search_pattern="_PID=${PROCESS_PID}"
-        echo "PID процесса: ${PROCESS_PID}"
+        echo "Process PID: ${PROCESS_PID}"
     fi
 
     if [[ -n "$FILTER_PATTERN" ]]; then
-        echo "Дополнительный фильтр: ${FILTER_PATTERN}"
+        echo "Additional filter: ${FILTER_PATTERN}"
     fi
     echo ""
 
-    # Поиск через journalctl (предпочтительный метод)
+    # Search via journalctl (preferred)
     if command -v journalctl &>/dev/null; then
-        echo "=== Логи из journalctl ==="
+        echo "=== Logs from journalctl ==="
 
         local journalctl_cmd="journalctl --since=\"${journalctl_since}\""
 
@@ -118,20 +118,20 @@ search_logs() {
         fi
 
         if [[ -n "$FILTER_PATTERN" ]]; then
-            eval "$journalctl_cmd" | grep -E "${FILTER_PATTERN}" || echo "  (нет записей, соответствующих фильтру)"
+            eval "$journalctl_cmd" | grep -E "${FILTER_PATTERN}" || echo "  (no entries matching filter)"
         else
-            eval "$journalctl_cmd" || echo "  (нет записей)"
+            eval "$journalctl_cmd" || echo "  (no entries)"
         fi
         echo ""
     else
-        echo "journalctl не найден, поиск только в файлах логов"
+        echo "journalctl not found, searching log files only"
         echo ""
     fi
 
-    # Поиск в файлах логов
-    echo "=== Логи из файлов ==="
+    # Search log files
+    echo "=== Logs from files ==="
 
-    # Если LOG_FILES не заданы, используем значения по умолчанию
+    # Default LOG_FILES if unset
     if [[ ${#LOG_FILES[@]} -eq 0 ]]; then
         LOG_FILES=(
             "/var/log/messages"
@@ -144,38 +144,38 @@ search_logs() {
     local found_logs=false
 
     for log_file in "${LOG_FILES[@]}"; do
-        # Проверка существования файла
+        # Check file exists
         if [[ ! -e "$log_file" ]]; then
             continue
         fi
 
-        # Проверка доступности чтения
+        # Check read permission
         if [[ ! -r "$log_file" ]]; then
-            echo "  Файл ${log_file}: нет прав на чтение"
+            echo "  File ${log_file}: no read permission"
             continue
         fi
 
-        echo "  Файл: ${log_file}"
+        echo "  File: ${log_file}"
 
-        # Поиск в файле с учетом временного диапазона
+        # Search file with time range
         local log_entries=""
 
-        # Пытаемся использовать более точный временной фильтр
+        # Try a tighter time filter
         if [[ -n "$UNIT_NAME" ]]; then
-            # Поиск по имени systemd-юнита
+            # Search by systemd unit name
             log_entries=$(awk -v since="$since_time" -v unit="$UNIT_NAME" '
             $1" "$2 >= since && /systemd\[[0-9]+\]:.*unit='"${UNIT_NAME}"'|'"${UNIT_NAME}"'\[/ {
                 print
             }' "$log_file" 2>/dev/null)
         elif [[ -n "$PROCESS_PID" ]]; then
-            # Поиск по PID
+            # Search by PID
             log_entries=$(awk -v since="$since_time" -v pid="$PROCESS_PID" '
             $1" "$2 >= since && /\[\[?${pid}\]?\]|pid=${pid}[^0-9]/ {
                 print
             }' "$log_file" 2>/dev/null)
         fi
 
-        # Если awk не сработал, используем более простой grep
+        # Fallback to simpler grep if awk fails
         if [[ -z "$log_entries" ]]; then
             if [[ -n "$UNIT_NAME" ]]; then
                 log_entries=$(grep -E "systemd\[[0-9]+\]:.*unit=${UNIT_NAME}|${UNIT_NAME}\[" "$log_file" 2>/dev/null || true)
@@ -183,15 +183,15 @@ search_logs() {
                 log_entries=$(grep -E "\[\[?${PROCESS_PID}\]?\]|pid=${PROCESS_PID}[^0-9]" "$log_file" 2>/dev/null || true)
             fi
 
-            # Фильтр по времени для grep (менее точный)
+            # Time filter for grep (less accurate)
             if [[ -n "$log_entries" ]]; then
                 log_entries=$(echo "$log_entries" | while read -r line; do
                     echo "$line"
-                done | head -1000) # Ограничиваем вывод
+                done | head -1000) # Limit output
             fi
         fi
 
-        # Применяем дополнительный фильтр если задан
+        # Apply extra filter if set
         if [[ -n "$log_entries" ]]; then
             if [[ -n "$FILTER_PATTERN" ]]; then
                 log_entries=$(echo "$log_entries" | grep -E "$FILTER_PATTERN" 2>/dev/null || true)
@@ -201,37 +201,37 @@ search_logs() {
                 echo "$log_entries"
                 found_logs=true
             else
-                echo "    (нет записей, соответствующих фильтру)"
+                echo "    (no entries matching filter)"
             fi
         else
-            echo "    (нет соответствующих записей)"
+            echo "    (no matching entries)"
         fi
         echo ""
     done
 
     if [[ "$found_logs" == false ]] && [[ ${#LOG_FILES[@]} -gt 0 ]]; then
-        echo "В указанных лог-файлах записей не найдено."
+        echo "No entries found in the specified log files."
     fi
 }
 
-# Основной код скрипта
+# Main script
 main() {
-    # Значения по умолчанию
+    # Defaults
     LAST_HOURS=""
     UNIT_NAME=""
     PROCESS_PID=""
     FILTER_PATTERN=""
     LOG_FILES=()
 
-    # Парсинг аргументов
+    # Parse arguments
     parse_args "$@"
 
-    # Проверка аргументов
+    # Validate arguments
     validate_args
 
-    # Выполнение поиска
+    # Run search
     search_logs
 }
 
-# Запуск главной функции
+# Run main
 main "$@"

@@ -19,18 +19,18 @@ function clientUserAgentTag(): string {
 function describeProjectChange(prev: Project | undefined, next: Project): string {
     const message = next.message?.trim()
     if (!prev) {
-        return message ? `${next.name}: ${message}` : `${next.name}: появился в списке`
+        return message ? `${next.name}: ${message}` : `${next.name}: added to list`
     }
     if (next.hasError && !prev.hasError) {
-        return message ? `${next.name}: ${message}` : `${next.name}: ошибка`
+        return message ? `${next.name}: ${message}` : `${next.name}: error`
     }
-    if (!next.hasError && prev.hasError) return `${next.name}: ошибка снята`
+    if (!next.hasError && prev.hasError) return `${next.name}: error cleared`
     if (prev.message !== next.message) {
-        return message ? `${next.name}: ${message}` : `${next.name}: сообщение изменилось`
+        return message ? `${next.name}: ${message}` : `${next.name}: message changed`
     }
-    if (prev.name !== next.name) return `${prev.name}: теперь ${next.name}`
+    if (prev.name !== next.name) return `${prev.name}: renamed to ${next.name}`
     if (prev.country !== next.country) return `${next.name}: ${next.country}`
-    return `${next.name}: данные изменились`
+    return `${next.name}: data changed`
 }
 
 const projects = ref<Project[]>([])
@@ -129,13 +129,13 @@ export function useProjects() {
     function speakAttention(title: string) {
         if (!voiceAlertsEnabled.value) return
         if (typeof window === 'undefined' || typeof window.speechSynthesis === 'undefined') return
-        const phrase = `Внимание! ${title}`
+        const phrase = `Attention! ${title}`
         const utterance = new SpeechSynthesisUtterance(phrase)
-        utterance.lang = 'ru-RU'
+        utterance.lang = 'en-US'
         const voices = window.speechSynthesis.getVoices()
         const femaleRu =
-            voices.find((v) => v.lang.startsWith('ru') && /female|жен|woman/i.test(v.name)) ??
-            voices.find((v) => v.lang.startsWith('ru'))
+            voices.find((v) => v.lang.startsWith('en') && /female|woman/i.test(v.name)) ??
+            voices.find((v) => v.lang.startsWith('en'))
         if (femaleRu) utterance.voice = femaleRu
         window.speechSynthesis.speak(utterance)
     }
@@ -161,17 +161,17 @@ export function useProjects() {
                 if (seq !== fetchSeq) return
 
                 if (response.status === 403 || json?.error?.reason === 'ERRCODE_ACCESS_DENIED') {
-                    const msg = json?.error?.message ?? 'Доступ запрещён'
+                    const msg = json?.error?.message ?? 'Access denied'
                     const reason = json?.error?.reason
-                    showServerError(msg, reason ? `Код: ${reason}` : undefined)
+                    showServerError(msg, reason ? `Code: ${reason}` : undefined)
                     logout()
                     if (isFirstLoad) isLoading.value = false
                     return
                 }
                 if (!response.ok) {
-                    const msg = json?.error?.message ?? `Ошибка ${response.status}`
+                    const msg = json?.error?.message ?? `Error ${response.status}`
                     const reason = json?.error?.reason
-                    showServerError(msg, reason ? `Код: ${reason}` : undefined)
+                    showServerError(msg, reason ? `Code: ${reason}` : undefined)
                     hasLoadError.value = true
                     const audio = new Audio('/sound/error.wav')
                     await audio.play().catch(() => {})
@@ -226,7 +226,7 @@ export function useProjects() {
                         }
                         for (const prev of oldProjects) {
                             if (!result.some((p) => p.id === prev.id)) {
-                                notices.push(`${prev.name}: пропал из списка`)
+                                notices.push(`${prev.name}: removed from list`)
                             }
                         }
                         if (notices.length > 0) void notifyServiceHealthChange(notices)
@@ -266,8 +266,8 @@ export function useProjects() {
                     }
                 }
             } catch (error) {
-                console.error('Ошибка загрузки проектов:', error)
-                showRequestFailed('Не удалось загрузить проекты', error)
+                console.error('Failed to load projects:', error)
+                showRequestFailed('Failed to load projects', error)
                 hasLoadError.value = true
                 const audio = new Audio('/sound/error.wav')
                 await audio.play().catch(() => {})

@@ -211,16 +211,16 @@ export function useServiceDetail(serviceName: Ref<string>) {
     async function readJson(response: Response): Promise<Record<string, unknown>> {
         const json = await response.json().catch(() => ({}))
         if (response.status === 403 || json?.error?.reason === 'ERRCODE_ACCESS_DENIED') {
-            const msg = json?.error?.message ?? 'Доступ запрещён'
+            const msg = json?.error?.message ?? 'Access denied'
             const reason = json?.error?.reason
-            showServerError(msg, reason ? `Код: ${reason}` : undefined)
+            showServerError(msg, reason ? `Code: ${reason}` : undefined)
             logout()
             throw new Error('access-denied')
         }
         if (!response.ok || json?.error) {
-            const msg = json?.error?.message ?? `Ошибка ${response.status}`
+            const msg = json?.error?.message ?? `Error ${response.status}`
             const reason = json?.error?.reason
-            showServerError(msg, reason ? `Код: ${reason}` : undefined)
+            showServerError(msg, reason ? `Code: ${reason}` : undefined)
             const handled = new Error(msg)
             handled.name = 'HandledApiError'
             throw handled
@@ -317,7 +317,7 @@ export function useServiceDetail(serviceName: Ref<string>) {
             if (detail.value) return
             hasLoadError.value = true
             if (!(e instanceof Error) || e.name !== 'HandledApiError') {
-                showRequestFailed('Не удалось загрузить сервис', e)
+                showRequestFailed('Failed to load service', e)
             }
         } finally {
             if (seq === requestSeq) {
@@ -333,7 +333,7 @@ export function useServiceDetail(serviceName: Ref<string>) {
         const deployName = current?.systemdName.trim() ?? ''
         const machine = current?.machine.trim() ?? ''
         if (!deployName || !machine) {
-            showServerError('Не хватает объекта ОС или машины')
+            showServerError('Missing OS unit or machine')
             return
         }
         pendingAction.value = action
@@ -344,7 +344,7 @@ export function useServiceDetail(serviceName: Ref<string>) {
             await load()
         } catch (e) {
             if (e instanceof Error && (e.message === 'access-denied' || e.name === 'HandledApiError')) return
-            const title = action === 'restart' ? 'Не удалось перезапустить сервис' : 'Не удалось остановить сервис'
+            const title = action === 'restart' ? 'Failed to restart service' : 'Failed to stop service'
             showRequestFailed(title, e)
         } finally {
             pendingAction.value = null
@@ -373,7 +373,7 @@ export function useServiceDetail(serviceName: Ref<string>) {
             URL.revokeObjectURL(url)
         } catch (e) {
             if (e instanceof Error && (e.message === 'access-denied' || e.name === 'HandledApiError')) return
-            showRequestFailed('Не удалось скачать файл', e)
+            showRequestFailed('Failed to download file', e)
         } finally {
             downloading.value = null
         }

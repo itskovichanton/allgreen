@@ -1,4 +1,4 @@
-"""Flet-сервер: всегда браузер, host/port из config.yml."""
+"""Flet server: always browser, host/port from config.yml."""
 
 from typing import Callable, Protocol
 
@@ -9,16 +9,16 @@ PageHandler = Callable[[ft.Page], None]
 
 
 class FletServer(Protocol):
-    """Точка запуска UI. Другие проекты инжектят этот протокол и вызывают start()."""
+    """UI entry point. Other projects inject this protocol and call start()."""
 
     def start(self, main: PageHandler) -> None:
-        """Поднимает Flet в браузере и блокируется, пока процесс жив."""
+        """Starts Flet in the browser and blocks while the process runs."""
         ...
 
 
 @bean(port=("server.port", int, 8550), host=("server.host", str, "127.0.0.1"))
 class FletServerImpl(FletServer):
-    """Flet всегда в WEB_BROWSER на server.host:server.port."""
+    """Flet always uses WEB_BROWSER at server.host:server.port."""
 
     def start(self, main: PageHandler) -> None:
         ft.run(

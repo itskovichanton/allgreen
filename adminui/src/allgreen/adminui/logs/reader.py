@@ -1,4 +1,4 @@
-"""Потоковое чтение JSON-строк из .txt и .zip без загрузки файла целиком."""
+"""Stream JSON lines from .txt and .zip without loading the whole file."""
 
 import json
 import re
@@ -12,7 +12,7 @@ from src.mybootstrap_ioc_itskovichanton.ioc import bean
 
 _BLOCK = 64 * 1024
 
-# top-level string fields часто встречающиеся в битых логах
+# top-level string fields common in corrupted logs
 _STR_FIELD_RE = re.compile(r'"(t|action|desc|method|url)"\s*:\s*"((?:\\.|[^"\\])*)"')
 _ELAPSED_RE = re.compile(r'"elapsed"\s*:\s*([0-9]+(?:\.[0-9]+)?)')
 _PROC_RE = re.compile(r'"proc_name"\s*:\s*"((?:\\.|[^"\\])*)"')
@@ -48,7 +48,7 @@ def _in_range(ts: Optional[datetime], t_from: Optional[datetime], t_to: Optional
 
 
 def _archive_may_overlap(archive_date: Optional[date], t_from: Optional[datetime], t_to: Optional[datetime]) -> bool:
-    """Пропуск zip, если день ротации явно вне диапазона."""
+    """Skip a zip when its rotation day is clearly out of range."""
     if archive_date is None:
         return True
     if t_from and archive_date < t_from.date():
@@ -59,7 +59,7 @@ def _archive_may_overlap(archive_date: Optional[date], t_from: Optional[datetime
 
 
 def iter_lines_reversed(path: Path) -> Iterator[str]:
-    """Читает текстовый файл с конца блоками — для свежих записей без всего файла в RAM."""
+    """Read a text file from the end in chunks — recent entries without the whole file in RAM."""
     with path.open("rb") as f:
         f.seek(0, 2)
         pos = f.tell()
@@ -88,8 +88,8 @@ def iter_lines_forward(stream: TextIO) -> Iterator[str]:
 
 def iter_logical_lines_reversed(path: Path) -> Iterator[str]:
     """
-    Записи JSON с конца. Хвосты без ведущего `{` (переносы в result/error)
-    склеиваются с предыдущей (по файлу) записью.
+    JSON entries from the end. Trailing fragments without a leading `{` (newlines in result/error)
+    are merged with the previous entry in the file.
     """
     pending_tails: list[str] = []
     for line in iter_lines_reversed(path):
@@ -123,8 +123,8 @@ def iter_logical_lines_forward(stream: TextIO) -> Iterator[str]:
 
 def loads_log_line(line: str) -> Optional[dict]:
     """
-    Строгий JSON, иначе мягкое восстановление битых логов
-    (вложенный JSON/traceback без escape кавычек).
+    Strict JSON, otherwise soft recovery for corrupted logs
+    (nested JSON/traceback without escaped quotes).
     """
     s = (line or "").strip()
     if not s:
@@ -178,7 +178,7 @@ def _loads_broken(line: str) -> Optional[dict]:
             if j >= 0:
                 end = min(end, j)
         raw = line[start:end].strip().rstrip(",").strip()
-        # если обрезали до закрытия объекта — убрать хвостовую }
+        # if truncated before object close — drop trailing }
         if raw.endswith("}") and raw.count("{") < raw.count("}"):
             raw = raw[:-1].rstrip().rstrip(",")
         try:
@@ -201,7 +201,7 @@ def _loads_broken(line: str) -> Optional[dict]:
 
 @bean
 class LogReader:
-    """Итерирует JSON-записи лога; не держит весь файл в памяти."""
+    """Iterate log JSON entries without holding the whole file in memory."""
 
     catalog: LogCatalog
 

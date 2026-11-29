@@ -1,4 +1,4 @@
-"""Сток ошибок приложения: алерты и 5xx HTTP батчами уходят в RabbitMQ очередь ``app-errors``."""
+"""Application error sink: alerts and 5xx HTTP batched into RabbitMQ queue ``app-errors``."""
 import os
 import socket
 from dataclasses import dataclass
@@ -13,7 +13,7 @@ from src.mybootstrap_ioc_itskovichanton.ioc import bean
 
 
 class ErrSink:
-    """Контракт: положить ошибку в очередь (дедуп по key)."""
+    """Contract: enqueue an error (deduped by key)."""
 
     async def push(self, r: dict, key: str):
         ...
@@ -21,7 +21,7 @@ class ErrSink:
 
 @dataclass
 class _Config:
-    """URL AMQP из ``infra.err_queue_url``."""
+    """AMQP URL from ``infra.err_queue_url``."""
 
     err_queue_url: str = ""
 
@@ -29,8 +29,8 @@ class _Config:
 @bean(cfg=("infra", _Config, _Config()))
 class ErrSinkImpl(ErrSink):
     """
-    Подписывается на AlertService и шлёт payload с метаданными процесса (app, host, pid, systemd).
-    Батчер схлопывает одинаковые key, чтобы не забить очередь повторами.
+    Subscribes to AlertService and sends payloads with process metadata (app, host, pid, systemd).
+    The batcher collapses identical keys so the queue is not flooded with repeats.
     """
 
     logger_service: LoggerService
@@ -64,7 +64,7 @@ class ErrSinkImpl(ErrSink):
 
     @to_sync(timeout=10)
     async def _on_alert(self, alert: Alert):
-        """Хендлер AlertService: алерт → сообщение в очередь."""
+        """AlertService handler: alert → queue message."""
         await self.push(
             {"subject": alert.subject, "message": alert.message, "extra": {"type": "alert"}},
             key=md5(f"{alert.message}:{alert.subject}"),
@@ -72,7 +72,7 @@ class ErrSinkImpl(ErrSink):
 
     @threaded_async
     async def _start_buffer(self):
-        """Запускает flush-loop батчера в фоне."""
+        """Starts the batcher flush loop in the background."""
         await self._request_batcher.start()
 
     async def push(self, r: dict, key: str):

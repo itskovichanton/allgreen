@@ -91,7 +91,7 @@ export function layoutLinkNodes(nodes: LinkNode[], edges: LinkEdge[], selectedId
     return positions
 }
 
-/** Все видимые узлы по одному кругу, связанные — рядом, чтобы линии меньше пересекались. */
+/** All visible nodes on one circle; linked nodes nearby so edges cross less. */
 export function arrangeNodesInCircle(nodes: LinkNode[], edges: LinkEdge[]) {
     const ids = nodes.map((node) => node.id)
     const positions = new Map<string, { x: number; y: number }>()
@@ -159,7 +159,7 @@ export function arrangeNodesInCircle(nodes: LinkNode[], edges: LinkEdge[]) {
     return positions
 }
 
-/** Отмеченный деплой и всё, куда он ходит, пока цепочка не закончится висячей вершиной. */
+/** Selected deploy and everything it calls until the chain ends at a leaf. */
 export function linksFromSelected(graph: ServiceLinks, selectedIds: string[]): ServiceLinks {
     if (!selectedIds.length) return { nodes: [], edges: [] }
     const calls = new Map<string, LinkEdge[]>()
@@ -228,7 +228,7 @@ function writeLinksCache(cache: LinksCache) {
     try {
         sessionStorage.setItem(LINKS_CACHE_KEY, JSON.stringify(cache))
     } catch {
-        /* квота или приватный режим — граф остаётся в памяти */
+        /* quota or private mode — graph stays in memory */
     }
 }
 
@@ -313,13 +313,13 @@ export function useServiceLinks() {
             ])
             const linksJson = await linksResponse.json().catch(() => ({}))
             if (linksResponse.status === 403 || linksJson?.error?.reason === 'ERRCODE_ACCESS_DENIED') {
-                showServerError(linksJson?.error?.message ?? 'Доступ запрещён')
+                showServerError(linksJson?.error?.message ?? 'Access denied')
                 logout()
                 return
             }
             if (!linksResponse.ok || linksJson?.error) {
                 const reason = linksJson?.error?.reason
-                showServerError(linksJson?.error?.message ?? `Ошибка ${linksResponse.status}`, reason ? `Код: ${reason}` : undefined)
+                showServerError(linksJson?.error?.message ?? `Error ${linksResponse.status}`, reason ? `Code: ${reason}` : undefined)
                 if (!silent) hasLoadError.value = true
                 return
             }
@@ -331,7 +331,7 @@ export function useServiceLinks() {
             rememberLinks()
         } catch (e) {
             if (!silent) hasLoadError.value = true
-            showRequestFailed('Не удалось загрузить связи', e)
+            showRequestFailed('Failed to load links', e)
         } finally {
             pending = false
             isLoading.value = false

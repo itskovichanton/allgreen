@@ -1,4 +1,4 @@
-"""Маппер outgoing_http_<slug>-логов (LoggerService.get_logged_session)."""
+"""Mapper for outgoing_http_<slug> logs (LoggerService.get_logged_session)."""
 
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
 
@@ -9,9 +9,9 @@ from src.allgreen.adminui.logs.models import ColumnDef
 @bean
 class OutgoingHttpLogMapper:
     """
-    Исходящие HTTP (SessionWithStats):
+    Outgoing HTTP (SessionWithStats):
     req.method, req.url, req.headers, req.body, res.body, res.headers, res.code + reason.
-    kind: outgoing_http; также outgoing_http_<slug> через registry.get.
+    kind: outgoing_http; outgoing_http_<slug> via registry.get.
     """
 
     kind = "outgoing_http"
@@ -22,7 +22,7 @@ class OutgoingHttpLogMapper:
 
     def columns(self) -> list[ColumnDef]:
         return [
-            ColumnDef("t", "Время"),
+            ColumnDef("t", "Time"),
             ColumnDef("method", "Method"),
             ColumnDef("url", "URL"),
             ColumnDef("req_headers", "request.headers"),
@@ -30,7 +30,7 @@ class OutgoingHttpLogMapper:
             ColumnDef("res_body", "response.body"),
             ColumnDef("res_headers", "response.headers"),
             ColumnDef("res_status", "Status"),
-            ColumnDef("elapsed", "Время исполнения"),
+            ColumnDef("elapsed", "Elapsed"),
         ]
 
     def map_row(self, entry: dict) -> dict[str, str]:
@@ -59,6 +59,6 @@ class OutgoingHttpLogMapper:
         }
 
     def include_row(self, mapped: dict[str, str]) -> bool:
-        """Служебные URL (healthcheck / webui / assets) не показываем."""
+        """Hide internal URLs (healthcheck / webui / assets)."""
         return (not contains_any(mapped.get("url") or "",
                                  ["healthcheck", "webui", "assets"]))

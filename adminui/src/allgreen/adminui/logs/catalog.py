@@ -1,4 +1,4 @@
-"""Каталог файлов логов в work/.../logs."""
+"""Catalog of log files under work/.../logs."""
 
 import re
 from dataclasses import dataclass
@@ -14,11 +14,11 @@ _ZIP_DATE_RE = re.compile(r"\.txt\.(\d{4}-\d{2}-\d{2})\.zip$", re.IGNORECASE)
 
 @dataclass(frozen=True)
 class LogFileRef:
-    """Один файл лога (текущий .txt или архив .zip)."""
+    """One log file (current .txt or archived .zip)."""
 
     path: Path
     kind: str
-    archive_date: Optional[date] = None  # дата ротации из имени zip, если есть
+    archive_date: Optional[date] = None  # rotation date from zip filename, if any
 
     @property
     def is_zip(self) -> bool:
@@ -27,7 +27,7 @@ class LogFileRef:
 
 @bean
 class LogCatalog:
-    """Сканирует dir('logs'), выделяет kinds и файлы по app_name."""
+    """Scan dir('logs'), list kinds and files by app_name."""
 
     config_service: ConfigService
 
@@ -57,7 +57,7 @@ class LogCatalog:
             if kind and file_kind != kind:
                 continue
             result.append(LogFileRef(path=path, kind=file_kind, archive_date=archive_date))
-        # Сначала текущие .txt, затем zip от новых к старым
+        # Current .txt first, then zips newest to oldest
         live = [r for r in result if r.archive_date is None]
         zips = sorted(
             [r for r in result if r.archive_date is not None],

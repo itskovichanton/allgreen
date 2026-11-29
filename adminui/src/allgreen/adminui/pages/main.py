@@ -1,4 +1,4 @@
-"""Главная: ОбщЧасть в либе, СпецЧасть — продукт (MainContent.body)."""
+"""Home: shared shell in the library; product body in MainContent.body."""
 
 from typing import Protocol
 
@@ -21,14 +21,14 @@ __all__ = [
 
 
 class MainContent(Protocol):
-    """СпецЧасть: продукт наполняет только внутренний контейнер."""
+    """Product-specific body: product fills only the inner container."""
 
     def body(self, page: ft.Page) -> ft.Control:
         ...
 
 
 def mount_app_shell(page: ft.Page, content: ft.Control, *, title: str | None = None) -> None:
-    """Фон на весь экран. Для ОбщЧасти; СпецЧасть сюда не кладут."""
+    """Full-screen background. For shared shell only; do not put product body here."""
     apply_theme(page, fill=True)
     if title:
         page.title = title
@@ -44,7 +44,7 @@ def accent_button(text: str, **kwargs) -> ft.FilledButton:
 
 @bean
 class DefaultMainContent(MainContent):
-    """Заглушка СпецЧасти. Продукт перекрывает MainPageImpl после bootstrap."""
+    """Default product body stub. Product overrides MainPageImpl after bootstrap."""
 
     def body(self, page: ft.Page) -> ft.Control:
         return component_gallery()
@@ -52,7 +52,7 @@ class DefaultMainContent(MainContent):
 
 @bean
 class MainPage:
-    """ОбщЧасть всех админок: шапка с вкладками, подвал, слот под СпецЧасть."""
+    """Shared admin shell: tabbed header, footer, slot for product body."""
 
     content: MainContent
     app_shell: AppShell
@@ -60,7 +60,7 @@ class MainPage:
 
     def init(self, **kwargs):
         self.app_nav.register(
-            "Главная",
+            "Home",
             "/main",
             icon=ft.Icons.HOME_OUTLINED,
             order=10,

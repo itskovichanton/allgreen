@@ -1,4 +1,4 @@
-"""Короткие ссылки на скачивание файла, который проводник уже проверил."""
+"""Short-lived download links for files already validated by the explorer."""
 
 import threading
 import time
@@ -12,7 +12,7 @@ _tickets: dict[str, tuple[Path, str, float]] = {}
 
 
 def issue_download(path: Path) -> str:
-    """Выдаёт токен на уже проверенный файл. Живёт несколько минут."""
+    """Issue a token for a validated file. Valid for a few minutes."""
     import secrets
 
     token = secrets.token_urlsafe(24)
@@ -24,7 +24,7 @@ def issue_download(path: Path) -> str:
 
 
 def resolve_download(token: str) -> tuple[Path, str] | None:
-    """Файл по токену, пока ссылка не истекла."""
+    """Resolve file by token while the link is valid."""
     now = time.monotonic()
     with _lock:
         _purge(now)

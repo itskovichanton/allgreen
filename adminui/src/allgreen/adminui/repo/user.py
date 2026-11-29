@@ -1,4 +1,4 @@
-"""Репозиторий аккаунтов: peewee → User из pyauth."""
+"""Account repository: peewee → User from pyauth."""
 
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
 from src.mybootstrap_pyauth_itskovichanton.backend.user_repo import UserRepo
