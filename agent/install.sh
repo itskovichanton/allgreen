@@ -2,25 +2,66 @@
 # Install the Allgreen agent on this Linux machine and start its systemd unit.
 set -eu
 
+if [ -t 1 ]; then
+  bold=$(printf '\033[1m')
+  green=$(printf '\033[32m')
+  dim=$(printf '\033[2m')
+  reset=$(printf '\033[0m')
+else
+  bold=""
+  green=""
+  dim=""
+  reset=""
+fi
+
+step_n=0
+step() {
+  step_n=$((step_n + 1))
+  printf '\n%sStep %s%s  %s\n' "$bold" "$step_n" "$reset" "$1"
+}
+note() {
+  printf '  %s\n' "$1"
+}
+good() {
+  printf '  %s%s%s\n' "$green" "$1" "$reset"
+}
+
+printf '\n%sAllgreen%s\n' "$bold" "$reset"
+printf '%sMachine agent installer%s\n' "$dim" "$reset"
+printf '\n'
+printf 'Welcome. This installs the agent on this Linux machine.\n'
+printf '\n'
+printf 'The agent is how the control plane sees this server. It can list,\n'
+printf 'stop, and restart units and containers whose names start with allgreen__.\n'
+printf 'The control plane itself is a separate install and is not started here.\n'
+printf '\n'
+printf 'Four questions follow. Press Enter to accept a suggestion in brackets.\n'
+printf 'Nothing is written until you confirm the summary.\n'
+
+step "Check this machine"
 if [ "$(id -u)" -ne 0 ]; then
-  echo "Run this as root: sudo ./install.sh" >&2
+  note "This step needs root, so systemd can be installed."
+  note "Run it again as: sudo ./install.sh"
   exit 1
 fi
+good "Running as root."
 if [ ! -t 0 ]; then
-  echo "Run this from a terminal so it can ask for the directory, port, and password." >&2
+  note "Run this from a terminal so it can ask for the directory, port, and password."
   exit 1
 fi
 if ! command -v systemctl >/dev/null 2>&1; then
-  echo "This installer needs systemd. It does not install the agent on macOS." >&2
+  note "This installer needs systemd."
+  note "It does not install the agent on macOS."
   exit 1
 fi
+good "systemd is available."
 
 SRC="$(cd "$(dirname "$0")" && pwd)"
 
 ask() {
   prompt=$1
   default=$2
-  printf '%s [%s]: ' "$prompt" "$default"
+  printf '  %s [%s] ' "$prompt" "$default" >&2
   read -r answer
   if [ -z "$answer" ]; then
     printf '%s' "$default"
@@ -29,56 +70,58 @@ ask() {
   fi
 }
 
-echo "Allgreen agent"
-echo
-echo "This installs the agent on this machine. The control plane (docker compose)"
-echo "is a separate install. The agent lets that control plane list, stop, and"
-echo "restart units and containers whose names start with allgreen__."
-echo
-
+step "Install shell2http"
+note "The agent is a small HTTP wrapper around its shell scripts."
+note "shell2http is that wrapper. It is not included in this repository."
 while ! command -v shell2http >/dev/null 2>&1; do
-  echo "shell2http is not on PATH."
-  echo "Download a release from https://github.com/msoap/shell2http/releases"
-  echo "and install the binary (for example to /usr/local/bin/shell2http)."
-  printf 'Press Enter after it is installed, or Ctrl-C to stop. '
+  printf '\n'
+  note "shell2http is not on PATH yet."
+  note "Download a release from https://github.com/msoap/shell2http/releases"
+  note "and install the binary, for example to /usr/local/bin/shell2http."
+  printf '  Press Enter after it is installed, or Ctrl-C to stop. '
   read -r _
 done
-echo "Found shell2http: $(command -v shell2http)"
-echo
-
+good "Found shell2http: $(command -v shell2http)"
 if ! command -v python3 >/dev/null 2>&1; then
-  echo "python3 is not installed. Log analysis will fail until you install it."
-  echo "The agent itself can still start."
-  echo
+  note "python3 is not installed. Log analysis will fail until you install it."
+  note "The agent itself can still start."
+else
+  good "python3 is installed, so log analysis can run."
 fi
 
+step "Choose a directory"
+note "The scripts and start.sh are copied here. The default is fine on a server."
 prefix=$(ask "Directory for the agent files" "/opt/allgreen-agent")
 prefix=${prefix%/}
 if [ -z "$prefix" ] || [ "$prefix" = "/" ]; then
-  echo "Refusing to install into $prefix" >&2
+  note "Refusing to install into $prefix"
   exit 1
 fi
+good "Files will live in $prefix"
 
+step "Choose a port"
+note "The control plane calls this port. 4001 is the default stored for a machine."
+note "Pick another number when 4001 is already taken, and save that number later."
 port=""
 while [ -z "$port" ]; do
-  candidate=$(ask "HTTP port for the agent" "4001")
+  candidate=$(ask "HTTP port" "4001")
   case $candidate in
     ''|*[!0-9]*)
-      echo "Enter a number from 1 to 65535."
+      note "Enter a number from 1 to 65535."
       continue
       ;;
   esac
   if [ "$candidate" -lt 1 ] || [ "$candidate" -gt 65535 ]; then
-    echo "Enter a number from 1 to 65535."
+    note "Enter a number from 1 to 65535."
     continue
   fi
   if command -v ss >/dev/null 2>&1 && ss -lnt | awk '{print $4}' | grep -Eq "(^|:)${candidate}$"; then
-    echo "Port $candidate is already in use."
-    printf 'Pick a different port? [Y/n]: '
+    note "Port $candidate is already in use."
+    printf '  Pick a different port? [Y/n] '
     read -r again
     case $again in
       n|N)
-        echo "Free port $candidate, or rerun and choose another." >&2
+        note "Free port $candidate, or rerun and choose another."
         exit 1
         ;;
     esac
@@ -86,31 +129,46 @@ while [ -z "$port" ]; do
   fi
   port=$candidate
 done
+good "The agent will listen on port $port."
 
-user=$(ask "Basic-auth username" "agent")
-printf 'Basic-auth password. It must match ALLGREEN_PASSWORD on the control plane.\n'
-printf 'Leave empty to generate one: '
+step "Choose a login"
+note "The control plane signs in with this username and password."
+note "The password must be the same value as ALLGREEN_PASSWORD on the control plane."
+user=$(ask "Username" "agent")
+printf '  Password. Leave empty to generate one: ' >&2
 read -r password
 generated=0
 if [ -z "$password" ]; then
   if ! command -v openssl >/dev/null 2>&1; then
-    echo "openssl is required to generate a password. Type one instead." >&2
+    note "openssl is required to generate a password. Type one instead."
     exit 1
   fi
   password=$(openssl rand -hex 24)
   generated=1
+  good "A password was generated. It is shown once after installation."
+else
+  good "Using the password you typed."
 fi
 
-echo
-echo "Files:    $prefix"
-echo "Port:     $port"
-echo "Username: $user"
-printf 'Install and start the agent? [Y/n]: '
+step "Confirm"
+printf '\n'
+printf '  Directory  %s\n' "$prefix"
+printf '  Port       %s\n' "$port"
+printf '  Username   %s\n' "$user"
+printf '  Password   %s\n' "$([ "$generated" -eq 1 ] && printf 'generated' || printf 'the one you typed')"
+printf '\n'
+printf '  Install the files and start the agent? [Y/n] '
 read -r go
 case $go in
-  n|N) echo "Cancelled."; exit 0 ;;
+  n|N)
+    printf '\n'
+    note "Cancelled. Nothing was written."
+    exit 0
+    ;;
 esac
 
+step "Install and start"
+note "Copying scripts to $prefix"
 mkdir -p "$prefix/scripts" /etc/allgreen
 cp "$SRC/start.sh" "$prefix/start.sh"
 cp "$SRC/scripts/." "$prefix/scripts/"
@@ -124,6 +182,7 @@ umask 077
   printf 'ALLGREEN_AGENT_PORT=%s\n' "$port"
 } > /etc/allgreen/agent.env
 chmod 600 /etc/allgreen/agent.env
+good "Saved /etc/allgreen/agent.env (readable only by root)."
 
 cat > /etc/systemd/system/allgreen-agent.service <<EOF
 [Unit]
@@ -139,6 +198,7 @@ Restart=on-failure
 WantedBy=multi-user.target
 EOF
 
+note "Starting allgreen-agent."
 systemctl daemon-reload
 systemctl enable --now allgreen-agent
 systemctl --no-pager --full status allgreen-agent || true
@@ -146,15 +206,20 @@ systemctl --no-pager --full status allgreen-agent || true
 host_ip=$(hostname -I 2>/dev/null | awk '{print $1}')
 [ -n "$host_ip" ] || host_ip="THIS_MACHINE_IP"
 
-echo
-echo "The agent is installed."
+printf '\n%sThe agent is running%s\n' "$bold" "$reset"
+printf '\n'
 if [ "$generated" -eq 1 ]; then
-  echo "Generated password: $password"
-  echo "Use this same value as ALLGREEN_PASSWORD on the control plane, or edit /etc/allgreen/agent.env and run: systemctl restart allgreen-agent"
+  printf '  Password  %s%s%s\n' "$bold" "$password" "$reset"
+  note "Put this same value in ALLGREEN_PASSWORD on the control plane."
+  note "Or edit /etc/allgreen/agent.env and run: systemctl restart allgreen-agent"
+  printf '\n'
 fi
-echo
-echo "In the control-plane database allgreen, store this port on the machine row:"
-echo "  INSERT INTO machine (ip, name, agent_port)"
-echo "  VALUES ('$host_ip', 'name', $port)"
-echo "  ON CONFLICT (ip) DO UPDATE SET agent_port = EXCLUDED.agent_port;"
-echo "agent_port defaults to 4001. Set it when this machine listens on another port."
+note "Next, tell the control plane which port this machine uses."
+note "In the allgreen database:"
+printf '\n'
+printf '  INSERT INTO machine (ip, name, agent_port)\n'
+printf '  VALUES ('"'"'%s'"'"', '"'"'name'"'"', %s)\n' "$host_ip" "$port"
+printf '  ON CONFLICT (ip) DO UPDATE SET agent_port = EXCLUDED.agent_port;\n'
+printf '\n'
+note "Port 4001 is already the default. Run the SQL when this machine uses another port."
+printf '\n'

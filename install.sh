@@ -5,38 +5,79 @@ set -eu
 
 RAW="${ALLGREEN_RAW:-https://raw.githubusercontent.com/itskovichanton/allgreen/master}"
 
+if [ -t 1 ]; then
+  bold=$(printf '\033[1m')
+  green=$(printf '\033[32m')
+  dim=$(printf '\033[2m')
+  reset=$(printf '\033[0m')
+else
+  bold=""
+  green=""
+  dim=""
+  reset=""
+fi
+
+step_n=0
+step() {
+  step_n=$((step_n + 1))
+  printf '\n%sStep %s%s  %s\n' "$bold" "$step_n" "$reset" "$1"
+}
+note() {
+  printf '  %s\n' "$1"
+}
+good() {
+  printf '  %s%s%s\n' "$green" "$1" "$reset"
+}
+
+printf '\n%sAllgreen%s\n' "$bold" "$reset"
+printf '%sControl plane installer%s\n' "$dim" "$reset"
+printf '\n'
+printf 'Welcome. This starts the Allgreen web UI and APIs with Docker.\n'
+printf 'It does not install the agent. That is a separate step on each machine.\n'
+printf '\n'
+printf 'You can press Enter to accept a suggestion shown in brackets.\n'
+printf 'A second run in this directory keeps the passwords already saved.\n'
+
+step "Check this machine"
 if ! command -v docker >/dev/null 2>&1; then
-  echo "Install Docker, then run this again." >&2
+  note "Docker is not installed."
+  note "Install Docker, then run this again."
   exit 1
 fi
+good "Docker is installed."
 if docker compose version >/dev/null 2>&1; then
   compose() { docker compose "$@"; }
+  good "Docker Compose is installed."
 elif command -v docker-compose >/dev/null 2>&1; then
   compose() { docker-compose "$@"; }
+  good "Found the docker-compose command."
 else
-  echo "Docker is installed, but Compose is not." >&2
-  echo "Install it, then run this again. On Debian or Ubuntu:" >&2
-  echo "  apt-get update && apt-get install -y docker-compose-plugin" >&2
-  echo "Older machines can use the docker-compose command instead of docker compose." >&2
+  note "Docker is installed, but Compose is not."
+  note "Install it, then run this again. On Debian or Ubuntu:"
+  note "  apt-get update && apt-get install -y docker-compose-plugin"
+  note "Older machines can use the docker-compose command instead of docker compose."
   exit 1
 fi
 if ! command -v openssl >/dev/null 2>&1; then
-  echo "openssl is required to generate passwords." >&2
+  note "openssl is required to generate passwords."
   exit 1
 fi
 if ! command -v curl >/dev/null 2>&1; then
-  echo "curl is required to download docker-compose.yml." >&2
+  note "curl is required to download docker-compose.yml."
   exit 1
 fi
+good "openssl and curl are installed."
 
+step "Choose a directory"
 if [ -f docker-compose.yml ]; then
-  echo "Using docker-compose.yml in $(pwd)"
+  good "Using docker-compose.yml in $(pwd)"
 else
   dest="${ALLGREEN_DIR:-$(pwd)/allgreen}"
   mkdir -p "$dest"
   cd "$dest"
-  echo "Downloading docker-compose.yml into $dest"
+  note "Downloading docker-compose.yml into $dest"
   curl -fsSL "$RAW/docker-compose.yml" -o docker-compose.yml
+  good "Saved docker-compose.yml."
 fi
 
 if [ ! -f .env ]; then
@@ -74,15 +115,6 @@ fill_empty() {
   mv "$tmp" .env
 }
 
-# The sign-in keypad only accepts digits.
-pin=$(od -An -N4 -tu4 /dev/urandom | tr -d ' ')
-pin=$((pin % 900000 + 100000))
-
-fill_empty ALLGREEN_PASSWORD "$(openssl rand -hex 24)"
-fill_empty ALLGREEN_ADMIN_PIN "$pin"
-fill_empty JWT_SECRET "$(openssl rand -hex 24)"
-fill_empty GLITCHTIP_SECRET_KEY "$(openssl rand -hex 24)"
-
 env_get() {
   awk -F= -v k="$1" '$1==k {print substr($0, index($0,"=")+1); exit}' .env
 }
@@ -90,7 +122,7 @@ env_get() {
 ask_yes() {
   prompt=$1
   default=$2
-  printf '%s [%s]: ' "$prompt" "$default"
+  printf '  %s [%s] ' "$prompt" "$default"
   read -r reply || reply=""
   if [ -z "$reply" ]; then
     reply=$default
@@ -104,7 +136,7 @@ ask_yes() {
 ask_value() {
   prompt=$1
   default=$2
-  printf '%s [%s]: ' "$prompt" "$default"
+  printf '  %s [%s] ' "$prompt" "$default" >&2
   read -r reply || reply=""
   if [ -z "$reply" ]; then
     printf '%s' "$default"
@@ -119,17 +151,36 @@ published_port() {
   printf '%s' "$ports" | sed -n 's/.*:\([0-9][0-9]*\)->'"$inner"'.*/\1/p' | head -1
 }
 
+step "Save passwords"
+# The sign-in keypad only accepts digits.
+had_pin=$(env_get ALLGREEN_ADMIN_PIN)
+pin=$(od -An -N4 -tu4 /dev/urandom | tr -d ' ')
+pin=$((pin % 900000 + 100000))
+
+fill_empty ALLGREEN_PASSWORD "$(openssl rand -hex 24)"
+fill_empty ALLGREEN_ADMIN_PIN "$pin"
+fill_empty JWT_SECRET "$(openssl rand -hex 24)"
+fill_empty GLITCHTIP_SECRET_KEY "$(openssl rand -hex 24)"
+if [ -n "$had_pin" ]; then
+  good "Keeping the password and PIN already in .env."
+else
+  good "Generated a password and an admin PIN. They are stored in .env."
+  note "The PIN is shown once at the end. The password is not printed."
+fi
+
 choices=$(env_get INSTALL_CHOICES_DONE)
 if [ "$choices" != 1 ]; then
   use_pg=1
   use_redis=1
   use_glitchtip=1
   use_rabbit=0
+  step "Look at what is already running"
   if [ -t 0 ]; then
-    echo
-    echo "Already running containers can be reused. Press Enter to accept the suggestion."
-    echo "A container is offered only when its port is published on this machine."
-    echo
+    note "If Postgres, Redis, RabbitMQ, or GlitchTip is already running"
+    note "and its port is published, you can use that container."
+    note "Press Enter to accept the suggestion."
+    printf '\n'
+    offered=0
     ps_file=$(mktemp)
     docker ps --format '{{.Names}}|{{.Image}}|{{.Ports}}' > "$ps_file"
     while IFS= read -r line || [ -n "$line" ]; do
@@ -152,9 +203,11 @@ if [ "$choices" != 1 ]; then
       [ -z "$kind" ] && continue
       host_port=$(published_port "$ports" "$inner")
       if [ -z "$host_port" ]; then
-        echo "$name ($image) is running, but its port is not published. Allgreen will not attach to it."
+        note "$name ($image) is running, but its port is not published."
+        note "Allgreen cannot reach it, so a new one will be used if needed."
         continue
       fi
+      offered=1
       case $kind in
         GlitchTip) suggest=Y ;;
         RabbitMQ) suggest=Y ;;
@@ -167,61 +220,80 @@ if [ "$choices" != 1 ]; then
             use_glitchtip=0
             fill_empty PUBLIC_SENTRY_URL "http://127.0.0.1:$host_port"
             fill_empty GLITCHTIP_DOMAIN "http://127.0.0.1:$host_port"
+            good "Errors will open at http://127.0.0.1:$host_port"
             ;;
           RabbitMQ)
             use_rabbit=1
+            note "The API reaches this broker as host.docker.internal."
             rabbit_user=$(ask_value "RabbitMQ user" "guest")
             rabbit_pass=$(ask_value "RabbitMQ password" "guest")
             fill_empty RABBIT_HOST "host.docker.internal"
             fill_empty RABBIT_PORT "$host_port"
             fill_empty RABBIT_USER "$rabbit_user"
             fill_empty RABBIT_PASSWORD "$rabbit_pass"
+            good "The error queue will use $name."
             ;;
           Postgres)
             use_pg=0
-            pg_user=$(ask_value "Postgres user (must be allowed to create databases)" "postgres")
-            printf 'Postgres password: '
+            note "This user must be allowed to create databases."
+            pg_user=$(ask_value "Postgres user" "postgres")
+            printf '  Postgres password: ' >&2
             read -r pg_pass || pg_pass=""
             fill_empty PGHOST "host.docker.internal"
             fill_empty PGPORT "$host_port"
             fill_empty PGUSER "$pg_user"
             fill_empty PGPASSWORD "$pg_pass"
+            good "Databases will be created on $name."
             ;;
           Redis)
             use_redis=0
             fill_empty REDIS_HOST "host.docker.internal"
             fill_empty REDIS_PORT "$host_port"
-            echo "Allgreen uses Redis database 0 on that server."
+            note "Allgreen uses Redis database 0 on that server."
+            good "Alerts will use $name."
             ;;
         esac
+      else
+        note "Allgreen will not use $name."
       fi
     done < "$ps_file"
     rm -f "$ps_file"
+    if [ "$offered" -eq 0 ]; then
+      note "No published Postgres, Redis, RabbitMQ, or GlitchTip was found."
+    fi
     if [ "$use_rabbit" -eq 0 ]; then
-      if ask_yes "Start a new RabbitMQ for the error queue? Without it, error collection stays off." "N"; then
+      printf '\n'
+      note "RabbitMQ is only the error queue. Allgreen works without it."
+      if ask_yes "Start a new RabbitMQ container for that queue?" "N"; then
         use_rabbit=1
         fill_empty RABBIT_HOST "rabbitmq"
         fill_empty RABBIT_PORT "5672"
         fill_empty RABBIT_USER "allgreen"
         fill_empty RABBIT_PASSWORD "$(env_get ALLGREEN_PASSWORD)"
+        good "A RabbitMQ container will start on the Compose network. Its ports stay private."
+      else
+        note "Error collection stays off. You can set RABBIT_HOST in .env later."
       fi
     fi
   else
-    echo "No terminal, so existing containers are not offered."
-    echo "Allgreen will start its own Postgres, Redis, and GlitchTip. RabbitMQ stays off."
-    echo "Run sh install.sh from a terminal to choose containers that are already running."
+    note "This run has no terminal, so existing containers are not offered."
+    note "Allgreen will start its own Postgres, Redis, and GlitchTip."
+    note "RabbitMQ stays off. Run sh install.sh in a terminal to choose."
   fi
   if [ "$use_glitchtip" -eq 1 ] && docker ps --format '{{.Ports}}' 2>/dev/null | grep -q ':8000->'; then
     fill_empty GLITCHTIP_PORT 8001
     fill_empty GLITCHTIP_DOMAIN "http://127.0.0.1:8001"
     fill_empty PUBLIC_SENTRY_URL "http://127.0.0.1:8001"
-    echo "Port 8000 is already in use. Allgreen GlitchTip will listen on 8001."
+    note "Port 8000 is already in use, so GlitchTip will listen on 8001."
   fi
   fill_empty USE_BUNDLED_POSTGRES "$use_pg"
   fill_empty USE_BUNDLED_REDIS "$use_redis"
   fill_empty USE_BUNDLED_GLITCHTIP "$use_glitchtip"
   fill_empty USE_BUNDLED_RABBIT "$use_rabbit"
   fill_empty INSTALL_CHOICES_DONE 1
+else
+  step "Use the choices from last time"
+  good "Saved in .env. Delete INSTALL_CHOICES_DONE from .env to be asked again."
 fi
 
 use_pg=$(env_get USE_BUNDLED_POSTGRES)
@@ -242,13 +314,29 @@ if [ "$use_rabbit" = 1 ] && [ "$(env_get RABBIT_HOST)" = "rabbitmq" ]; then
   services="$services rabbitmq"
 fi
 
+step "Download images and start"
+note "Starting:"
+for service in $services; do
+  note "  $service"
+done
+printf '\n'
+note "Downloading images. The first run can take a few minutes."
 compose pull $services
+printf '\n'
+note "Starting the containers."
 compose up -d $services
 
-admin_pin=$(awk -F= '$1=="ALLGREEN_ADMIN_PIN" {print substr($0, index($0,"=")+1)}' .env)
-printf '\nAllgreen is up.\n'
-printf 'Open http://localhost:3000\n'
-printf 'Username: admin\n'
-printf 'PIN: %s\n' "$admin_pin"
-printf 'This directory holds docker-compose.yml and .env. Passwords stay in .env.\n'
-printf 'The agent on each machine uses ALLGREEN_PASSWORD.\n'
+admin_pin=$(env_get ALLGREEN_ADMIN_PIN)
+sentry=$(env_get PUBLIC_SENTRY_URL)
+printf '\n%sAllgreen is ready%s\n' "$bold" "$reset"
+printf '\n'
+printf '  Open      %shttp://localhost:3000%s\n' "$green" "$reset"
+printf '  Username  admin\n'
+printf '  PIN       %s%s%s\n' "$bold" "$admin_pin" "$reset"
+if [ -n "$sentry" ]; then
+  printf '  Errors    %s\n' "$sentry"
+fi
+printf '\n'
+note "Passwords stay in .env in $(pwd). They are not printed."
+note "Each machine agent must use the same ALLGREEN_PASSWORD."
+printf '\n'

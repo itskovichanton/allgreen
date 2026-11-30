@@ -13,6 +13,14 @@ if ! command -v make >/dev/null 2>&1; then
 fi
 
 user=$(docker info 2>/dev/null | awk -F': ' '/^ Username:/ {print $2}')
+if [ -z "$user" ] && [ -f "$HOME/.docker/config.json" ]; then
+  store=$(sed -n 's/.*"credsStore"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$HOME/.docker/config.json")
+  if [ -n "$store" ] && command -v "docker-credential-$store" >/dev/null 2>&1; then
+    creds=$(printf '%s' 'https://index.docker.io/v1/' | "docker-credential-$store" get 2>/dev/null || true)
+    user=$(printf '%s' "$creds" | sed -n 's/.*"Username"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+    unset creds
+  fi
+fi
 if [ -z "$user" ]; then
   echo "Docker Hub is not logged in. Run: docker login" >&2
   echo "Use the account that owns the monako9255/allgreen-* repositories." >&2
