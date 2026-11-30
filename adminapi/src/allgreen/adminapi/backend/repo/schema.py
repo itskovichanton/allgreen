@@ -91,11 +91,11 @@ class UserM(BaseModel):
     deleted_at = DateTimeField(null=True)
     email = CharField(unique=True)
     name = CharField()
-    password = CharField()
     role = CharField(null=True)
     status = ForeignKeyField(column_name='status_id', constraints=[SQL("DEFAULT 1")], field='id', model=DictUserStatusM)
     username = CharField(unique=True)
     telegram_username = CharField(null=True, unique=True)
+    telegram_chat_id = BigIntegerField(null=True)
 
     @staticmethod
     def get_public_fields():
@@ -104,6 +104,16 @@ class UserM(BaseModel):
 
     class Meta:
         table_name = 'user'
+
+
+class UserMachineRolesM(BaseModel):
+    ip = CharField()
+    user_id = IntegerField(null=True)
+    user_role = CharField()
+
+    class Meta:
+        table_name = 'user_machine_roles'
+        primary_key = False
 
 
 class UserPermissionM(BaseModel):

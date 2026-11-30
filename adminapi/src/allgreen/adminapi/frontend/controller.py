@@ -9,6 +9,7 @@ from src.allgreen.adminapi.backend.usecase.get_commons import GetCommonsUseCase
 from src.allgreen.adminapi.backend.usecase.get_machine_team import GetMachineTeamUseCase
 from src.allgreen.adminapi.backend.usecase.get_service_team import GetServiceTeamUseCase
 from src.allgreen.adminapi.backend.usecase.get_user import GetUserUseCase
+from src.allgreen.adminapi.backend.usecase.manage_users import ManageUsersUseCase
 from src.allgreen.adminapi.backend.usecase.quick_access import QuickAccessUseCase
 from src.allgreen.adminapi.backend.usecase.search_deploys import SearchDeploysUseCase
 from src.allgreen.adminapi.backend.usecase.search_services import SearchServicesUseCase
@@ -27,6 +28,7 @@ class Controller:
     execute_deploy_action_uc: ExecuteDeployActionUseCase
     quick_access_uc: QuickAccessUseCase
     get_user_uc: GetUserUseCase
+    manage_users_uc: ManageUsersUseCase
 
     async def get_commons(self, caller: Caller):
         return await self.action_runner.run(self.get_commons_uc.get,
@@ -75,6 +77,51 @@ class Controller:
             return self.quick_access_uc.check_pin(username, pin)
 
         return await self.action_runner.run(exec)
+
+    async def me(self, caller: Caller):
+        return await self.action_runner.run(self.manage_users_uc.me,
+                                            call={"session": caller.session}, unbox_call=True)
+
+    async def user_catalog(self, caller: Caller):
+        return await self.action_runner.run(self.manage_users_uc.catalog,
+                                            call={"session": caller.session}, unbox_call=True)
+
+    async def list_users(self, caller: Caller):
+        return await self.action_runner.run(self.manage_users_uc.list_users,
+                                            call={"session": caller.session}, unbox_call=True)
+
+    async def create_user(self, caller: Caller, body: dict):
+        return await self.action_runner.run(self.manage_users_uc.create_user,
+                                            call={"session": caller.session, "body": body}, unbox_call=True)
+
+    async def update_user(self, caller: Caller, body: dict):
+        return await self.action_runner.run(self.manage_users_uc.update_user,
+                                            call={"session": caller.session, "body": body}, unbox_call=True)
+
+    async def delete_user(self, caller: Caller, user_id: int):
+        return await self.action_runner.run(self.manage_users_uc.delete_user,
+                                            call={"session": caller.session, "user_id": user_id}, unbox_call=True)
+
+    async def telegram_verify(self, caller: Caller, telegram_username: str, chat_id: int):
+        return await self.action_runner.run(
+            self.manage_users_uc.telegram_verify,
+            call={"session": caller.session, "telegram_username": telegram_username, "chat_id": chat_id},
+            unbox_call=True,
+        )
+
+    async def telegram_reset_pin(self, caller: Caller, telegram_username: str):
+        return await self.action_runner.run(
+            self.manage_users_uc.telegram_reset_pin,
+            call={"session": caller.session, "telegram_username": telegram_username},
+            unbox_call=True,
+        )
+
+    async def telegram_daily_pins(self, caller: Caller):
+        return await self.action_runner.run(
+            self.manage_users_uc.telegram_daily_pins,
+            call={"session": caller.session},
+            unbox_call=True,
+        )
 
     async def validate_token(self, token: str):
         def exec(arg):

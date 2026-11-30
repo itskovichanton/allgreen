@@ -102,6 +102,48 @@ class Server:
             return self.presenter.present(
                 await self.controller.search_deploys(caller=get_caller_from_request(request), **kwargs))
 
+        @self.fast_api.get("/user/me")
+        async def user_me(request: Request):
+            return self.presenter.present(await self.controller.me(get_caller_from_request(request)))
+
+        @self.fast_api.get("/user/catalog")
+        async def user_catalog(request: Request):
+            return self.presenter.present(await self.controller.user_catalog(get_caller_from_request(request)))
+
+        @self.fast_api.post("/user/search")
+        async def user_search(request: Request):
+            return self.presenter.present(await self.controller.list_users(get_caller_from_request(request)))
+
+        @self.fast_api.post("/user/create")
+        async def user_create(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.create_user(get_caller_from_request(request), body))
+
+        @self.fast_api.post("/user/update")
+        async def user_update(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.update_user(get_caller_from_request(request), body))
+
+        @self.fast_api.post("/user/delete")
+        async def user_delete(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.delete_user(get_caller_from_request(request), body.get("id")))
+
+        @self.fast_api.post("/telegram/verify")
+        async def telegram_verify(request: Request, body: dict = Body(...)):
+            return self.presenter.present(await self.controller.telegram_verify(
+                get_caller_from_request(request), body.get("telegram_username"), body.get("chat_id")))
+
+        @self.fast_api.post("/telegram/reset-pin")
+        async def telegram_reset_pin(request: Request, body: dict = Body(...)):
+            return self.presenter.present(await self.controller.telegram_reset_pin(
+                get_caller_from_request(request), body.get("telegram_username")))
+
+        @self.fast_api.post("/telegram/daily-pins")
+        async def telegram_daily_pins(request: Request):
+            return self.presenter.present(
+                await self.controller.telegram_daily_pins(get_caller_from_request(request)))
+
         @self.fast_api.get("/user")
         async def get_user(request: Request, id: int):
             return self.presenter.present(

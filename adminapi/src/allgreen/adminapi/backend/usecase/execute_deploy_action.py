@@ -5,7 +5,14 @@ from src.mybootstrap_pyauth_itskovichanton.entities import Session
 from src.mybootstrap_pyauth_itskovichanton.frontend.controller import GetUserAction
 
 from src.allgreen.adminapi.backend.apis.service_api import ServiceApi
-from src.allgreen.adminapi.backend.entity.common import Deploy, Machine, USER_PERMISSION_OPERATE_DEPLOYS
+from src.mybootstrap_mvc_itskovichanton.exceptions import CoreException
+
+from src.allgreen.adminapi.backend.entity.common import (
+    Deploy,
+    Machine,
+    USER_PERMISSION_OPERATE_DEPLOYS,
+    USER_PERMISSION_SERVICE_ACTIONS,
+)
 from src.allgreen.adminapi.backend.repo.service import ServiceRepo
 from src.allgreen.adminapi.backend.usecase.check_account_permission import CheckAccountPermissionUseCase
 
@@ -25,5 +32,8 @@ class ExecuteDeployActionUseCaseImpl(ExecuteDeployActionUseCase):
 
     def execute(self, session: Session, deploy: Deploy | str, action: str, machine: Machine | str):
         session = self.get_user_action.run(session)
-        self.check_permissions_uc.check_permission(session, USER_PERMISSION_OPERATE_DEPLOYS)
+        try:
+            self.check_permissions_uc.check_permission(session, USER_PERMISSION_SERVICE_ACTIONS)
+        except CoreException:
+            self.check_permissions_uc.check_permission(session, USER_PERMISSION_OPERATE_DEPLOYS)
         return self.service_api.execute_action_on_deploy(deploy, action, machine)

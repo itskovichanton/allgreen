@@ -14,6 +14,7 @@ const props = withDefaults(defineProps<{
 })
 
 const { logout } = useAuth()
+const { can, canSettings } = useAccess()
 const route = useRoute()
 const infoSectionActive = computed(() => route.path === '/service-info' || route.path.startsWith('/service-info/'))
 
@@ -72,6 +73,14 @@ onUnmounted(() => {
                         <div v-if="props.userRole" class="user-role">{{ props.userRole }}</div>
                     </div>
                     <div v-show="userMenuOpen" class="user-dropdown">
+                        <NuxtLink
+                            v-if="canSettings"
+                            to="/settings"
+                            class="user-dropdown-item"
+                            @click="closeUserMenu"
+                        >
+                            Settings
+                        </NuxtLink>
                         <button type="button" class="user-dropdown-item" @click="onLogout">
                             Sign out
                         </button>
@@ -97,9 +106,9 @@ onUnmounted(() => {
                 </span>
             </div>
             <nav class="app-nav" aria-label="Sections">
-                <NuxtLink to="/" class="app-nav-link">Service health</NuxtLink>
+                <NuxtLink v-if="can('read_health')" to="/" class="app-nav-link">Service health</NuxtLink>
                 <NuxtLink to="/service-info" class="app-nav-link" :class="{ 'app-nav-link--current': infoSectionActive }">Service info</NuxtLink>
-                <NuxtLink to="/links" class="app-nav-link">Links</NuxtLink>
+                <NuxtLink v-if="can('links_health')" to="/links" class="app-nav-link">Links</NuxtLink>
             </nav>
         </div>
     </header>
@@ -202,6 +211,8 @@ onUnmounted(() => {
 
 .user-dropdown-item {
     display: block;
+    text-decoration: none;
+    box-sizing: border-box;
     width: 100%;
     padding: 0.55rem 1rem;
     font-size: 0.875rem;

@@ -122,6 +122,19 @@ export function normalizeServerUrl(raw: string): string {
     return url.replace(/\/$/, '')
 }
 
+/** The sign-in field is the service API. The catalog API is the same host on 8082. */
+export function pairedAdminUrl(serviceUrl: string): string {
+    const normalized = normalizeServerUrl(serviceUrl)
+    if (!normalized) return ''
+    try {
+        const url = new URL(normalized)
+        if (url.port === '8081') url.port = '8082'
+        return url.toString().replace(/\/$/, '')
+    } catch {
+        return ''
+    }
+}
+
 function persistCustomUrl(service: ApiService, url: string) {
     const state = stateFor(service)
     state.customBaseUrl.value = url

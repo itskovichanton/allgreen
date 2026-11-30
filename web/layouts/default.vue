@@ -1,10 +1,25 @@
 <script setup lang="ts">
 const route = useRoute()
 const { isAuthenticated, login: authLogin, userInfo, authReady } = useAuth()
+const { load: loadAccess, can, loaded: accessLoaded } = useAccess()
 const headerChrome = useHeaderChrome()
 const { startProjectsWatch, stopProjectsWatch } = useProjects()
 
 const serviceInfoPage = computed(() => route.path === '/service-info' || route.path.startsWith('/service-info/'))
+
+watch(isAuthenticated, (authenticated) => {
+    if (authenticated) loadAccess()
+}, { immediate: true })
+
+watch(
+    [accessLoaded, () => route.path, isAuthenticated],
+    () => {
+        if (!isAuthenticated.value || !accessLoaded.value) return
+        if (route.path === '/' && !can('read_health')) navigateTo('/service-info')
+        if (route.path.startsWith('/links') && !can('links_health')) navigateTo('/service-info')
+    },
+    { immediate: true },
+)
 
 watch(
     [isAuthenticated, serviceInfoPage],

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 const { lastUsername } = useAuth()
 const { serverUrls, preferenceIndex, customBaseUrl, setSelectedServer } = useApiBaseUrl()
-const { setApiPreference: setAdminPreference } = useApiBaseUrl('admin')
+const { setApiPreference: setAdminPreference, setSelectedServer: setAdminServer } = useApiBaseUrl('admin')
 const username = ref(lastUsername?.value ?? '')
 const pin = ref('')
 const serverChoice = ref(customBaseUrl.value ? 'custom' : String(preferenceIndex.value))
@@ -47,8 +47,10 @@ function submit() {
     const server = chosenServer.value
     if (!u || !p || !server) return
     setSelectedServer(server)
-    const reservedIndex = serverUrls.value.indexOf(normalizeServerUrl(server))
+    const normalized = normalizeServerUrl(server)
+    const reservedIndex = serverUrls.value.indexOf(normalized)
     if (reservedIndex >= 0) setAdminPreference(reservedIndex)
+    else setAdminServer(pairedAdminUrl(normalized))
     emit('submit', { username: u, password: p })
 }
 </script>

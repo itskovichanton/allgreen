@@ -18,7 +18,7 @@ from src.mybootstrap_ioc_itskovichanton.ioc import bean
 from telegram import Bot, Update, Message, Chat
 from telegram.constants import ParseMode
 from telegram.error import NetworkError, RetryAfter, TimedOut
-from telegram.ext import ContextTypes, Application, CallbackQueryHandler, CommandHandler
+from telegram.ext import ContextTypes, Application, CallbackQueryHandler, CommandHandler, MessageHandler, filters
 from telegram.helpers import escape_markdown
 from telegram.request import HTTPXRequest
 
@@ -76,6 +76,12 @@ class TelegramBotClient(Protocol):
         ...
 
     def add_command_handler(self, command, handler):
+        ...
+
+    def add_message_handler(self, handler):
+        ...
+
+    async def send_dm(self, chat_id: int, text: str):
         ...
 
 
@@ -245,6 +251,22 @@ class TelegramBotClientImpl(TelegramBotClient):
         if self._application is None:
             return
         self._application.add_handler(CommandHandler(command, handler))
+
+    def add_message_handler(self, handler):
+        if self._application is None:
+            return
+        self._application.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT, handler))
+
+    async def send_dm(self, chat_id: int, text: str):
+        if self._bot is None or not chat_id:
+            return None
+        return await self._telegram(lambda: self._bot.send_message(chat_id=int(chat_id), text=text))
+
+    def send_dm_blocking(self, chat_id: int, text: str):
+        if self._bot is None or not chat_id or self._loop is None:
+            return None
+        future = asyncio.run_coroutine_threadsafe(self.send_dm(chat_id, text), self._loop)
+        return future.result(timeout=60)
 
     @threaded
     def _start_polling(self):

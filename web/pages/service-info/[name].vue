@@ -6,6 +6,7 @@ const route = useRoute()
 const serviceName = computed(() => decodeURIComponent(String(route.params.name ?? '')))
 const { detail, files, downloading, isLoading, isRefreshing, hasLoadError, notFound, pendingAction, load, runAction, downloadFile } = useServiceDetail(serviceName)
 const headerChrome = useHeaderChrome()
+const { can } = useAccess()
 
 useHead(computed(() => ({
     title: detail.value?.title || serviceName.value || 'Service',
@@ -230,6 +231,7 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                     <a class="text-link" :href="detail.sentryUrl" target="_blank" rel="noopener noreferrer">sentry</a>
                 </p>
 
+                <template v-if="can('service_actions')">
                 <h2 class="side-title">Actions</h2>
                 <div class="action-buttons">
                     <button
@@ -253,6 +255,7 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                         stop
                     </button>
                 </div>
+                </template>
 
                 <h2 class="side-title">Runtime</h2>
                 <p class="line">

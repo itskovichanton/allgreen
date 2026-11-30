@@ -138,6 +138,13 @@ def alerts() -> dict:
             "polling": True,
         },
         "redis": redis(),
+        "adminapi": {
+            "url": env("ADMINAPI_URL", "http://adminapi:8082"),
+            "s2s": {
+                "username": env("ADMINAPI_AUTH_USER", "adminapi"),
+                "password": env("ADMINAPI_AUTH_PASSWORD", "allgreen"),
+            },
+        },
         "infra": infra(),
         "dev": {},
         "prod": {},

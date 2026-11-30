@@ -1,0 +1,45 @@
+const permissions = ref<string[]>([])
+const loaded = ref(false)
+
+const EVERY_UI_PERMISSION = [
+    'service_actions',
+    'user_read',
+    'user_cu',
+    'user_delete',
+    'read_health',
+    'links_health',
+]
+
+export function useAccess() {
+    const { fetchAdmin } = useAdminApi()
+    const { isAuthenticated } = useAuth()
+
+    function can(name: string) {
+        return permissions.value.includes(name)
+    }
+
+    const canSettings = computed(() => can('user_read') || can('user_cu') || can('user_delete'))
+
+    async function load() {
+        if (!isAuthenticated.value) {
+            permissions.value = []
+            loaded.value = false
+            return
+        }
+        try {
+            const response = await fetchAdmin('/user/me')
+            const json = await response.json().catch(() => ({}))
+            if (response.status === 404) {
+                permissions.value = [...EVERY_UI_PERMISSION]
+            } else {
+                const names = json?.result?.permissions
+                permissions.value = Array.isArray(names) ? names : []
+            }
+        } catch {
+            permissions.value = []
+        }
+        loaded.value = true
+    }
+
+    return { permissions, loaded, can, canSettings, load }
+}
