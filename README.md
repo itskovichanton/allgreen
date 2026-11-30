@@ -19,11 +19,12 @@ It is not Kubernetes. A deploy is a systemd unit or a Docker container whose nam
 Docker Compose starts Postgres, Redis, the two APIs, the alert service, and the web UI.
 
 ```bash
-docker compose pull
-docker compose up -d
+git clone https://github.com/itskovichanton/allgreen.git && cd allgreen && ./install.sh
 ```
 
-Open http://localhost:3000
+The script writes `.env` with new passwords when that file is missing, pulls the images, and starts the stack. It prints the admin PIN. Sign in at http://localhost:3000 as `admin`. A second run keeps the existing `.env`.
+
+Postgres and the GlitchTip database stay on the Compose network. They are not published on the host. To inspect them from the host, add a gitignored `docker-compose.override.yml` that publishes `5432` only on `127.0.0.1`.
 
 | Port | Process |
 | --- | --- |
@@ -33,20 +34,18 @@ Open http://localhost:3000
 | 8084 | alerts |
 | 8000 | GlitchTip (pulled from Docker Hub, image `glitchtip/glitchtip:7`) |
 
-Postgres, Redis, and the GlitchTip database stay on the Compose network. They are not published on the host.
-
 GlitchTip is the error tracker. Open http://localhost:8000 and create the first organization there. Mail is printed to the GlitchTip logs (`EMAIL_URL=consolemail://`). Set `GLITCHTIP_SECRET_KEY` and `GLITCHTIP_DOMAIN` before exposing port 8000. The web UI links issues to `http://localhost:8000` unless `PUBLIC_SENTRY_URL` is set.
 
-The published images use the demo password `allgreen` for Postgres and for the service-to-service accounts. Change `PGPASSWORD`, `SERVICEAPI_AUTH_PASSWORD`, `ADMINAPI_AUTH_PASSWORD`, `JWT_SECRET`, and `AGENT_PASSWORD` before the ports are reachable from anywhere but your machine.
+`.env` is the only place for passwords. Compose refuses to start when `ALLGREEN_PASSWORD`, `ALLGREEN_ADMIN_PIN`, `JWT_SECRET`, or `GLITCHTIP_SECRET_KEY` is missing. The same `ALLGREEN_PASSWORD` is the Postgres password, the GlitchTip database password, the service-to-service password, and the agent password. Put that agent password in `/etc/allgreen/agent.env` on each machine.
 
 Telegram stays quiet until you set `TELEGRAM_TOKEN` and `TELEGRAM_CHAT_ID`.
 
 Images, for Docker Hub:
 
-- `itskovichanton/allgreen-serviceapi`
-- `itskovichanton/allgreen-adminapi`
-- `itskovichanton/allgreen-alerts`
-- `itskovichanton/allgreen-web`
+- `monako9255/allgreen-serviceapi`
+- `monako9255/allgreen-adminapi`
+- `monako9255/allgreen-alerts`
+- `monako9255/allgreen-web`
 
 Build and push from a machine that has the framework checkout (see below):
 
@@ -95,7 +94,7 @@ Install [shell2http](https://github.com/msoap/shell2http) (MIT, not vendored her
 
 ```bash
 ALLGREEN_AGENT_USER=agent
-ALLGREEN_AGENT_PASSWORD=allgreen
+ALLGREEN_AGENT_PASSWORD=<the ALLGREEN_PASSWORD from .env>
 ALLGREEN_AGENT_PORT=4001
 ```
 

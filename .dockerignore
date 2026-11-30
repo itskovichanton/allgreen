@@ -1,5 +1,9 @@
 .git
 .idea
+**/.env
+.env
+**/config.yml
+docker-compose.override.yml
 .py
 js
 sh

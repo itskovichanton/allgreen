@@ -2,7 +2,8 @@
 -- Identity columns match the source (GENERATED ALWAYS AS IDENTITY).
 -- The old service.cherkizon_service column is deploy_name.
 -- Inserted rows: status id 1 (the user.status_id default; the mapper loads it),
--- the operator account admin / PIN 12345, and every permission for that account.
+-- the operator account admin, and every permission for that account.
+-- The PIN is the psql variable admin_pin (compose passes ALLGREEN_ADMIN_PIN).
 -- PIN login compares quick_access.pin as plain text and requires updated_at.
 
 CREATE TABLE IF NOT EXISTS category (
@@ -121,7 +122,7 @@ WHERE u.username = 'admin'
   );
 
 INSERT INTO quick_access (pin, updated_at, user_id)
-SELECT '12345', now(), id
+SELECT :'admin_pin', now(), id
 FROM "user"
 WHERE username = 'admin'
   AND NOT EXISTS (

@@ -16,7 +16,7 @@ sudo chmod +x /opt/allgreen-agent/start.sh /opt/allgreen-agent/scripts/*
 
 ```bash
 ALLGREEN_AGENT_USER=agent
-ALLGREEN_AGENT_PASSWORD=allgreen
+ALLGREEN_AGENT_PASSWORD=<the ALLGREEN_PASSWORD from the control-plane .env>
 ALLGREEN_AGENT_PORT=4001
 ```
 

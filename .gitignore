@@ -7,6 +7,7 @@ node_modules/
 work/
 config.yml
 .env
+docker-compose.override.yml
 .build/
 .idea/workspace.xml
 .idea/shelf/

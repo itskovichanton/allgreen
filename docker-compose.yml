@@ -3,13 +3,11 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: allgreen
-      POSTGRES_PASSWORD: allgreen
+      POSTGRES_PASSWORD: ${ALLGREEN_PASSWORD:?Set ALLGREEN_PASSWORD in .env}
       POSTGRES_DB: allgreen
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./deploy/postgres/init.sql:/docker-entrypoint-initdb.d/02-admin.sql
-    ports:
-      - "5434:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U allgreen -d allgreen"]
       interval: 5s
@@ -24,6 +22,9 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    environment:
+      PGPASSWORD: ${ALLGREEN_PASSWORD:?Set ALLGREEN_PASSWORD in .env}
+      ALLGREEN_ADMIN_PIN: ${ALLGREEN_ADMIN_PIN:?Set ALLGREEN_ADMIN_PIN in .env}
     volumes:
       - ./deploy/postgres/migrations:/migrations:ro
     restart: "no"
@@ -31,11 +32,11 @@ services:
     command:
       - |
         set -e
-        psql "postgresql://allgreen:allgreen@postgres:5432/allgreen" -v ON_ERROR_STOP=1 -f /migrations/001_allgreen.sql
-        psql "postgresql://allgreen:allgreen@postgres:5432/allgreen_admin" -v ON_ERROR_STOP=1 -f /migrations/002_allgreen_admin.sql
+        psql -h postgres -U allgreen -d allgreen -v ON_ERROR_STOP=1 -f /migrations/001_allgreen.sql
+        psql -h postgres -U allgreen -d allgreen_admin -v ON_ERROR_STOP=1 -v admin_pin="$$ALLGREEN_ADMIN_PIN" -f /migrations/002_allgreen_admin.sql
 
   serviceapi:
-    image: itskovichanton/allgreen-serviceapi:${TAG:-latest}
+    image: monako9255/allgreen-serviceapi:${TAG:-latest}
     build:
       context: .
       dockerfile: deploy/python.Dockerfile
@@ -46,19 +47,19 @@ services:
       PGHOST: postgres
       PGPORT: "5432"
       PGUSER: allgreen
-      PGPASSWORD: allgreen
+      PGPASSWORD: ${ALLGREEN_PASSWORD:?Set ALLGREEN_PASSWORD in .env}
       REDIS_HOST: redis
       REDIS_PORT: "6379"
-      JWT_SECRET: allgreen
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       SERVICEAPI_AUTH_USER: serviceapi
-      SERVICEAPI_AUTH_PASSWORD: allgreen
+      SERVICEAPI_AUTH_PASSWORD: ${ALLGREEN_PASSWORD:?Set ALLGREEN_PASSWORD in .env}
       ADMINAPI_AUTH_USER: adminapi
-      ADMINAPI_AUTH_PASSWORD: allgreen
+      ADMINAPI_AUTH_PASSWORD: ${ALLGREEN_PASSWORD:?Set ALLGREEN_PASSWORD in .env}
       ADMINAPI_URL: http://adminapi:8082
       SERVICEAPI_URL: http://serviceapi:8081
       ALERTS_URL: http://alerts:8084
       AGENT_USER: agent
-      AGENT_PASSWORD: allgreen
+      AGENT_PASSWORD: ${ALLGREEN_PASSWORD:?Set ALLGREEN_PASSWORD in .env}
     ports:
       - "8081:8081"
     depends_on:
@@ -70,7 +71,7 @@ services:
         condition: service_completed_successfully
 
   adminapi:
-    image: itskovichanton/allgreen-adminapi:${TAG:-latest}
+    image: monako9255/allgreen-adminapi:${TAG:-latest}
     build:
       context: .
       dockerfile: deploy/python.Dockerfile
@@ -90,7 +91,7 @@ services:
         condition: service_completed_successfully
 
   alerts:
-    image: itskovichanton/allgreen-alerts:${TAG:-latest}
+    image: monako9255/allgreen-alerts:${TAG:-latest}
     build:
       context: .
       dockerfile: deploy/python.Dockerfile
@@ -108,7 +109,7 @@ services:
         condition: service_started
 
   web:
-    image: itskovichanton/allgreen-web:${TAG:-latest}
+    image: monako9255/allgreen-web:${TAG:-latest}
     build:
       context: ./web
       dockerfile: Dockerfile
@@ -127,12 +128,10 @@ services:
     command: ["postgres", "-c", "max_locks_per_transaction=512"]
     environment:
       POSTGRES_USER: glitchtip
-      POSTGRES_PASSWORD: allgreen
+      POSTGRES_PASSWORD: ${ALLGREEN_PASSWORD:?Set ALLGREEN_PASSWORD in .env}
       POSTGRES_DB: glitchtip
     volumes:
       - glitchtip-pg:/var/lib/postgresql/data
-    ports:
-      - "5433:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U glitchtip -d glitchtip"]
       interval: 5s
@@ -149,9 +148,9 @@ services:
     ports:
       - "8000:8000"
     environment:
-      DATABASE_URL: postgres://glitchtip:allgreen@glitchtip-db:5432/glitchtip
+      DATABASE_URL: postgres://glitchtip:${ALLGREEN_PASSWORD:?Set ALLGREEN_PASSWORD in .env}@glitchtip-db:5432/glitchtip
       VALKEY_URL: redis://redis:6379/1
-      SECRET_KEY: ${GLITCHTIP_SECRET_KEY:-allgreen-glitchtip-change-me}
+      SECRET_KEY: ${GLITCHTIP_SECRET_KEY:?Set GLITCHTIP_SECRET_KEY in .env}
       EMAIL_URL: consolemail://
       GLITCHTIP_DOMAIN: ${GLITCHTIP_DOMAIN:-http://localhost:8000}
       DEFAULT_FROM_EMAIL: allgreen@localhost
