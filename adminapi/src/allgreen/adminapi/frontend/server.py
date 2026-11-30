@@ -102,6 +102,36 @@ class Server:
             return self.presenter.present(
                 await self.controller.search_deploys(caller=get_caller_from_request(request), **kwargs))
 
+        @self.fast_api.get("/settings/telegram")
+        async def get_telegram_settings(request: Request):
+            return self.presenter.present(
+                await self.controller.get_telegram_settings(get_caller_from_request(request)))
+
+        @self.fast_api.post("/settings/telegram")
+        async def save_telegram_settings(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.save_telegram_settings(get_caller_from_request(request), body))
+
+        @self.fast_api.get("/settings/mail")
+        async def get_mail_settings(request: Request):
+            return self.presenter.present(
+                await self.controller.get_mail_settings(get_caller_from_request(request)))
+
+        @self.fast_api.post("/settings/mail")
+        async def save_mail_settings(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.save_mail_settings(get_caller_from_request(request), body))
+
+        @self.fast_api.post("/settings/mail/test")
+        async def send_test_mail(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.send_test_mail(get_caller_from_request(request), body.get("to")))
+
+        @self.fast_api.get("/settings/runtime")
+        async def runtime_settings(request: Request):
+            return self.presenter.present(
+                await self.controller.runtime_settings(get_caller_from_request(request)))
+
         @self.fast_api.get("/user/me")
         async def user_me(request: Request):
             return self.presenter.present(await self.controller.me(get_caller_from_request(request)))

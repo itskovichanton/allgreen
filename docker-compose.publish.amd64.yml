@@ -1,0 +1,18 @@
+# Used only by dockerhub.publish.amd64.sh. One architecture, for an amd64 server.
+services:
+  serviceapi:
+    build:
+      platforms:
+        - linux/amd64
+  adminapi:
+    build:
+      platforms:
+        - linux/amd64
+  alerts:
+    build:
+      platforms:
+        - linux/amd64
+  web:
+    build:
+      platforms:
+        - linux/amd64

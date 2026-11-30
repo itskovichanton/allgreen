@@ -23,6 +23,9 @@ class AdminApi(Protocol):
     def daily_pins(self) -> list:
         ...
 
+    def runtime(self) -> dict:
+        ...
+
 
 @bean(config=("adminapi", _Config, _Config()))
 class AdminApiImpl(AdminApi):
@@ -49,6 +52,10 @@ class AdminApiImpl(AdminApi):
     def daily_pins(self) -> list:
         result = self._result(self._session.post(f"{self.config.url}/telegram/daily-pins", json={}))
         return result if isinstance(result, list) else []
+
+    def runtime(self) -> dict:
+        result = self._result(self._session.get(f"{self.config.url}/settings/runtime"))
+        return result if isinstance(result, dict) else {}
 
     @staticmethod
     def _result(response):

@@ -10,6 +10,7 @@ from src.allgreen.adminapi.backend.usecase.get_machine_team import GetMachineTea
 from src.allgreen.adminapi.backend.usecase.get_service_team import GetServiceTeamUseCase
 from src.allgreen.adminapi.backend.usecase.get_user import GetUserUseCase
 from src.allgreen.adminapi.backend.usecase.manage_users import ManageUsersUseCase
+from src.allgreen.adminapi.backend.usecase.system_settings import SystemSettingsUseCase
 from src.allgreen.adminapi.backend.usecase.quick_access import QuickAccessUseCase
 from src.allgreen.adminapi.backend.usecase.search_deploys import SearchDeploysUseCase
 from src.allgreen.adminapi.backend.usecase.search_services import SearchServicesUseCase
@@ -29,6 +30,7 @@ class Controller:
     quick_access_uc: QuickAccessUseCase
     get_user_uc: GetUserUseCase
     manage_users_uc: ManageUsersUseCase
+    system_settings_uc: SystemSettingsUseCase
 
     async def get_commons(self, caller: Caller):
         return await self.action_runner.run(self.get_commons_uc.get,
@@ -77,6 +79,30 @@ class Controller:
             return self.quick_access_uc.check_pin(username, pin)
 
         return await self.action_runner.run(exec)
+
+    async def get_telegram_settings(self, caller: Caller):
+        return await self.action_runner.run(self.system_settings_uc.get_telegram,
+                                            call={"session": caller.session}, unbox_call=True)
+
+    async def save_telegram_settings(self, caller: Caller, body: dict):
+        return await self.action_runner.run(self.system_settings_uc.save_telegram,
+                                            call={"session": caller.session, "body": body}, unbox_call=True)
+
+    async def get_mail_settings(self, caller: Caller):
+        return await self.action_runner.run(self.system_settings_uc.get_mail,
+                                            call={"session": caller.session}, unbox_call=True)
+
+    async def save_mail_settings(self, caller: Caller, body: dict):
+        return await self.action_runner.run(self.system_settings_uc.save_mail,
+                                            call={"session": caller.session, "body": body}, unbox_call=True)
+
+    async def send_test_mail(self, caller: Caller, to: str):
+        return await self.action_runner.run(self.system_settings_uc.send_test_mail,
+                                            call={"session": caller.session, "to": to}, unbox_call=True)
+
+    async def runtime_settings(self, caller: Caller):
+        return await self.action_runner.run(self.system_settings_uc.runtime,
+                                            call={"session": caller.session}, unbox_call=True)
 
     async def me(self, caller: Caller):
         return await self.action_runner.run(self.manage_users_uc.me,

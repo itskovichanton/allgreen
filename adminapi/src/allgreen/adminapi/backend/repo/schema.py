@@ -106,6 +106,14 @@ class UserM(BaseModel):
         table_name = 'user'
 
 
+class SystemSettingM(BaseModel):
+    key = CharField(primary_key=True)
+    value = TextField(null=True)
+
+    class Meta:
+        table_name = 'system_setting'
+
+
 class UserMachineRolesM(BaseModel):
     ip = CharField()
     user_id = IntegerField(null=True)

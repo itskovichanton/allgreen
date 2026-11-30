@@ -117,14 +117,11 @@ class TelegramBotClientImpl(TelegramBotClient):
     logger_service: LoggerService
 
     def init(self, **kwargs):
-        token = (self.cfg.token or "").strip()
-        if not token or token == "change-me":
-            self._bot = None
-            self._application = None
-            return
-        self._bot = Bot(token=token, request=HTTPXRequest(connection_pool_size=8, pool_timeout=30))
-        self._application = Application.builder().token(self.cfg.token).build()
-        self._loop = asyncio.new_event_loop()
+        self._bot = None
+        self._application = None
+        self._loop = None
+        self._active_token = ""
+        self._handler_adders = []
         self._pending_calls = deque()
         self._pending_lock = threading.Lock()
         self._wake = None
@@ -133,13 +130,53 @@ class TelegramBotClientImpl(TelegramBotClient):
         self._button_callbacks = self.redis_service.make_map(value_class=dict, hname="tg_button_callbacks",
                                                              deserializer=None)
         self._msgs = self.redis_service.make_map(value_class=_Msg, hname="tg_msgs")
-        asyncio.set_event_loop(self._loop)
         self._logger = self.logger_service.get_file_logger("tgtg")
-        if self.cfg.polling:
+        token = (self.cfg.token or "").strip()
+        if token and token != "change-me":
+            self.apply(token, self.cfg.work_group_chat_id)
+
+    def apply(self, token: str, chat_id):
+        token = (token or "").strip()
+        if not token or token == "change-me":
+            return
+        parsed_chat = int(chat_id) if str(chat_id or "").strip() else None
+        if token == self._active_token and parsed_chat == self.cfg.work_group_chat_id and self._application is not None:
+            return
+        self.cfg.token = token
+        self.cfg.work_group_chat_id = parsed_chat
+        if self._loop is None:
+            self._loop = asyncio.new_event_loop()
             self._start_polling()
-        else:
-            self._start_sender()
-        self._start_processing_msgs()
+            self._start_processing_msgs()
+            for _ in range(50):
+                if self._loop.is_running():
+                    break
+                sleep(0.05)
+        future = asyncio.run_coroutine_threadsafe(self._swap(token), self._loop)
+        future.result(timeout=60)
+
+    async def _swap(self, token: str):
+        if self._application is not None:
+            try:
+                if self._application.updater and self._application.updater.running:
+                    await self._application.updater.stop()
+                await self._application.stop()
+                await self._application.shutdown()
+            except BaseException:
+                self._logger.exception("telegram restart")
+        self._bot = Bot(token=token, request=HTTPXRequest(connection_pool_size=8, pool_timeout=30))
+        self._application = Application.builder().token(token).build()
+        for adder in self._handler_adders:
+            adder(self._application)
+        await self._application.initialize()
+        await self._application.start()
+        if self.cfg.polling:
+            await self._application.updater.start_polling(
+                drop_pending_updates=True, allowed_updates=Update.ALL_TYPES,
+            )
+        self._active_token = token
+        if self._wake is None:
+            self._loop.create_task(self._send_loop())
 
     async def _telegram(self, factory):
         """One Bot API call. At least 2 seconds between calls; the queue drops nothing."""
@@ -230,9 +267,6 @@ class TelegramBotClientImpl(TelegramBotClient):
         await self.send_error(text=tb_string)
 
     def add_callback(self, callback):
-        if self._application is None:
-            return
-
         async def handle_button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             if update.effective_chat.id != self.cfg.work_group_chat_id:
                 return
@@ -244,18 +278,28 @@ class TelegramBotClientImpl(TelegramBotClient):
             if v:
                 await callback(update, context, v)
 
-        self._application.add_handler(CallbackQueryHandler(handle_button_callback))
-        self._application.add_error_handler(self._error_handler)
+        def adder(app, bound=handle_button_callback):
+            app.add_handler(CallbackQueryHandler(bound))
+            app.add_error_handler(self._error_handler)
+
+        self._remember(adder)
+
+    def _remember(self, adder):
+        self._handler_adders.append(adder)
+        if self._application is not None:
+            adder(self._application)
 
     def add_command_handler(self, command, handler):
-        if self._application is None:
-            return
-        self._application.add_handler(CommandHandler(command, handler))
+        def adder(app, command=command, handler=handler):
+            app.add_handler(CommandHandler(command, handler))
+
+        self._remember(adder)
 
     def add_message_handler(self, handler):
-        if self._application is None:
-            return
-        self._application.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT, handler))
+        def adder(app, handler=handler):
+            app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT, handler))
+
+        self._remember(adder)
 
     async def send_dm(self, chat_id: int, text: str):
         if self._bot is None or not chat_id:
@@ -270,16 +314,7 @@ class TelegramBotClientImpl(TelegramBotClient):
 
     @threaded
     def _start_polling(self):
-        async def boot():
-            self._loop.create_task(self._send_loop())
-            await self._application.initialize()
-            await self._application.start()
-            await self._application.updater.start_polling(
-                drop_pending_updates=True, allowed_updates=Update.ALL_TYPES,
-            )
-
         asyncio.set_event_loop(self._loop)
-        self._loop.run_until_complete(boot())
         self._loop.run_forever()
 
     def bot(self) -> Bot:

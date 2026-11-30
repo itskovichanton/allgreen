@@ -26,7 +26,21 @@ const PERMISSIONS: { name: string; label: string }[] = [
 ]
 
 const { fetchAdmin } = useAdminApi()
-const { can } = useAccess()
+const { can, permissions } = useAccess()
+
+const tgToken = ref('')
+const tgChatId = ref('')
+const tgHint = ref('')
+const mailHost = ref('')
+const mailPort = ref('587')
+const mailUser = ref('')
+const mailPassword = ref('')
+const mailFrom = ref('')
+const mailTls = ref(true)
+const mailUrl = ref('consolemail://')
+const mailTestTo = ref('')
+const integrationNote = ref('')
+const integrationSaving = ref(false)
 
 const users = ref<UserCard[]>([])
 const services = ref<{ id: number; name: string; title: string }[]>([])
@@ -148,6 +162,98 @@ function togglePermission(name: string, checked: boolean) {
     else selectedPermissions.value = selectedPermissions.value.filter((item) => item !== name)
 }
 
+async function loadIntegrations() {
+    if (!can('user_cu')) return
+    const [telegramResponse, mailResponse] = await Promise.all([
+        fetchAdmin('/settings/telegram'),
+        fetchAdmin('/settings/mail'),
+    ])
+    const telegramJson = await telegramResponse.json().catch(() => ({}))
+    const mailJson = await mailResponse.json().catch(() => ({}))
+    const telegram = telegramJson?.result ?? {}
+    const mail = mailJson?.result ?? {}
+    tgChatId.value = telegram.chat_id || ''
+    tgHint.value = telegram.token_hint || ''
+    mailHost.value = mail.host || ''
+    mailPort.value = String(mail.port || 587)
+    mailUser.value = mail.username || ''
+    mailFrom.value = mail.from || ''
+    mailTls.value = mail.tls !== false
+    mailUrl.value = mail.glitchtip_email_url || 'consolemail://'
+}
+
+async function saveTelegram() {
+    integrationSaving.value = true
+    integrationNote.value = ''
+    try {
+        const response = await fetchAdmin('/settings/telegram', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: tgToken.value, chat_id: tgChatId.value.trim() }),
+        })
+        const json = await response.json().catch(() => ({}))
+        if (!response.ok || json?.error) throw new Error(json?.error?.message || 'Could not save the bot')
+        tgToken.value = ''
+        tgHint.value = json?.result?.token_hint || tgHint.value
+        integrationNote.value = 'Telegram settings saved. The bot picks them up within half a minute.'
+    } catch (err) {
+        integrationNote.value = err instanceof Error ? err.message : 'Could not save the bot'
+    } finally {
+        integrationSaving.value = false
+    }
+}
+
+async function saveMail() {
+    integrationSaving.value = true
+    integrationNote.value = ''
+    try {
+        const response = await fetchAdmin('/settings/mail', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                host: mailHost.value.trim(),
+                port: mailPort.value.trim(),
+                username: mailUser.value.trim(),
+                password: mailPassword.value,
+                from: mailFrom.value.trim(),
+                tls: mailTls.value,
+            }),
+        })
+        const json = await response.json().catch(() => ({}))
+        if (!response.ok || json?.error) throw new Error(json?.error?.message || 'Could not save SMTP')
+        mailPassword.value = ''
+        mailUrl.value = json?.result?.glitchtip_email_url || mailUrl.value
+        integrationNote.value = 'SMTP settings saved.'
+    } catch (err) {
+        integrationNote.value = err instanceof Error ? err.message : 'Could not save SMTP'
+    } finally {
+        integrationSaving.value = false
+    }
+}
+
+async function sendTestMail() {
+    integrationSaving.value = true
+    integrationNote.value = ''
+    try {
+        const response = await fetchAdmin('/settings/mail/test', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ to: mailTestTo.value.trim() }),
+        })
+        const json = await response.json().catch(() => ({}))
+        if (!response.ok || json?.error) throw new Error(json?.error?.message || 'Test message was not sent')
+        integrationNote.value = `Test message sent to ${mailTestTo.value.trim()}.`
+    } catch (err) {
+        integrationNote.value = err instanceof Error ? err.message : 'Test message was not sent'
+    } finally {
+        integrationSaving.value = false
+    }
+}
+
+watch(permissions, () => {
+    if (can('user_cu')) loadIntegrations()
+}, { immediate: true })
+
 onMounted(reload)
 </script>
 
@@ -157,6 +263,61 @@ onMounted(reload)
             <h1>Settings</h1>
             <p>People sign in with a PIN. Email and Telegram are required. The bot sends the PIN after the person writes to it.</p>
         </header>
+
+        <div v-if="can('user_cu')" class="integration-grid">
+            <form class="settings-form" @submit.prevent="saveTelegram">
+                <h2>Telegram bot</h2>
+                <p class="settings-note">The token and chat id are stored here. Alerts reads them and starts the bot. Leave the token blank to keep the current one.</p>
+                <label>
+                    Bot token
+                    <input v-model="tgToken" type="password" autocomplete="off" :placeholder="tgHint ? `saved, ends with ${tgHint}` : '123456:ABC'" />
+                </label>
+                <label>
+                    Chat id
+                    <input v-model="tgChatId" autocomplete="off" placeholder="-100..." />
+                </label>
+                <button type="submit" class="settings-button" :disabled="integrationSaving">Save bot</button>
+            </form>
+
+            <form class="settings-form" @submit.prevent="saveMail">
+                <h2>Email SMTP</h2>
+                <p class="settings-note">Allgreen sends its own mail with these values. GlitchTip uses the same server when its container is started with the address below.</p>
+                <label>
+                    Host
+                    <input v-model="mailHost" autocomplete="off" placeholder="smtp.example.com" />
+                </label>
+                <label>
+                    Port
+                    <input v-model="mailPort" autocomplete="off" />
+                </label>
+                <label>
+                    Username
+                    <input v-model="mailUser" autocomplete="off" />
+                </label>
+                <label>
+                    Password
+                    <input v-model="mailPassword" type="password" autocomplete="off" placeholder="leave blank to keep" />
+                </label>
+                <label>
+                    From
+                    <input v-model="mailFrom" autocomplete="off" placeholder="allgreen@example.com" />
+                </label>
+                <label class="check">
+                    <input v-model="mailTls" type="checkbox" />
+                    <span>STARTTLS</span>
+                </label>
+                <p class="settings-note">GlitchTip address: <code>{{ mailUrl }}</code></p>
+                <p class="settings-note">Put that in <code>GLITCHTIP_EMAIL_URL</code> in <code>.env</code>, then run <code>docker compose up -d glitchtip</code>.</p>
+                <div class="form-actions">
+                    <button type="submit" class="settings-button" :disabled="integrationSaving">Save SMTP</button>
+                </div>
+                <div class="form-actions">
+                    <input v-model="mailTestTo" placeholder="test recipient" />
+                    <button type="button" :disabled="integrationSaving || !mailTestTo.trim()" @click="sendTestMail">Send test</button>
+                </div>
+            </form>
+        </div>
+        <p v-if="integrationNote" class="settings-note">{{ integrationNote }}</p>
 
         <p v-if="errorText" class="settings-error">{{ errorText }}</p>
         <p v-if="loading" class="settings-note">Loading users...</p>
@@ -285,6 +446,13 @@ onMounted(reload)
     color: #e85c4a;
 }
 
+.integration-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.5rem;
+    margin-top: 1.5rem;
+}
+
 .settings-grid {
     display: grid;
     grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr);
@@ -402,7 +570,8 @@ fieldset {
 }
 
 @media (max-width: 800px) {
-    .settings-grid {
+    .settings-grid,
+    .integration-grid {
         grid-template-columns: 1fr;
     }
 }
