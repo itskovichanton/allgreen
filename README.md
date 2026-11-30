@@ -14,42 +14,140 @@ Allgreen keeps a catalog of services, talks to an agent on each machine, checks 
 
 It is not Kubernetes. A deploy is a systemd unit or a Docker container whose name starts with `allgreen__`.
 
-## Install with Docker
+## Install on a machine that has nothing
 
-Docker Compose starts Postgres, Redis, the two APIs, the alert service, and the web UI.
+Two different installs:
+
+1. The control plane (this section, steps 1–3) is one Docker stack: the web UI, the APIs, Postgres, Redis, and GlitchTip. It does not need a git clone.
+2. The agent (step 4) goes on every Linux machine whose units and containers you want to see. It is not a container in that stack.
+
+Run the control-plane installer in a terminal. `curl | sh` has no terminal, so it cannot ask questions.
+
+### 1. Install Docker
+
+The installer calls `docker compose` (with a space). That is the Compose plugin. The older `docker-compose` program cannot start this stack: it tries to build the UI from a `web/` directory you do not have.
+
+On Debian or Ubuntu, as root:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/itskovichanton/allgreen/master/install.sh -o install.sh && sh install.sh
+apt-get update
+apt-get install -y ca-certificates curl openssl
+curl -fsSL https://get.docker.com | sh
+docker compose version
 ```
 
-That downloads only `docker-compose.yml` into `./allgreen`, writes `.env`, pulls the images, and starts the stack. It does not clone the repository. Run it in a terminal: if Postgres, Redis, RabbitMQ, or GlitchTip is already running and its port is published, the script asks whether to use that container. A piped `curl | sh` has no terminal, so it starts its own Postgres, Redis, and GlitchTip and leaves RabbitMQ off. The script prints the admin PIN. Sign in at http://localhost:3000 as `admin`. A second run in that directory keeps the existing `.env`.
+`docker compose version` must print a version. If the shell says `docker: unknown command` or `docker: 'compose' is not a docker command`, install the plugin and check again:
 
-RabbitMQ carries the optional error queue. The API runs without it. The installer starts a broker only when you say yes, or points `RABBIT_HOST` at one that is already published (often port 5672).
+```bash
+apt-get install -y docker-compose-plugin
+docker compose version
+```
 
-Postgres and the GlitchTip database stay on the Compose network. They are not published on the host. To inspect them from the host, add a gitignored `docker-compose.override.yml` that publishes `5432` only on `127.0.0.1`.
+Other systems: [Install Docker Engine](https://docs.docker.com/engine/install/) and the Compose plugin, then the same `docker compose version` check. `curl` and `openssl` must be on `PATH`.
 
-| Port | Process |
+### 2. Start the control plane
+
+From any directory:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/itskovichanton/allgreen/master/install.sh -o install.sh
+sh install.sh
+```
+
+The script then:
+
+1. Checks Docker, the Compose plugin, `curl`, and `openssl`.
+2. Downloads `docker-compose.yml` into `./allgreen` and writes `.env` there. The password and the admin PIN are generated. They are not in the repository.
+3. Looks at containers that are already running. When Postgres, Redis, RabbitMQ, or GlitchTip has a published port, it asks whether to use that container. Press Enter to take the suggestion in brackets. A container whose port is not published is skipped.
+4. Asks whether to start RabbitMQ. It is only the error queue. Allgreen runs with the answer No.
+5. Pulls the images and starts the containers. The first run can take a few minutes.
+
+If port 8000 is already taken and you did not reuse an existing GlitchTip, the new one listens on 8001.
+
+Open the address the script prints. On this machine that is http://localhost:3000. Sign in as `admin`. The PIN is the one printed at the end of the script. A second run in the same directory keeps `.env`.
+
+The browser has to reach the APIs at the addresses baked into the web UI. Those default to `localhost`. If you open the UI from another computer, set the server address before `sh install.sh` (use the host people will type in the browser):
+
+```bash
+export PUBLIC_SERVICE_API_URL=http://SERVER:8081
+export PUBLIC_ADMIN_API_URL=http://SERVER:8082
+export PUBLIC_SENTRY_URL=http://SERVER:8000
+export GLITCHTIP_DOMAIN=http://SERVER:8000
+```
+
+| Port | What answers there |
 | --- | --- |
 | 3000 | Web UI |
 | 8081 | serviceapi, deploys and health |
 | 8082 | adminapi, catalog, users, PIN login |
 | 8084 | alerts |
-| 8000 | GlitchTip (pulled from Docker Hub, image `glitchtip/glitchtip:7`) |
+| 8000 | GlitchTip, unless the installer moved it |
 
-GlitchTip is the error tracker. Open http://localhost:8000 and create the first organization there. Mail is printed to the GlitchTip logs (`EMAIL_URL=consolemail://`). Set `GLITCHTIP_SECRET_KEY` and `GLITCHTIP_DOMAIN` before exposing port 8000. The web UI links issues to `http://localhost:8000` unless `PUBLIC_SENTRY_URL` is set.
+Postgres and the GlitchTip database stay on the Compose network. They are not published on the host.
 
-`.env` is the only place for passwords. Compose refuses to start when `ALLGREEN_PASSWORD`, `ALLGREEN_ADMIN_PIN`, `JWT_SECRET`, or `GLITCHTIP_SECRET_KEY` is missing. The same `ALLGREEN_PASSWORD` is the Postgres password, the GlitchTip database password, the service-to-service password, and the agent password. Put that agent password in `/etc/allgreen/agent.env` on each machine.
+`.env` in `./allgreen` holds the secrets. Compose will not start when `ALLGREEN_PASSWORD`, `ALLGREEN_ADMIN_PIN`, `JWT_SECRET`, or `GLITCHTIP_SECRET_KEY` is empty. The same `ALLGREEN_PASSWORD` is the Postgres password, the GlitchTip database password, the service-to-service password, and the agent password. Copy it from `.env` for step 4. The script does not print it.
 
-Telegram stays quiet until you set `TELEGRAM_TOKEN` and `TELEGRAM_CHAT_ID`.
+GlitchTip is the error tracker. Open http://localhost:8000 (or the port the script named) and create the first organization. Mail is printed to the GlitchTip logs. Telegram stays quiet until `TELEGRAM_TOKEN` and `TELEGRAM_CHAT_ID` are set in `.env`.
 
-Images, for Docker Hub:
+### 3. Stop and start it again
+
+```bash
+cd allgreen
+docker compose stop
+docker compose start
+```
+
+To be asked about existing containers again, delete the line `INSTALL_CHOICES_DONE` from `.env` and run `sh install.sh` from the `allgreen` directory.
+
+### 4. Install the agent on each machine
+
+Do this on every Linux machine with systemd that will run deploys. The control-plane machine does not get an agent unless you also want to manage units there. macOS is not supported.
+
+The agent files are not inside the Docker images. On that machine:
+
+```bash
+apt-get update
+apt-get install -y curl git python3
+```
+
+Install [shell2http](https://github.com/msoap/shell2http/releases): download the binary for this architecture, put it on `PATH`, and mark it executable. For example:
+
+```bash
+install -m 755 shell2http /usr/local/bin/shell2http
+shell2http -version
+```
+
+Then:
+
+```bash
+git clone --depth 1 https://github.com/itskovichanton/allgreen.git
+cd allgreen/agent
+sudo ./install.sh
+```
+
+The installer asks four things. Press Enter to accept the suggestion.
+
+1. Directory for the files. The default is `/opt/allgreen-agent`.
+2. HTTP port. The default is `4001`. If the port is taken, it says so.
+3. Username (`agent`) and password. Paste `ALLGREEN_PASSWORD` from the control plane `.env`. Leave the password empty only when you want a new one; you must then put that generated value into the control plane `.env` as well.
+4. A yes/no summary. Nothing is written before you confirm.
+
+It copies the scripts, writes `/etc/allgreen/agent.env` (mode 600), installs the systemd unit, and starts `allgreen-agent`. The unit runs as root because it restarts units and containers.
+
+If the port is not 4001, run the SQL the installer prints against the `allgreen` database. The control plane calls `http://<machine ip>:<agent_port>/`. Port 4001 is already the default, so a machine that kept 4001 needs no SQL. Check the unit with `systemctl status allgreen-agent`.
+
+Reported units and containers are those whose names start with `allgreen__`.
+
+## Publish images
+
+The images a new install pulls are:
 
 - `monako9255/allgreen-serviceapi`
 - `monako9255/allgreen-adminapi`
 - `monako9255/allgreen-alerts`
 - `monako9255/allgreen-web`
 
-Build and push from a machine that has the framework checkout (see below). Log in once with `docker login`, then:
+Postgres, Redis, RabbitMQ, and GlitchTip are upstream images and are not pushed. The publish script builds linux/amd64 and linux/arm64. An image built only on a Mac fails on a typical server before migrations can run. Build and push from a checkout that can see the framework (see below). Log in once with `docker login`, then:
 
 ```bash
 ./dockerhub.publish.sh
@@ -87,18 +185,6 @@ cd adminui && python main.py
 ```
 
 `config.yml` is gitignored. `config.template.yml` in each service lists every setting. `make config` writes a local `config.yml` with host `localhost` and password `allgreen`.
-
-## Agent
-
-On each Linux machine that runs deploys, install the agent from `agent/`:
-
-```bash
-sudo ./install.sh
-```
-
-It asks for the directory (default `/opt/allgreen-agent`) and the port (default `4001`, and it tells you if that port is taken). The password must match `ALLGREEN_PASSWORD` on the control plane. Details are in `agent/README.md`.
-
-serviceapi calls `http://<machine ip>:<agent_port>/`. The port is the `machine.agent_port` column in the `allgreen` database and defaults to 4001. The installer prints the SQL that sets it when the machine uses another port. Units and containers the agent reports start with `allgreen__`.
 
 ## License
 

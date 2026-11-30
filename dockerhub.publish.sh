@@ -28,8 +28,12 @@ if [ -z "$user" ]; then
 fi
 
 echo "Publishing Allgreen images as ${user}."
-echo "This builds serviceapi, adminapi, alerts, and web, then pushes :latest."
+echo "Building serviceapi, adminapi, alerts, and web for linux/amd64 and linux/arm64."
 echo "Postgres, Redis, and GlitchTip are not pushed."
-make images
-docker compose push
+make framework
+if ! docker buildx inspect allgreen-builder >/dev/null 2>&1; then
+  docker buildx create --name allgreen-builder --driver docker-container --use
+fi
+docker buildx use allgreen-builder
+docker compose -f docker-compose.yml -f docker-compose.build.yml -f docker-compose.publish.yml build --push serviceapi adminapi alerts web
 echo "Pushed monako9255/allgreen-serviceapi, monako9255/allgreen-adminapi, monako9255/allgreen-alerts, monako9255/allgreen-web."

@@ -1,0 +1,23 @@
+# Used only by dockerhub.publish.sh. A Mac build without this file pushes
+# linux/arm64 alone, and an amd64 server then exits 1 before migrate can run.
+services:
+  serviceapi:
+    build:
+      platforms:
+        - linux/amd64
+        - linux/arm64
+  adminapi:
+    build:
+      platforms:
+        - linux/amd64
+        - linux/arm64
+  alerts:
+    build:
+      platforms:
+        - linux/amd64
+        - linux/arm64
+  web:
+    build:
+      platforms:
+        - linux/amd64
+        - linux/arm64
