@@ -35,6 +35,7 @@ alerts:
   enabled: false
 
 agent:
+  # Fallback when machine.agent_port is empty. Each machine stores its own port.
   port: 4001
   username: agent
   password: change-me

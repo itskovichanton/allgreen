@@ -4,25 +4,33 @@ A small HTTP agent for one machine. [shell2http](https://github.com/msoap/shell2
 
 Author: [Anton Itskovich](https://github.com/itskovichanton/)
 
-The binary is not in this repository. Install it from the upstream releases, then:
+The agent runs on each machine that hosts deploys. It is not part of the Docker Compose control plane. Reported systemd units and Docker containers are those whose names start with `allgreen__`.
+
+## Install
+
+On the Linux machine, from this directory:
 
 ```bash
-sudo mkdir -p /opt/allgreen-agent /etc/allgreen
-sudo cp -R scripts start.sh /opt/allgreen-agent/
-sudo chmod +x /opt/allgreen-agent/start.sh /opt/allgreen-agent/scripts/*
+sudo ./install.sh
 ```
 
-`/etc/allgreen/agent.env`:
+The installer walks through these steps:
+
+1. Checks that you are root and that systemd is available.
+2. Waits until `shell2http` is on `PATH`. Install a release from https://github.com/msoap/shell2http/releases if it is missing, then press Enter.
+3. Asks where to copy the files. Press Enter for `/opt/allgreen-agent`.
+4. Asks for the HTTP port. Press Enter for `4001`. If that port is already taken, it says so and asks for another.
+5. Asks for the basic-auth username (`agent`) and password. The password must be the control plane `ALLGREEN_PASSWORD`. Leave the password empty to generate one; the installer prints it.
+6. Copies `start.sh` and `scripts/`, writes `/etc/allgreen/agent.env` (mode 600), writes the systemd unit with the directory you chose, and starts `allgreen-agent`.
+
+The unit runs as root. The scripts stop and restart systemd units and Docker containers, and they read other processes' ports. A normal user cannot do that.
+
+At the end the installer prints SQL for the control-plane database `allgreen`. The control plane calls `http://<machine.ip>:<machine.agent_port>/`. `agent_port` defaults to 4001. If this machine uses another port, run the printed statement so the row stores that port.
+
+Check the service:
 
 ```bash
-ALLGREEN_AGENT_USER=agent
-ALLGREEN_AGENT_PASSWORD=<the ALLGREEN_PASSWORD from the control-plane .env>
-ALLGREEN_AGENT_PORT=4001
+systemctl status allgreen-agent
 ```
 
-```bash
-sudo cp allgreen-agent.service /etc/systemd/system/
-sudo systemctl enable --now allgreen-agent
-```
-
-Reported systemd units and Docker containers are those whose names start with `allgreen__`. serviceapi must use the same user, password, and port in its `agent` settings.
+Change the port later by editing `ALLGREEN_AGENT_PORT` in `/etc/allgreen/agent.env`, restarting the unit, and updating `machine.agent_port` for this machine's IP.

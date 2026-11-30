@@ -8,8 +8,12 @@ CREATE TABLE IF NOT EXISTS machine (
     name character varying(200),
     description character varying(500),
     env character varying,
-    country character varying
+    country character varying,
+    agent_port integer NOT NULL DEFAULT 4001
 );
+
+-- Each machine may expose the agent on its own port. 4001 is only the default.
+ALTER TABLE machine ADD COLUMN IF NOT EXISTS agent_port integer NOT NULL DEFAULT 4001;
 
 CREATE TABLE IF NOT EXISTS healthcheck (
     service_name character varying PRIMARY KEY,

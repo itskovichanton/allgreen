@@ -25,8 +25,9 @@ fi
 ETCD_PORT=2379
 
 # Fetch data
-cpu_full_info=$(bash /opt/allgreen-agent/scripts/get_cpu_info.sh 2>/dev/null || echo '{"error": "failed to get cpu info"}')
-guttlers=$(bash /opt/allgreen-agent/scripts/get_guttlers.sh 2>/dev/null || echo '[]')
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cpu_full_info=$(bash "$SCRIPT_DIR/get_cpu_info.sh" 2>/dev/null || echo '{"error": "failed to get cpu info"}')
+guttlers=$(bash "$SCRIPT_DIR/get_guttlers.sh" 2>/dev/null || echo '[]')
 
 # Ensure valid JSON
 if ! echo "$cpu_full_info" | jq -e . >/dev/null 2>&1; then

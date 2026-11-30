@@ -3,7 +3,8 @@
 LAST_HOURS="$1"
 NAME="$2"
 
-python /opt/allgreen-agent/scripts/analyze_syslog.py \
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+python3 "$ROOT/analyze_syslog.py" \
   --last-hours "$LAST_HOURS" \
   --name "$NAME" \
   --json-output \

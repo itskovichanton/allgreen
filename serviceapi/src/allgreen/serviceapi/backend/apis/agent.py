@@ -8,12 +8,14 @@ from src.mybootstrap_ioc_itskovichanton.ioc import bean
 from src.mybootstrap_mvc_fastapi_itskovichanton.utils import parse_response
 
 from src.allgreen.serviceapi.backend.entity.common import MachineInfo, Deploy, PortHealth
+from src.allgreen.serviceapi.backend.repo.machine import MachineRepo
 
 
 @dataclass
 class _Config:
     username: str
     password: str
+    # Used only when the machine row has no agent_port.
     port: int = 4001
 
 
@@ -61,6 +63,7 @@ def _prepare_port_health(p: PortHealth):
 @bean(config=("agent", _Config))
 class AgentImpl(Agent):
     logger_service: LoggerService
+    machine_repo: MachineRepo
 
     def init(self, **kwargs):
         self._session = self.logger_service.get_logged_session("agent")
@@ -116,7 +119,14 @@ class AgentImpl(Agent):
         _prepare_port_health(r)
         return r
 
+    def _agent_port(self, ip: str) -> int:
+        machine = self.machine_repo.get(ip) if ip else None
+        port = getattr(machine, "agent_port", None) if machine else None
+        if port:
+            return int(port)
+        return int(self.config.port or 4001)
+
     def _call(self, ip, endpoint, cl=None, **kwargs):
         return parse_response(
-            self._session.get(url=f"http://{ip}:{self.config.port}/{endpoint}", params=kwargs), cl=cl,
+            self._session.get(url=f"http://{ip}:{self._agent_port(ip)}/{endpoint}", params=kwargs), cl=cl,
         )

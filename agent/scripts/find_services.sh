@@ -18,6 +18,8 @@
 set -o pipefail
 
 PREFIX="allgreen__"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export SCRIPT_DIR
 
 # === JSON string escape ===
 json_escape() {
@@ -120,7 +122,7 @@ process_service() {
         [ -z "$port_status" ] && port_status="NONE"
 
         local raw_usage
-        raw_usage=$(bash /opt/allgreen-agent/scripts/get_process_resource_usage.sh "$service_pid" 2>/dev/null)
+        raw_usage=$(bash "$SCRIPT_DIR/get_process_resource_usage.sh" "$service_pid" 2>/dev/null)
         usage=$(normalize_usage "$raw_usage")
     fi
 
@@ -196,7 +198,7 @@ process_container() {
     local usage='{}'
     if [ -n "$service_pid" ] && [ "$service_pid" != "0" ]; then
         local raw_usage
-        raw_usage=$(bash /opt/allgreen-agent/scripts/get_process_resource_usage_docker.sh "$container_name" 2>/dev/null)
+        raw_usage=$(bash "$SCRIPT_DIR/get_process_resource_usage_docker.sh" "$container_name" 2>/dev/null)
         usage=$(normalize_usage "$raw_usage")
     fi
 

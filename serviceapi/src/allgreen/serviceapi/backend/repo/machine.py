@@ -23,7 +23,9 @@ class MachineRepoImpl(MachineRepo):
 
     @to_real_entity
     def get(self, ip: str) -> Machine:
-        return MachineM.select(MachineM).where(MachineM.ip) or None
+        if not ip:
+            return None
+        return MachineM.select(MachineM).where(MachineM.ip == ip).first()
 
     @to_real_entity
     def list(self, filter: Machine = None) -> list[Machine]:

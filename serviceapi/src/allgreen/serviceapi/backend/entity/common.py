@@ -131,6 +131,7 @@ class Machine:
     description: str = None
     info: MachineInfo = None
     country: str = None
+    agent_port: int = 4001
 
 
 @hashed

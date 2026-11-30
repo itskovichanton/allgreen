@@ -90,17 +90,15 @@ cd adminui && python main.py
 
 ## Agent
 
-Install [shell2http](https://github.com/msoap/shell2http) (MIT, not vendored here), copy `agent/` to `/opt/allgreen-agent`, and put the basic-auth user in `/etc/allgreen/agent.env`:
+On each Linux machine that runs deploys, install the agent from `agent/`:
 
 ```bash
-ALLGREEN_AGENT_USER=agent
-ALLGREEN_AGENT_PASSWORD=<the ALLGREEN_PASSWORD from .env>
-ALLGREEN_AGENT_PORT=4001
+sudo ./install.sh
 ```
 
-`agent/allgreen-agent.service` is a systemd unit for that directory. The same user and password go in serviceapi `agent.username` and `agent.password`.
+It asks for the directory (default `/opt/allgreen-agent`) and the port (default `4001`, and it tells you if that port is taken). The password must match `ALLGREEN_PASSWORD` on the control plane. Details are in `agent/README.md`.
 
-Units and containers the agent reports start with `allgreen__`.
+serviceapi calls `http://<machine ip>:<agent_port>/`. The port is the `machine.agent_port` column in the `allgreen` database and defaults to 4001. The installer prints the SQL that sets it when the machine uses another port. Units and containers the agent reports start with `allgreen__`.
 
 ## License
 
