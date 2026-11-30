@@ -1,0 +1,26 @@
+# Local image builds. Not used by the installer: a machine that only downloads
+# docker-compose.yml has no web/ directory, and Compose refuses to start when
+# a build path is missing.
+services:
+  serviceapi:
+    build:
+      context: .
+      dockerfile: deploy/python.Dockerfile
+      args:
+        SERVICE: serviceapi
+  adminapi:
+    build:
+      context: .
+      dockerfile: deploy/python.Dockerfile
+      args:
+        SERVICE: adminapi
+  alerts:
+    build:
+      context: .
+      dockerfile: deploy/python.Dockerfile
+      args:
+        SERVICE: alerts
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile

@@ -51,11 +51,6 @@ services:
 
   serviceapi:
     image: monako9255/allgreen-serviceapi:${TAG:-latest}
-    build:
-      context: .
-      dockerfile: deploy/python.Dockerfile
-      args:
-        SERVICE: serviceapi
     environment: &backend
       SERVICE: serviceapi
       PGHOST: ${PGHOST:-postgres}
@@ -88,11 +83,6 @@ services:
 
   adminapi:
     image: monako9255/allgreen-adminapi:${TAG:-latest}
-    build:
-      context: .
-      dockerfile: deploy/python.Dockerfile
-      args:
-        SERVICE: adminapi
     environment:
       <<: *backend
       SERVICE: adminapi
@@ -106,11 +96,6 @@ services:
 
   alerts:
     image: monako9255/allgreen-alerts:${TAG:-latest}
-    build:
-      context: .
-      dockerfile: deploy/python.Dockerfile
-      args:
-        SERVICE: alerts
     environment:
       <<: *backend
       SERVICE: alerts
@@ -123,9 +108,6 @@ services:
 
   web:
     image: monako9255/allgreen-web:${TAG:-latest}
-    build:
-      context: ./web
-      dockerfile: Dockerfile
     environment:
       NUXT_PUBLIC_SERVICE_API_URL: ${PUBLIC_SERVICE_API_URL:-http://localhost:8081}
       NUXT_PUBLIC_ADMIN_API_URL: ${PUBLIC_ADMIN_API_URL:-http://localhost:8082}

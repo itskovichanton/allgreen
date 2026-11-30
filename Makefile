@@ -27,7 +27,7 @@ framework:
 	done
 
 images: framework
-	docker compose build
+	docker compose -f docker-compose.yml -f docker-compose.build.yml build
 
 up: images
 	docker compose up -d

@@ -49,13 +49,16 @@ if docker compose version >/dev/null 2>&1; then
   compose() { docker compose "$@"; }
   good "Docker Compose is installed."
 elif command -v docker-compose >/dev/null 2>&1; then
-  compose() { docker-compose "$@"; }
-  good "Found the docker-compose command."
+  note "Found the old docker-compose command. It tries to build the UI from source"
+  note "and cannot run this stack."
+  note "Install the Compose plugin, then run this again. On Debian or Ubuntu:"
+  note "  apt-get update && apt-get install -y docker-compose-plugin"
+  note "Check it with: docker compose version"
+  exit 1
 else
   note "Docker is installed, but Compose is not."
   note "Install it, then run this again. On Debian or Ubuntu:"
   note "  apt-get update && apt-get install -y docker-compose-plugin"
-  note "Older machines can use the docker-compose command instead of docker compose."
   exit 1
 fi
 if ! command -v openssl >/dev/null 2>&1; then
@@ -324,7 +327,7 @@ note "Downloading images. The first run can take a few minutes."
 compose pull $services
 printf '\n'
 note "Starting the containers."
-compose up -d $services
+compose up -d --no-build $services
 
 admin_pin=$(env_get ALLGREEN_ADMIN_PIN)
 sentry=$(env_get PUBLIC_SENTRY_URL)
