@@ -7,7 +7,6 @@ services:
       POSTGRES_DB: allgreen
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./deploy/postgres/init.sql:/docker-entrypoint-initdb.d/02-admin.sql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U allgreen -d allgreen"]
       interval: 5s
@@ -18,22 +17,26 @@ services:
     image: redis:7-alpine
 
   migrate:
-    image: postgres:16-alpine
+    image: monako9255/allgreen-serviceapi:${TAG:-latest}
     depends_on:
       postgres:
         condition: service_healthy
     environment:
       PGPASSWORD: ${ALLGREEN_PASSWORD:?Set ALLGREEN_PASSWORD in .env}
       ALLGREEN_ADMIN_PIN: ${ALLGREEN_ADMIN_PIN:?Set ALLGREEN_ADMIN_PIN in .env}
-    volumes:
-      - ./deploy/postgres/migrations:/migrations:ro
     restart: "no"
     entrypoint: ["sh", "-c"]
     command:
       - |
         set -e
-        psql -h postgres -U allgreen -d allgreen -v ON_ERROR_STOP=1 -f /migrations/001_allgreen.sql
-        psql -h postgres -U allgreen -d allgreen_admin -v ON_ERROR_STOP=1 -v admin_pin="$$ALLGREEN_ADMIN_PIN" -f /migrations/002_allgreen_admin.sql
+        if ! psql -h postgres -U allgreen -d allgreen -tAc "SELECT 1 FROM pg_database WHERE datname = 'allgreen_admin'" | grep -q 1; then
+          psql -h postgres -U allgreen -d allgreen -v ON_ERROR_STOP=1 -c "CREATE DATABASE allgreen_admin OWNER allgreen"
+        fi
+        psql -h postgres -U allgreen -d allgreen -v ON_ERROR_STOP=1 \
+          -f /opt/allgreen/deploy/postgres/migrations/001_allgreen.sql
+        psql -h postgres -U allgreen -d allgreen_admin -v ON_ERROR_STOP=1 \
+          -v admin_pin="$$ALLGREEN_ADMIN_PIN" \
+          -f /opt/allgreen/deploy/postgres/migrations/002_allgreen_admin.sql
 
   serviceapi:
     image: monako9255/allgreen-serviceapi:${TAG:-latest}

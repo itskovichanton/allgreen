@@ -19,10 +19,10 @@ It is not Kubernetes. A deploy is a systemd unit or a Docker container whose nam
 Docker Compose starts Postgres, Redis, the two APIs, the alert service, and the web UI.
 
 ```bash
-git clone https://github.com/itskovichanton/allgreen.git && cd allgreen && ./install.sh
+curl -fsSL https://raw.githubusercontent.com/itskovichanton/allgreen/master/install.sh | sh
 ```
 
-The script writes `.env` with new passwords when that file is missing, pulls the images, and starts the stack. It prints the admin PIN. Sign in at http://localhost:3000 as `admin`. A second run keeps the existing `.env`.
+That downloads only `docker-compose.yml` into `./allgreen`, writes `.env`, pulls the images, and starts the stack. It does not clone the repository. The script prints the admin PIN. Sign in at http://localhost:3000 as `admin`. A second run in that directory keeps the existing `.env`.
 
 Postgres and the GlitchTip database stay on the Compose network. They are not published on the host. To inspect them from the host, add a gitignored `docker-compose.override.yml` that publishes `5432` only on `127.0.0.1`.
 
