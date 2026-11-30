@@ -47,12 +47,10 @@ Images, for Docker Hub:
 - `monako9255/allgreen-alerts`
 - `monako9255/allgreen-web`
 
-Build and push from a machine that has the framework checkout (see below):
+Build and push from a machine that has the framework checkout (see below). Log in once with `docker login`, then:
 
 ```bash
-make images
-docker login
-docker compose push
+./dockerhub.publish.sh
 ```
 
 ## Layout

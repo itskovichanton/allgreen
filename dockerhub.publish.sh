@@ -1,0 +1,27 @@
+#!/bin/sh
+# Build the four Allgreen images and push them to Docker Hub as :latest.
+set -eu
+cd "$(dirname "$0")"
+
+if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
+  echo "Install Docker with the Compose plugin, then run this again." >&2
+  exit 1
+fi
+if ! command -v make >/dev/null 2>&1; then
+  echo "make is required. It copies the local framework into the images." >&2
+  exit 1
+fi
+
+user=$(docker info 2>/dev/null | awk -F': ' '/^ Username:/ {print $2}')
+if [ -z "$user" ]; then
+  echo "Docker Hub is not logged in. Run: docker login" >&2
+  echo "Use the account that owns the monako9255/allgreen-* repositories." >&2
+  exit 1
+fi
+
+echo "Publishing Allgreen images as ${user}."
+echo "This builds serviceapi, adminapi, alerts, and web, then pushes :latest."
+echo "Postgres, Redis, and GlitchTip are not pushed."
+make images
+docker compose push
+echo "Pushed monako9255/allgreen-serviceapi, monako9255/allgreen-adminapi, monako9255/allgreen-alerts, monako9255/allgreen-web."
