@@ -19,10 +19,12 @@ It is not Kubernetes. A deploy is a systemd unit or a Docker container whose nam
 Docker Compose starts Postgres, Redis, the two APIs, the alert service, and the web UI.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/itskovichanton/allgreen/master/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/itskovichanton/allgreen/master/install.sh -o install.sh && sh install.sh
 ```
 
-That downloads only `docker-compose.yml` into `./allgreen`, writes `.env`, pulls the images, and starts the stack. It does not clone the repository. The script prints the admin PIN. Sign in at http://localhost:3000 as `admin`. A second run in that directory keeps the existing `.env`.
+That downloads only `docker-compose.yml` into `./allgreen`, writes `.env`, pulls the images, and starts the stack. It does not clone the repository. Run it in a terminal: if Postgres, Redis, RabbitMQ, or GlitchTip is already running and its port is published, the script asks whether to use that container. A piped `curl | sh` has no terminal, so it starts its own Postgres, Redis, and GlitchTip and leaves RabbitMQ off. The script prints the admin PIN. Sign in at http://localhost:3000 as `admin`. A second run in that directory keeps the existing `.env`.
+
+RabbitMQ carries the optional error queue. The API runs without it. The installer starts a broker only when you say yes, or points `RABBIT_HOST` at one that is already published (often port 5672).
 
 Postgres and the GlitchTip database stay on the Compose network. They are not published on the host. To inspect them from the host, add a gitignored `docker-compose.override.yml` that publishes `5432` only on `127.0.0.1`.
 

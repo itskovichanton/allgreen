@@ -18,23 +18,34 @@ services:
 
   migrate:
     image: monako9255/allgreen-serviceapi:${TAG:-latest}
-    depends_on:
-      postgres:
-        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
-      PGPASSWORD: ${ALLGREEN_PASSWORD:?Set ALLGREEN_PASSWORD in .env}
+      PGHOST: ${PGHOST:-postgres}
+      PGPORT: ${PGPORT:-5432}
+      PGUSER: ${PGUSER:-allgreen}
+      PGPASSWORD: ${PGPASSWORD:-${ALLGREEN_PASSWORD:?Set ALLGREEN_PASSWORD in .env}}
       ALLGREEN_ADMIN_PIN: ${ALLGREEN_ADMIN_PIN:?Set ALLGREEN_ADMIN_PIN in .env}
     restart: "no"
     entrypoint: ["sh", "-c"]
     command:
       - |
         set -e
-        if ! psql -h postgres -U allgreen -d allgreen -tAc "SELECT 1 FROM pg_database WHERE datname = 'allgreen_admin'" | grep -q 1; then
-          psql -h postgres -U allgreen -d allgreen -v ON_ERROR_STOP=1 -c "CREATE DATABASE allgreen_admin OWNER allgreen"
+        i=0
+        until pg_isready -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER"; do
+          i=$$((i + 1))
+          if [ "$$i" -gt 60 ]; then
+            echo "Database at $$PGHOST:$$PGPORT is not ready" >&2
+            exit 1
+          fi
+          sleep 1
+        done
+        if ! psql -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER" -d allgreen -tAc "SELECT 1 FROM pg_database WHERE datname = 'allgreen_admin'" | grep -q 1; then
+          psql -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER" -d allgreen -v ON_ERROR_STOP=1 -c "CREATE DATABASE allgreen_admin OWNER $$PGUSER"
         fi
-        psql -h postgres -U allgreen -d allgreen -v ON_ERROR_STOP=1 \
+        psql -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER" -d allgreen -v ON_ERROR_STOP=1 \
           -f /opt/allgreen/deploy/postgres/migrations/001_allgreen.sql
-        psql -h postgres -U allgreen -d allgreen_admin -v ON_ERROR_STOP=1 \
+        psql -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER" -d allgreen_admin -v ON_ERROR_STOP=1 \
           -v admin_pin="$$ALLGREEN_ADMIN_PIN" \
           -f /opt/allgreen/deploy/postgres/migrations/002_allgreen_admin.sql
 
@@ -47,12 +58,16 @@ services:
         SERVICE: serviceapi
     environment: &backend
       SERVICE: serviceapi
-      PGHOST: postgres
-      PGPORT: "5432"
-      PGUSER: allgreen
-      PGPASSWORD: ${ALLGREEN_PASSWORD:?Set ALLGREEN_PASSWORD in .env}
-      REDIS_HOST: redis
-      REDIS_PORT: "6379"
+      PGHOST: ${PGHOST:-postgres}
+      PGPORT: ${PGPORT:-5432}
+      PGUSER: ${PGUSER:-allgreen}
+      PGPASSWORD: ${PGPASSWORD:-${ALLGREEN_PASSWORD:?Set ALLGREEN_PASSWORD in .env}}
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      RABBIT_HOST: ${RABBIT_HOST:-}
+      RABBIT_PORT: ${RABBIT_PORT:-5672}
+      RABBIT_USER: ${RABBIT_USER:-guest}
+      RABBIT_PASSWORD: ${RABBIT_PASSWORD:-guest}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       SERVICEAPI_AUTH_USER: serviceapi
       SERVICEAPI_AUTH_PASSWORD: ${ALLGREEN_PASSWORD:?Set ALLGREEN_PASSWORD in .env}
@@ -63,13 +78,11 @@ services:
       ALERTS_URL: http://alerts:8084
       AGENT_USER: agent
       AGENT_PASSWORD: ${ALLGREEN_PASSWORD:?Set ALLGREEN_PASSWORD in .env}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "8081:8081"
     depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_started
       migrate:
         condition: service_completed_successfully
 
@@ -83,13 +96,11 @@ services:
     environment:
       <<: *backend
       SERVICE: adminapi
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "8082:8082"
     depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_started
       migrate:
         condition: service_completed_successfully
 
@@ -105,11 +116,10 @@ services:
       SERVICE: alerts
       TELEGRAM_TOKEN: ${TELEGRAM_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "8084:8084"
-    depends_on:
-      redis:
-        condition: service_started
 
   web:
     image: monako9255/allgreen-web:${TAG:-latest}
@@ -149,7 +159,7 @@ services:
       redis:
         condition: service_started
     ports:
-      - "8000:8000"
+      - "${GLITCHTIP_PORT:-8000}:8000"
     environment:
       DATABASE_URL: postgres://glitchtip:${ALLGREEN_PASSWORD:?Set ALLGREEN_PASSWORD in .env}@glitchtip-db:5432/glitchtip
       VALKEY_URL: redis://redis:6379/1
@@ -161,6 +171,14 @@ services:
     volumes:
       - glitchtip-uploads:/code/uploads
     restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBIT_USER:-allgreen}
+      RABBITMQ_DEFAULT_PASS: ${RABBIT_PASSWORD:-${ALLGREEN_PASSWORD:?Set ALLGREEN_PASSWORD in .env}}
+    # No host ports: an existing RabbitMQ often already owns 5672 and 15672.
+    # Allgreen reaches this broker at rabbitmq:5672 on the Compose network.
 
 volumes:
   pgdata:

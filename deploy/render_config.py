@@ -29,8 +29,35 @@ def redis() -> dict:
     return {"host": env("REDIS_HOST", "localhost"), "port": int(env("REDIS_PORT", "6379"))}
 
 
+def rabbit() -> tuple[str, dict]:
+    """Empty host turns the error queue off. The stack still serves the API."""
+    host = env("RABBIT_HOST", "")
+    if not host:
+        return "", {
+            "host": "",
+            "port": 5672,
+            "username": None,
+            "password": None,
+            "queue_name": "app-errors",
+            "accept_all": True,
+        }
+    port = env("RABBIT_PORT", "5672") or "5672"
+    user = env("RABBIT_USER", "guest")
+    password = env("RABBIT_PASSWORD", "guest")
+    url = env("ERR_QUEUE_URL", "") or f"amqp://{user}:{password}@{host}:{port}/"
+    return url, {
+        "host": host,
+        "port": int(port),
+        "username": user,
+        "password": password,
+        "queue_name": "app-errors",
+        "accept_all": True,
+    }
+
+
 def infra() -> dict:
-    return {"webui_on": False, "err_queue_url": env("ERR_QUEUE_URL", "")}
+    url, _hook = rabbit()
+    return {"webui_on": False, "err_queue_url": url}
 
 
 def serviceapi() -> dict:
@@ -67,6 +94,7 @@ def serviceapi() -> dict:
         },
         "jwt-generator": {"secret": env("JWT_SECRET", "allgreen")},
         "sentry": {"host": env("SENTRY_HOST", "")},
+        "err_hook": rabbit()[1],
         "infra": infra(),
         "dev": {},
         "prod": {},

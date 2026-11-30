@@ -8,6 +8,7 @@ work/
 config.yml
 .env
 docker-compose.override.yml
+/ship.sh
 .build/
 .idea/workspace.xml
 .idea/shelf/
