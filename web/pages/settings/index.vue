@@ -38,9 +38,13 @@ const mailPassword = ref('')
 const mailFrom = ref('')
 const mailTls = ref(true)
 const mailUrl = ref('consolemail://')
+const mailUrlMasked = ref('consolemail://')
+const glitchtipApplying = ref(false)
 const mailTestTo = ref('')
 const integrationNote = ref('')
+const noteTab = ref<'email' | 'telegram' | ''>('')
 const integrationSaving = ref(false)
+const tab = ref<'email' | 'telegram' | 'users'>('email')
 
 const users = ref<UserCard[]>([])
 const services = ref<{ id: number; name: string; title: string }[]>([])
@@ -179,12 +183,46 @@ async function loadIntegrations() {
     mailUser.value = mail.username || ''
     mailFrom.value = mail.from || ''
     mailTls.value = mail.tls !== false
+    applyMailAddress(mail)
+}
+
+function applyMailAddress(mail: { glitchtip_email_url?: string; glitchtip_email_url_masked?: string }) {
     mailUrl.value = mail.glitchtip_email_url || 'consolemail://'
+    mailUrlMasked.value = mail.glitchtip_email_url_masked || mailUrl.value
+}
+
+async function copyMailUrl() {
+    if (!mailUrl.value) return
+    try {
+        await navigator.clipboard.writeText(mailUrl.value)
+        noteTab.value = 'email'
+        integrationNote.value = 'GlitchTip address copied.'
+    } catch {
+        noteTab.value = 'email'
+        integrationNote.value = 'Could not copy the address.'
+    }
+}
+
+async function applyGlitchtip() {
+    glitchtipApplying.value = true
+    integrationNote.value = ''
+    noteTab.value = 'email'
+    try {
+        const response = await fetchAdmin('/settings/mail/apply-glitchtip', { method: 'POST' })
+        const json = await response.json().catch(() => ({}))
+        if (!response.ok || json?.error) throw new Error(json?.error?.message || 'GlitchTip was not restarted')
+        integrationNote.value = 'GlitchTip restarted with the saved SMTP address.'
+    } catch (err) {
+        integrationNote.value = err instanceof Error ? err.message : 'GlitchTip was not restarted'
+    } finally {
+        glitchtipApplying.value = false
+    }
 }
 
 async function saveTelegram() {
     integrationSaving.value = true
     integrationNote.value = ''
+    noteTab.value = 'telegram'
     try {
         const response = await fetchAdmin('/settings/telegram', {
             method: 'POST',
@@ -206,6 +244,7 @@ async function saveTelegram() {
 async function saveMail() {
     integrationSaving.value = true
     integrationNote.value = ''
+    noteTab.value = 'email'
     try {
         const response = await fetchAdmin('/settings/mail', {
             method: 'POST',
@@ -222,7 +261,7 @@ async function saveMail() {
         const json = await response.json().catch(() => ({}))
         if (!response.ok || json?.error) throw new Error(json?.error?.message || 'Could not save SMTP')
         mailPassword.value = ''
-        mailUrl.value = json?.result?.glitchtip_email_url || mailUrl.value
+        applyMailAddress(json?.result ?? {})
         integrationNote.value = 'SMTP settings saved.'
     } catch (err) {
         integrationNote.value = err instanceof Error ? err.message : 'Could not save SMTP'
@@ -234,6 +273,7 @@ async function saveMail() {
 async function sendTestMail() {
     integrationSaving.value = true
     integrationNote.value = ''
+    noteTab.value = 'email'
     try {
         const response = await fetchAdmin('/settings/mail/test', {
             method: 'POST',
@@ -242,7 +282,10 @@ async function sendTestMail() {
         })
         const json = await response.json().catch(() => ({}))
         if (!response.ok || json?.error) throw new Error(json?.error?.message || 'Test message was not sent')
-        integrationNote.value = `Test message sent to ${mailTestTo.value.trim()}.`
+        const authNote = json?.result?.auth === false
+            ? ' The server does not support SMTP login, so the message was sent without it.'
+            : ''
+        integrationNote.value = `Test message sent to ${mailTestTo.value.trim()}.${authNote}`
     } catch (err) {
         integrationNote.value = err instanceof Error ? err.message : 'Test message was not sent'
     } finally {
@@ -261,68 +304,101 @@ onMounted(reload)
     <section class="settings">
         <header class="settings-head">
             <h1>Settings</h1>
-            <p>People sign in with a PIN. Email and Telegram are required. The bot sends the PIN after the person writes to it.</p>
         </header>
 
-        <div v-if="can('user_cu')" class="integration-grid">
-            <form class="settings-form" @submit.prevent="saveTelegram">
-                <h2>Telegram bot</h2>
-                <p class="settings-note">The token and chat id are stored here. Alerts reads them and starts the bot. Leave the token blank to keep the current one.</p>
-                <label>
-                    Bot token
-                    <input v-model="tgToken" type="password" autocomplete="off" :placeholder="tgHint ? `saved, ends with ${tgHint}` : '123456:ABC'" />
-                </label>
-                <label>
-                    Chat id
-                    <input v-model="tgChatId" autocomplete="off" placeholder="-100..." />
-                </label>
-                <button type="submit" class="settings-button" :disabled="integrationSaving">Save bot</button>
-            </form>
+        <div class="settings-shell">
+            <nav class="settings-tabs" aria-label="Settings sections">
+                <button type="button" class="settings-tab" :class="{ 'settings-tab--current': tab === 'email' }" @click="tab = 'email'">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M4 7l8 6 8-6"/></svg>
+                    Email
+                </button>
+                <button type="button" class="settings-tab" :class="{ 'settings-tab--current': tab === 'telegram' }" @click="tab = 'telegram'">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4L3 11l7 2 2 7 9-16z"/><path d="M10 13l11-9"/></svg>
+                    Telegram
+                </button>
+                <button type="button" class="settings-tab" :class="{ 'settings-tab--current': tab === 'users' }" @click="tab = 'users'">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9" r="2.2"/><path d="M16 19a4.5 4.5 0 0 1 4.5-4"/></svg>
+                    Users
+                </button>
+                <button type="button" class="settings-close" @click="navigateTo('/')">Close</button>
+            </nav>
 
-            <form class="settings-form" @submit.prevent="saveMail">
-                <h2>Email SMTP</h2>
-                <p class="settings-note">Allgreen sends its own mail with these values. GlitchTip uses the same server when its container is started with the address below.</p>
-                <label>
-                    Host
-                    <input v-model="mailHost" autocomplete="off" placeholder="smtp.example.com" />
-                </label>
-                <label>
-                    Port
-                    <input v-model="mailPort" autocomplete="off" />
-                </label>
-                <label>
-                    Username
-                    <input v-model="mailUser" autocomplete="off" />
-                </label>
-                <label>
-                    Password
-                    <input v-model="mailPassword" type="password" autocomplete="off" placeholder="leave blank to keep" />
-                </label>
-                <label>
-                    From
-                    <input v-model="mailFrom" autocomplete="off" placeholder="allgreen@example.com" />
-                </label>
-                <label class="check">
-                    <input v-model="mailTls" type="checkbox" />
-                    <span>STARTTLS</span>
-                </label>
-                <p class="settings-note">GlitchTip address: <code>{{ mailUrl }}</code></p>
-                <p class="settings-note">Put that in <code>GLITCHTIP_EMAIL_URL</code> in <code>.env</code>, then run <code>docker compose up -d glitchtip</code>.</p>
-                <div class="form-actions">
-                    <button type="submit" class="settings-button" :disabled="integrationSaving">Save SMTP</button>
+            <div class="settings-pane">
+                <div v-if="tab === 'email'" class="settings-stack">
+                    <p v-if="!can('user_cu')" class="settings-note">You need permission to edit mail settings.</p>
+                    <template v-else>
+                        <form class="settings-form" @submit.prevent="saveMail">
+                            <h2>Email SMTP</h2>
+                            <p class="settings-note">Allgreen sends its own mail with these values. GlitchTip uses the same server when its container is started with the address below.</p>
+                            <label>
+                                Host
+                                <input v-model="mailHost" autocomplete="off" placeholder="smtp.example.com" />
+                            </label>
+                            <label>
+                                Port
+                                <input v-model="mailPort" autocomplete="off" />
+                            </label>
+                            <label>
+                                Username
+                                <input v-model="mailUser" autocomplete="off" />
+                            </label>
+                            <label>
+                                Password
+                                <input v-model="mailPassword" type="password" autocomplete="off" placeholder="leave blank to keep" />
+                            </label>
+                            <label>
+                                From
+                                <input v-model="mailFrom" autocomplete="off" placeholder="allgreen@example.com" />
+                            </label>
+                            <label class="check">
+                                <input v-model="mailTls" type="checkbox" />
+                                <span>STARTTLS</span>
+                            </label>
+                            <p class="settings-note address-row">
+                                GlitchTip address: <code>{{ mailUrlMasked }}</code>
+                                <button type="button" class="icon-button" title="Copy" :disabled="!mailUrl" @click="copyMailUrl">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V6a2 2 0 0 1 2-2h10"/></svg>
+                                    <span class="visually-hidden">Copy</span>
+                                </button>
+                            </p>
+                            <div class="form-actions">
+                                <button type="button" class="settings-button" :disabled="glitchtipApplying" @click="applyGlitchtip">
+                                    {{ glitchtipApplying ? 'Restarting GlitchTip...' : 'docker compose up -d glitchtip' }}
+                                </button>
+                                <button type="submit" class="settings-button" :disabled="integrationSaving">Save SMTP</button>
+                            </div>
+                            <div class="form-actions">
+                                <input v-model="mailTestTo" placeholder="test recipient" />
+                                <button type="button" :disabled="integrationSaving || !mailTestTo.trim()" @click="sendTestMail">Send test</button>
+                            </div>
+                        </form>
+                        <p v-if="noteTab === 'email' && integrationNote" class="settings-note">{{ integrationNote }}</p>
+                    </template>
                 </div>
-                <div class="form-actions">
-                    <input v-model="mailTestTo" placeholder="test recipient" />
-                    <button type="button" :disabled="integrationSaving || !mailTestTo.trim()" @click="sendTestMail">Send test</button>
+
+                <div v-else-if="tab === 'telegram'" class="settings-stack">
+                    <p v-if="!can('user_cu')" class="settings-note">You need permission to edit the Telegram bot.</p>
+                    <form v-else class="settings-form" @submit.prevent="saveTelegram">
+                        <h2>Telegram bot</h2>
+                        <p class="settings-note">The token and chat id are stored here. Alerts reads them and starts the bot. Leave the token blank to keep the current one.</p>
+                        <label>
+                            Bot token
+                            <input v-model="tgToken" type="password" autocomplete="off" :placeholder="tgHint ? `saved, ends with ${tgHint}` : '123456:ABC'" />
+                        </label>
+                        <label>
+                            Chat id
+                            <input v-model="tgChatId" autocomplete="off" placeholder="-100..." />
+                        </label>
+                        <button type="submit" class="settings-button" :disabled="integrationSaving">Save bot</button>
+                        <p v-if="noteTab === 'telegram' && integrationNote" class="settings-note">{{ integrationNote }}</p>
+                    </form>
                 </div>
-            </form>
-        </div>
-        <p v-if="integrationNote" class="settings-note">{{ integrationNote }}</p>
 
-        <p v-if="errorText" class="settings-error">{{ errorText }}</p>
-        <p v-if="loading" class="settings-note">Loading users...</p>
-
-        <div v-else class="settings-grid">
+                <div v-else>
+                    <p class="settings-note settings-lead">People sign in with a PIN. Email and Telegram are required. The bot sends the PIN after the person writes to it.</p>
+                    <p v-if="errorText" class="settings-error">{{ errorText }}</p>
+                    <p v-if="loading" class="settings-note">Loading users...</p>
+                    <div v-else class="settings-grid">
             <div class="settings-list">
                 <div class="settings-list-head">
                     <h2>Users</h2>
@@ -418,6 +494,9 @@ onMounted(reload)
                     <button type="button" @click="editing = false">Close</button>
                 </div>
             </form>
+                    </div>
+                </div>
+            </div>
         </div>
     </section>
 </template>
@@ -446,18 +525,70 @@ onMounted(reload)
     color: #e85c4a;
 }
 
-.integration-grid {
+.settings-shell {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: 12.5rem minmax(0, 1fr);
     gap: 1.5rem;
+    align-items: start;
     margin-top: 1.5rem;
+}
+
+.settings-tabs {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.settings-tab,
+.settings-close {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.65rem 0.85rem;
+    text-align: left;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    background: transparent;
+    font: inherit;
+    cursor: pointer;
+}
+
+.settings-tab svg {
+    width: 1rem;
+    height: 1rem;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.settings-close {
+    margin-top: 0.85rem;
+    color: #8a5a12;
+    background: #f8f1e4;
+    border-color: #ead9b8;
+}
+
+.settings-tab--current {
+    border-color: #3d9a4a;
+    background: #f4fbf3;
+}
+
+.settings-stack {
+    display: grid;
+    gap: 1rem;
+}
+
+.settings-lead {
+    margin-bottom: 1rem;
 }
 
 .settings-grid {
     display: grid;
     grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr);
     gap: 1.5rem;
-    margin-top: 1.5rem;
 }
 
 .settings-list,
@@ -569,9 +700,52 @@ fieldset {
     background: #e85c4a;
 }
 
+.address-row {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+
+.address-row code {
+    word-break: break-all;
+}
+
+.icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    border: 1px solid #e8e8ea;
+    border-radius: 8px;
+    background: #fff;
+    color: #1a1a1c;
+    cursor: pointer;
+}
+
+.icon-button svg {
+    width: 1rem;
+    height: 1rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+}
+
 @media (max-width: 800px) {
-    .settings-grid,
-    .integration-grid {
+    .settings-shell,
+    .settings-grid {
         grid-template-columns: 1fr;
     }
 }

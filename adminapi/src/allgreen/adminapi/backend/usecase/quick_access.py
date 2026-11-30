@@ -1,5 +1,5 @@
 import random
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Protocol
 
 from fastcore.parallel import threaded
@@ -52,8 +52,12 @@ class QuickAccessUseCaseImpl(QuickAccessUseCase):
         q = self.qa_repo.get_by_username(username)
         if not q or (q.pin != pin):
             _raise_access_denied()
+        # Sign-in is the PIN. The account has no password column; the session
+        # registrar still refuses an empty password, so fill it in memory only.
+        if not getattr(q.user, "password", None):
+            q.user.password = "pin"
         return self.jwt_generator.generate(
-            expiration=self._expiration_time(q),
+            expiration=datetime.now(timezone.utc) + self._lifetime_hours_td,
             claims={
                 "username": q.user.username,
                 "name": q.user.name,

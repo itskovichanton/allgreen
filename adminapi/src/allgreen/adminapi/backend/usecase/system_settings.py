@@ -1,4 +1,7 @@
+import os
+import re
 import smtplib
+import subprocess
 from email.message import EmailMessage
 from typing import Protocol
 from urllib.parse import quote
@@ -40,6 +43,9 @@ class SystemSettingsUseCase(Protocol):
     def send_test_mail(self, session: Session, to: str) -> dict:
         ...
 
+    def apply_glitchtip(self, session: Session) -> dict:
+        ...
+
     def runtime(self, session: Session) -> dict:
         ...
 
@@ -74,6 +80,13 @@ def _smtp() -> dict:
     }
 
 
+def mask_email_url(url: str) -> str:
+    matched = re.match(r"^([a-z0-9+]+://)([^:@/]+):([^@]+)@(.+)$", url, re.IGNORECASE)
+    if not matched:
+        return url
+    return f"{matched.group(1)}{matched.group(2)}:********@{matched.group(4)}"
+
+
 def glitchtip_email_url(mail: dict | None = None) -> str:
     mail = mail or _smtp()
     host = _clean(mail.get("host"))
@@ -87,7 +100,18 @@ def glitchtip_email_url(mail: dict | None = None) -> str:
     return f"{scheme}://{auth}{host}:{port}"
 
 
-def send_mail(to: str, subject: str, body: str):
+def _login_if_offered(client: smtplib.SMTP, mail: dict) -> bool:
+    if not mail["username"]:
+        return False
+    # Port 25 relays often accept mail from a trusted host and do not advertise AUTH.
+    # Calling login() there raises "SMTP AUTH extension not supported by server."
+    if not client.has_extn("auth"):
+        return False
+    client.login(mail["username"], mail["password"])
+    return True
+
+
+def send_mail(to: str, subject: str, body: str) -> dict:
     mail = _smtp()
     if not mail["host"] or not mail["from"]:
         raise CoreException(message="SMTP host and From address are required")
@@ -98,17 +122,84 @@ def send_mail(to: str, subject: str, body: str):
     message["To"] = to.strip()
     message["Subject"] = subject
     message.set_content(body)
-    if mail["tls"]:
+    try:
         with smtplib.SMTP(mail["host"], mail["port"], timeout=20) as client:
-            client.starttls()
-            if mail["username"]:
-                client.login(mail["username"], mail["password"])
+            client.ehlo()
+            if mail["tls"]:
+                client.starttls()
+                client.ehlo()
+            used_auth = _login_if_offered(client, mail)
             client.send_message(message)
-        return
-    with smtplib.SMTP(mail["host"], mail["port"], timeout=20) as client:
-        if mail["username"]:
-            client.login(mail["username"], mail["password"])
-        client.send_message(message)
+    except (OSError, smtplib.SMTPException) as exc:
+        raise CoreException(message=str(exc))
+    return {"sent": True, "auth": used_auth}
+
+
+def _write_env(path: str, key: str, value: str):
+    if not os.path.isfile(path):
+        raise CoreException(message=f"{path} was not found")
+    with open(path, encoding="utf-8") as handle:
+        text = handle.read()
+    line = f"{key}={value}"
+    pattern = re.compile(rf"^{re.escape(key)}=.*$", re.MULTILINE)
+    if pattern.search(text):
+        text = pattern.sub(line, text, count=1)
+    else:
+        if text and not text.endswith("\n"):
+            text += "\n"
+        text += line + "\n"
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(text)
+
+
+def _compose_project() -> str:
+    configured = os.environ.get("COMPOSE_PROJECT_NAME", "").strip()
+    if configured:
+        return configured
+    hostname = os.environ.get("HOSTNAME", "").strip()
+    if hostname:
+        try:
+            completed = subprocess.run(
+                [
+                    "docker", "inspect", "-f",
+                    '{{index .Config.Labels "com.docker.compose.project"}}',
+                    hostname,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+            project = (completed.stdout or "").strip()
+            if completed.returncode == 0 and project and project != "<no value>":
+                return project
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return "allgreen"
+
+
+def apply_glitchtip_container() -> dict:
+    directory = os.environ.get("ALLGREEN_DIR", "")
+    if not directory:
+        raise CoreException(message="ALLGREEN_DIR is not set")
+    _write_env(os.path.join(directory, ".env"), "GLITCHTIP_EMAIL_URL", glitchtip_email_url())
+    try:
+        completed = subprocess.run(
+            ["docker", "compose", "-p", _compose_project(), "up", "-d", "glitchtip"],
+            cwd=directory,
+            capture_output=True,
+            text=True,
+            timeout=180,
+            check=False,
+        )
+    except FileNotFoundError:
+        raise CoreException(message="docker is not available in the admin API container")
+    except subprocess.TimeoutExpired:
+        raise CoreException(message="docker compose up -d glitchtip timed out")
+    if completed.returncode != 0:
+        detail = (completed.stderr or completed.stdout or "docker compose failed").strip()
+        raise CoreException(message=detail[-500:])
+    return {"restarted": True}
 
 
 def _public_mail() -> dict:
@@ -121,6 +212,7 @@ def _public_mail() -> dict:
         "tls": mail["tls"],
         "password_set": bool(mail["password"]),
         "glitchtip_email_url": glitchtip_email_url(mail),
+        "glitchtip_email_url_masked": mask_email_url(glitchtip_email_url(mail)),
     }
 
 
@@ -174,8 +266,11 @@ class SystemSettingsUseCaseImpl(SystemSettingsUseCase):
 
     def send_test_mail(self, session: Session, to: str) -> dict:
         self._editor(session)
-        send_mail(to, "Allgreen SMTP test", "Allgreen can send mail with the saved SMTP settings.")
-        return {"sent": True}
+        return send_mail(to, "Allgreen SMTP test", "Allgreen can send mail with the saved SMTP settings.")
+
+    def apply_glitchtip(self, session: Session) -> dict:
+        self._editor(session)
+        return apply_glitchtip_container()
 
     def runtime(self, session: Session) -> dict:
         self._service_only(session)

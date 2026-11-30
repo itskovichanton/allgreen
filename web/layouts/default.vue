@@ -6,6 +6,7 @@ const headerChrome = useHeaderChrome()
 const { startProjectsWatch, stopProjectsWatch } = useProjects()
 
 const serviceInfoPage = computed(() => route.path === '/service-info' || route.path.startsWith('/service-info/'))
+const settingsPage = computed(() => route.path === '/settings' || route.path.startsWith('/settings/'))
 
 watch(isAuthenticated, (authenticated) => {
     if (authenticated) loadAccess()
@@ -22,9 +23,9 @@ watch(
 )
 
 watch(
-    [isAuthenticated, serviceInfoPage],
-    ([authenticated, onServiceInfo]) => {
-        if (authenticated && !onServiceInfo) startProjectsWatch()
+    [isAuthenticated, serviceInfoPage, settingsPage],
+    ([authenticated, onServiceInfo, onSettings]) => {
+        if (authenticated && !onServiceInfo && !onSettings) startProjectsWatch()
         else stopProjectsWatch()
     },
     { immediate: true },
@@ -68,16 +69,6 @@ async function onLoginSubmit(payload: { username: string; password: string }) {
                     <main class="app-main">
                         <slot />
                     </main>
-                    <footer class="site-footer">
-                        <p>
-                            <span>Allgreen is an open-source project by</span>
-                            <a href="https://github.com/itskovichanton/" target="_blank" rel="noopener noreferrer">Anton Itskovich</a>
-                            <span aria-hidden="true">·</span>
-                            <a href="https://github.com/itskovichanton/allgreen" target="_blank" rel="noopener noreferrer">GitHub</a>
-                            <span aria-hidden="true">·</span>
-                            <a href="#" target="_blank" rel="noopener noreferrer">Donate</a>
-                        </p>
-                    </footer>
                 </div>
             </template>
             <LoginModal
@@ -112,28 +103,6 @@ async function onLoginSubmit(payload: { username: string; password: string }) {
 
 .app-main {
     flex: 1;
-}
-
-.site-footer {
-    padding: 1.5rem 1.25rem 1.75rem;
-    font-size: 0.8125rem;
-    font-weight: 300;
-    line-height: 1.45;
-    text-align: center;
-    color: var(--gray);
-}
-
-.site-footer p {
-    margin: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-}
-
-.site-footer a {
-    color: var(--dark);
 }
 
 .auth-loading {

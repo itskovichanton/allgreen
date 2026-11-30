@@ -100,6 +100,10 @@ class Controller:
         return await self.action_runner.run(self.system_settings_uc.send_test_mail,
                                             call={"session": caller.session, "to": to}, unbox_call=True)
 
+    async def apply_glitchtip(self, caller: Caller):
+        return await self.action_runner.run(self.system_settings_uc.apply_glitchtip,
+                                            call={"session": caller.session}, unbox_call=True)
+
     async def runtime_settings(self, caller: Caller):
         return await self.action_runner.run(self.system_settings_uc.runtime,
                                             call={"session": caller.session}, unbox_call=True)

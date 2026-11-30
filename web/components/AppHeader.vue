@@ -17,6 +17,7 @@ const { logout } = useAuth()
 const { can, canSettings } = useAccess()
 const route = useRoute()
 const infoSectionActive = computed(() => route.path === '/service-info' || route.path.startsWith('/service-info/'))
+const onSettings = computed(() => route.path === '/settings' || route.path.startsWith('/settings/'))
 
 const userMenuOpen = ref(false)
 const userMenuWrapRef = ref<HTMLElement | null>(null)
@@ -32,6 +33,11 @@ function closeUserMenu() {
 function onLogout() {
     closeUserMenu()
     logout()
+}
+
+function onCloseSettings() {
+    closeUserMenu()
+    navigateTo('/')
 }
 
 function onDocClick(e: MouseEvent) {
@@ -74,13 +80,16 @@ onUnmounted(() => {
                     </div>
                     <div v-show="userMenuOpen" class="user-dropdown">
                         <NuxtLink
-                            v-if="canSettings"
+                            v-if="canSettings && !onSettings"
                             to="/settings"
                             class="user-dropdown-item"
                             @click="closeUserMenu"
                         >
                             Settings
                         </NuxtLink>
+                        <button v-if="onSettings" type="button" class="user-dropdown-item" @click="onCloseSettings">
+                            Back to Main
+                        </button>
                         <button type="button" class="user-dropdown-item" @click="onLogout">
                             Sign out
                         </button>
@@ -93,7 +102,6 @@ onUnmounted(() => {
                 </span>
                 <span class="brand-block">
                     <h1 class="brand">Allgreen</h1>
-                    <p class="brand-tagline">Minimalistic PaaS for observable software</p>
                 </span>
             </div>
             <div class="header-controls">
@@ -105,10 +113,19 @@ onUnmounted(() => {
                     {{ statusText }}
                 </span>
             </div>
-            <nav class="app-nav" aria-label="Sections">
-                <NuxtLink v-if="can('read_health')" to="/" class="app-nav-link">Service health</NuxtLink>
-                <NuxtLink to="/service-info" class="app-nav-link" :class="{ 'app-nav-link--current': infoSectionActive }">Service info</NuxtLink>
-                <NuxtLink v-if="can('links_health')" to="/links" class="app-nav-link">Links</NuxtLink>
+            <nav v-if="!onSettings" class="app-nav" aria-label="Sections">
+                <NuxtLink v-if="can('read_health')" to="/" class="app-nav-link">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13a8 8 0 1 0 16 0"/><path d="M12 13V7"/><path d="M12 13l4 2"/></svg>
+                    Service health
+                </NuxtLink>
+                <NuxtLink to="/service-info" class="app-nav-link" :class="{ 'app-nav-link--current': infoSectionActive }">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
+                    Service info
+                </NuxtLink>
+                <NuxtLink v-if="can('links_health')" to="/links" class="app-nav-link">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 12a5 5 0 0 1 0-7l1-1a5 5 0 0 1 7 7l-1 1"/><path d="M15 12a5 5 0 0 1 0 7l-1 1a5 5 0 0 1-7-7l1-1"/></svg>
+                    Links
+                </NuxtLink>
             </nav>
         </div>
     </header>
@@ -136,12 +153,25 @@ onUnmounted(() => {
 }
 
 .app-nav-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
     font-size: 0.8125rem;
     font-weight: 300;
     color: var(--gray);
     text-decoration: none;
     padding-bottom: 0.2rem;
     border-bottom: 1px solid transparent;
+}
+
+.app-nav-link svg {
+    width: 0.95rem;
+    height: 0.95rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 .app-nav-link.router-link-exact-active,
@@ -274,15 +304,6 @@ onUnmounted(() => {
     font-weight: 300;
     margin: 0;
     color: var(--dark);
-}
-
-.brand-tagline {
-    margin: 0;
-    max-width: 16rem;
-    font-size: 0.7rem;
-    font-weight: 300;
-    line-height: 1.3;
-    color: var(--gray);
 }
 
 .brand-accent {

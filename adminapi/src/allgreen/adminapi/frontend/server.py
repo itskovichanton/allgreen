@@ -127,6 +127,11 @@ class Server:
             return self.presenter.present(
                 await self.controller.send_test_mail(get_caller_from_request(request), body.get("to")))
 
+        @self.fast_api.post("/settings/mail/apply-glitchtip")
+        async def apply_glitchtip(request: Request):
+            return self.presenter.present(
+                await self.controller.apply_glitchtip(get_caller_from_request(request)))
+
         @self.fast_api.get("/settings/runtime")
         async def runtime_settings(request: Request):
             return self.presenter.present(

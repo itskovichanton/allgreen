@@ -95,9 +95,22 @@ OVERRIDING SYSTEM VALUE
 VALUES (1, 'active')
 ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO "user" (username, password, email, name, role, telegram_username)
-VALUES ('admin', 'unused', 'admin@localhost', 'Admin', 'admin', 'admin')
-ON CONFLICT (username) DO NOTHING;
+-- 003 drops password. A later run of this file must still create admin.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'user' AND column_name = 'password'
+    ) THEN
+        INSERT INTO "user" (username, password, email, name, role, telegram_username)
+        VALUES ('admin', 'unused', 'admin@localhost', 'Admin', 'admin', 'admin')
+        ON CONFLICT (username) DO NOTHING;
+    ELSE
+        INSERT INTO "user" (username, email, name, role, telegram_username)
+        VALUES ('admin', 'admin@localhost', 'Admin', 'admin', 'admin')
+        ON CONFLICT (username) DO NOTHING;
+    END IF;
+END $$;
 
 INSERT INTO dict_user_permission (name)
 SELECT v.name

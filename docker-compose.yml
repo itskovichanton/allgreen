@@ -90,6 +90,10 @@ services:
     environment:
       <<: *backend
       SERVICE: adminapi
+      ALLGREEN_DIR: /opt/allgreen/host
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - .:/opt/allgreen/host
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
