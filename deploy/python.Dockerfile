@@ -8,6 +8,7 @@ WORKDIR /opt/allgreen
 COPY requirements/docker.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt
 
+ARG SOURCE_REV=dev
 COPY .build/framework/src /opt/fw/src
 COPY sdk /opt/allgreen/sdk
 COPY deploy /opt/allgreen/deploy

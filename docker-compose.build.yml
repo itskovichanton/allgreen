@@ -8,19 +8,24 @@ services:
       dockerfile: deploy/python.Dockerfile
       args:
         SERVICE: serviceapi
+        SOURCE_REV: ${SOURCE_REV:-dev}
   adminapi:
     build:
       context: .
       dockerfile: deploy/python.Dockerfile
       args:
         SERVICE: adminapi
+        SOURCE_REV: ${SOURCE_REV:-dev}
   alerts:
     build:
       context: .
       dockerfile: deploy/python.Dockerfile
       args:
         SERVICE: alerts
+        SOURCE_REV: ${SOURCE_REV:-dev}
   web:
     build:
       context: ./web
       dockerfile: Dockerfile
+      args:
+        SOURCE_REV: ${SOURCE_REV:-dev}

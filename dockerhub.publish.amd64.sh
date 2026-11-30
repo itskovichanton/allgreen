@@ -30,6 +30,7 @@ fi
 
 echo "Publishing Allgreen images as ${user}."
 echo "Building serviceapi, adminapi, alerts, and web for linux/amd64 only."
+export SOURCE_REV="$(date +%s)"
 make framework
 if ! docker buildx inspect allgreen-builder >/dev/null 2>&1; then
   docker buildx create --name allgreen-builder --driver docker-container --use
@@ -39,6 +40,11 @@ docker compose \
   -f docker-compose.yml \
   -f docker-compose.build.yml \
   -f docker-compose.publish.amd64.yml \
-  build --push serviceapi adminapi alerts web
+  build serviceapi adminapi alerts web
+docker compose \
+  -f docker-compose.yml \
+  -f docker-compose.build.yml \
+  -f docker-compose.publish.amd64.yml \
+  push serviceapi adminapi alerts web
 echo "Pushed linux/amd64 :latest for serviceapi, adminapi, alerts, and web."
 echo "On the server, copy update-host.sh into the Allgreen directory and run: sh update-host.sh"
