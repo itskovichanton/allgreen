@@ -891,16 +891,11 @@ onMounted(() => {
     font-weight: 400;
 }
 
-.user-row--person {
-    grid-template-columns: auto 1fr;
-    align-items: center;
-    gap: 0.75rem;
-}
-
 .user-row-copy {
     display: flex;
     flex-direction: column;
     min-width: 0;
+    text-align: left;
 }
 
 .avatar-edit {
@@ -935,6 +930,13 @@ onMounted(() => {
 .avatar-actions .settings-note {
     flex-basis: 100%;
     margin: 0;
+}
+
+.user-row.user-row--person {
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    justify-items: start;
+    gap: 0.75rem;
 }
 
 .user-row {
