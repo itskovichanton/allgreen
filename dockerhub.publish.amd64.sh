@@ -32,6 +32,12 @@ echo "Publishing Allgreen images as ${user}."
 echo "Building serviceapi, adminapi, alerts, and web for linux/amd64 only."
 export SOURCE_REV="$(date +%s)"
 make framework
+for darch in aarch64 x86_64; do
+  if [ ! -x ".build/docker-cli/$darch/docker" ] || [ ! -x ".build/docker-cli/$darch/docker-compose" ]; then
+    echo "Docker CLI for $darch was not staged. make framework should download it before the amd64 build." >&2
+    exit 1
+  fi
+done
 if ! docker buildx inspect allgreen-builder >/dev/null 2>&1; then
   docker buildx create --name allgreen-builder --driver docker-container --use
 fi

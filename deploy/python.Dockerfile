@@ -25,8 +25,10 @@ RUN if [ "$SERVICE" = "adminapi" ]; then \
            arm64) darch=aarch64 ;; \
            *) echo "unsupported architecture $arch" >&2; exit 1 ;; \
          esac \
-      && test -x "/tmp/docker-cli/${darch}/docker" \
-      && test -x "/tmp/docker-cli/${darch}/docker-compose" \
+      && if [ ! -x "/tmp/docker-cli/${darch}/docker" ] || [ ! -x "/tmp/docker-cli/${darch}/docker-compose" ]; then \
+           echo "Docker CLI for ${darch} is missing in .build/docker-cli. Run: make framework" >&2; \
+           exit 1; \
+         fi \
       && mkdir -p /usr/local/lib/docker/cli-plugins \
       && cp "/tmp/docker-cli/${darch}/docker" /usr/local/bin/docker \
       && cp "/tmp/docker-cli/${darch}/docker-compose" /usr/local/lib/docker/cli-plugins/docker-compose \
