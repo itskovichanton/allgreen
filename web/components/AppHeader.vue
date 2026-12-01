@@ -160,8 +160,8 @@ onUnmounted(() => {
     font-weight: 300;
     color: var(--gray);
     text-decoration: none;
-    padding-bottom: 0.2rem;
-    border-bottom: 1px solid transparent;
+    padding-bottom: 0.28rem;
+    border-bottom: 2px solid transparent;
 }
 
 .app-nav-link svg {
@@ -177,7 +177,7 @@ onUnmounted(() => {
 .app-nav-link.router-link-exact-active,
 .app-nav-link--current {
     color: var(--dark);
-    border-bottom-color: var(--dark);
+    border-bottom-color: #3cae3a;
 }
 
 .header-left {

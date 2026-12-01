@@ -1,6 +1,6 @@
 <script setup lang="ts">
 defineProps<{
-    name: 'doc' | 'layers' | 'user' | 'tag' | 'link' | 'calendar' | 'git' | 'hash' | 'clock' | 'bolt' | 'plug' | 'sentry' | 'gear' | 'server' | 'activity' | 'play' | 'gauge' | 'restart' | 'stop' | 'mail' | 'phone' | 'telegram' | 'box' | 'database' | 'redis'
+    name: 'doc' | 'layers' | 'user' | 'tag' | 'link' | 'calendar' | 'git' | 'hash' | 'clock' | 'bolt' | 'plug' | 'sentry' | 'gear' | 'server' | 'activity' | 'play' | 'gauge' | 'restart' | 'stop' | 'mail' | 'phone' | 'telegram' | 'box' | 'database' | 'redis' | 'pencil' | 'check' | 'x' | 'trash' | 'user-plus' | 'user-minus'
 }>()
 </script>
 
@@ -115,6 +115,35 @@ defineProps<{
             <path d="M12 12l8-4.5"/>
             <path d="M12 12v10"/>
             <path d="M12 12L4 7.5"/>
+        </template>
+        <template v-else-if="name === 'pencil'">
+            <path d="M12 20h9"/>
+            <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/>
+        </template>
+        <template v-else-if="name === 'check'">
+            <polyline points="20 6 9 17 4 12"/>
+        </template>
+        <template v-else-if="name === 'x'">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+        </template>
+        <template v-else-if="name === 'trash'">
+            <polyline points="3 6 5 6 21 6"/>
+            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+            <path d="M10 11v6"/>
+            <path d="M14 11v6"/>
+            <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+        </template>
+        <template v-else-if="name === 'user-plus'">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+            <circle cx="8.5" cy="7" r="4"/>
+            <line x1="20" y1="8" x2="20" y2="14"/>
+            <line x1="23" y1="11" x2="17" y2="11"/>
+        </template>
+        <template v-else-if="name === 'user-minus'">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+            <circle cx="8.5" cy="7" r="4"/>
+            <line x1="23" y1="11" x2="17" y2="11"/>
         </template>
         <template v-else-if="name === 'telegram'">
             <line x1="22" y1="2" x2="11" y2="13"/>

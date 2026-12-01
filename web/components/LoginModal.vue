@@ -209,21 +209,7 @@ function submit() {
     top: -15rem;
     width: min(34rem, 62vw);
     height: auto;
-    opacity: 0.38;
-    transform-origin: 50% 50%;
-    animation: login-gear-spin 56s linear infinite;
-}
-
-@keyframes login-gear-spin {
-    to {
-        transform: rotate(360deg);
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .login-gear {
-        animation: none;
-    }
+    opacity: 0.22;
 }
 
 .login-ground {

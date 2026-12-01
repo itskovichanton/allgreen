@@ -154,9 +154,11 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                 <template v-if="editing">
                     <button type="button" class="refresh-btn refresh-btn--save" :disabled="saving" @click="saveEdit">
                         <span v-if="saving" class="spinner" aria-hidden="true" />
+                        <MetaIcon v-else name="check" />
                         save
                     </button>
                     <button type="button" class="refresh-btn" :disabled="saving" @click="cancelEdit">
+                        <MetaIcon name="x" />
                         cancel
                     </button>
                 </template>
@@ -166,7 +168,7 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                     class="refresh-btn"
                     @click="startEdit"
                 >
-                    <MetaIcon name="doc" />
+                    <MetaIcon name="pencil" />
                     edit
                 </button>
                 <button
@@ -377,7 +379,10 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                         type="button"
                         class="team-edit"
                         @click="teamEditing = !teamEditing"
-                    >{{ teamEditing ? 'done' : 'edit' }}</button>
+                    >
+                        <MetaIcon :name="teamEditing ? 'check' : 'pencil'" />
+                        {{ teamEditing ? 'done' : 'edit' }}
+                    </button>
                 </h2>
                 <div ref="teamScrollEl" class="team-scroll">
                 <ServiceTeamEditor
@@ -665,6 +670,9 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
 }
 
 .team-edit {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
     margin-left: auto;
     padding: 0.15rem 0.55rem;
     font-family: inherit;

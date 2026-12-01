@@ -237,8 +237,14 @@ onMounted(loadUsers)
                 <input v-model="editRole" type="text">
             </label>
             <div class="team-actions">
-                <button type="button" class="team-btn" :disabled="!!busy" @click="saveEdit(user)">save</button>
-                <button type="button" class="team-btn team-btn--quiet" :disabled="!!busy" @click="editingId = null">cancel</button>
+                <button type="button" class="team-btn" :disabled="!!busy" @click="saveEdit(user)">
+                    <MetaIcon name="check" />
+                    save
+                </button>
+                <button type="button" class="team-btn team-btn--quiet" :disabled="!!busy" @click="editingId = null">
+                    <MetaIcon name="x" />
+                    cancel
+                </button>
             </div>
         </template>
         <template v-else>
@@ -249,15 +255,24 @@ onMounted(loadUsers)
                 <input :value="roleOf(user)" type="text" @change="saveUser(user, withRole(user, ($event.target as HTMLInputElement).value), `role-${user.id}`)">
             </label>
             <div class="team-actions">
-                <button type="button" class="team-btn" :disabled="!!busy" @click="startEdit(user)">edit</button>
-                <button type="button" class="team-btn" :disabled="!!busy" @click="saveUser(user, withRole(user, ''), `remove-${user.id}`)">remove</button>
+                <button type="button" class="team-btn" :disabled="!!busy" @click="startEdit(user)">
+                    <MetaIcon name="pencil" />
+                    edit
+                </button>
+                <button type="button" class="team-btn" :disabled="!!busy" @click="saveUser(user, withRole(user, ''), `remove-${user.id}`)">
+                    <MetaIcon name="user-minus" />
+                    remove
+                </button>
                 <button
                     v-if="(can('edit_service_teams') || can('user_delete')) && user.username !== 'admin'"
                     type="button"
                     class="team-btn team-btn--danger"
                     :disabled="!!busy"
                     @click="deleteUser(user)"
-                >delete</button>
+                >
+                    <MetaIcon name="trash" />
+                    delete
+                </button>
             </div>
         </template>
     </article>
@@ -278,10 +293,12 @@ onMounted(loadUsers)
         <input v-model="addRole" type="text">
     </label>
     <button type="button" class="team-btn" :disabled="!!busy || !addUserId" @click="addExisting">
+        <MetaIcon :name="selectedOnTeam ? 'check' : 'user-plus'" />
         {{ selectedOnTeam ? 'update role' : 'add to team' }}
     </button>
 
     <button type="button" class="team-btn team-btn--quiet team-new" @click="creating = !creating">
+        <MetaIcon :name="creating ? 'x' : 'user-plus'" />
         {{ creating ? 'close new user' : 'new user' }}
     </button>
     <template v-if="creating">
@@ -305,7 +322,10 @@ onMounted(loadUsers)
             <span>Role on this service</span>
             <input v-model="newRole" type="text">
         </label>
-        <button type="button" class="team-btn" :disabled="!!busy" @click="createUser">create</button>
+        <button type="button" class="team-btn" :disabled="!!busy" @click="createUser">
+            <MetaIcon name="check" />
+            create
+        </button>
     </template>
 </template>
 
@@ -388,6 +408,9 @@ onMounted(loadUsers)
 }
 
 .team-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
     margin-top: 0.55rem;
     padding: 0.3rem 0.55rem;
     font-family: inherit;

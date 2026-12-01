@@ -58,6 +58,21 @@ async function onLoginSubmit(payload: { username: string; password: string }) {
             </template>
             <template v-else-if="isAuthenticated">
                 <div class="app-shell">
+                    <div class="shell-decor" aria-hidden="true">
+                        <svg class="shell-gear" viewBox="0 0 200 200">
+                            <path fill="#9ed492" fill-rule="evenodd" d="M166.2,84.47 L190.87,85.61 L191.98,98.07 L167.91,103.56 L165.1,119.65 L185.89,132.97 L180.62,144.32 L157.03,137.04 L146.55,149.57 L157.9,171.5 L147.66,178.69 L130.87,160.59 L115.53,166.2 L114.39,190.87 L101.93,191.98 L96.44,167.91 L80.35,165.1 L67.03,185.89 L55.68,180.62 L62.96,157.03 L50.43,146.55 L28.5,157.9 L21.31,147.66 L39.41,130.87 L33.8,115.53 L9.13,114.39 L8.02,101.93 L32.09,96.44 L34.9,80.35 L14.11,67.03 L19.38,55.68 L42.97,62.96 L53.45,50.43 L42.1,28.5 L52.34,21.31 L69.13,39.41 L84.47,33.8 L85.61,9.13 L98.07,8.02 L103.56,32.09 L119.65,34.9 L132.97,14.11 L144.32,19.38 L137.04,42.97 L149.57,53.45 L171.5,42.1 L178.69,52.34 L160.59,69.13 Z M100,78 a22,22 0 1,0 0.1,0 Z M100,64 a7,7 0 1,0 0.1,0 Z M131.18,82 a7,7 0 1,0 0.1,0 Z M131.18,118 a7,7 0 1,0 0.1,0 Z M100,136 a7,7 0 1,0 0.1,0 Z M68.82,118 a7,7 0 1,0 0.1,0 Z M68.82,82 a7,7 0 1,0 0.1,0 Z" />
+                        </svg>
+                    </div>
+                    <div class="shell-ground" aria-hidden="true">
+                        <svg class="shell-waves" viewBox="0 0 1440 180" preserveAspectRatio="none">
+                            <path fill="#e7f7e4" d="M0 90c180 50 320-20 520 10s280 70 460 30 280-80 460-20v70H0z" />
+                            <path fill="#f4fbf3" d="M0 120c220 40 360-30 560 0s300 60 480 20 240-50 400-10v50H0z" />
+                        </svg>
+                        <svg class="shell-leaf" viewBox="0 0 80 120">
+                            <path fill="#c6ecc0" d="M48 112c-2-34 8-62 28-90-22 8-40 32-42 66-8 6-16 8-24 8 14 8 26 12 38 16z" />
+                            <path fill="#d9f5d2" d="M58 108c6-28 22-52 18-84-20 22-28 50-26 82 4 2 6 2 8 2z" />
+                        </svg>
+                    </div>
                     <AppHeader
                         :show-status="headerChrome.showStatus"
                         :is-loading="headerChrome.isLoading"
@@ -96,13 +111,64 @@ async function onLoginSubmit(payload: { username: string; password: string }) {
 }
 
 .app-shell {
+    position: relative;
+    isolation: isolate;
     min-height: 100vh;
     display: flex;
     flex-direction: column;
 }
 
+.shell-decor {
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 22rem;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 0;
+}
+
+.shell-gear {
+    position: absolute;
+    left: -15rem;
+    top: -15rem;
+    width: min(34rem, 62vw);
+    height: auto;
+    opacity: 0.22;
+}
+
+.shell-ground {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 9rem;
+    pointer-events: none;
+    z-index: 0;
+}
+
+.shell-waves {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.shell-leaf {
+    position: absolute;
+    right: 4vw;
+    bottom: 1.25rem;
+    width: 4.5rem;
+    height: auto;
+}
+
+.app-shell > :deep(header),
+.app-main {
+    position: relative;
+    z-index: 1;
+}
+
 .app-main {
     flex: 1;
+    padding-bottom: 6rem;
 }
 
 .auth-loading {
