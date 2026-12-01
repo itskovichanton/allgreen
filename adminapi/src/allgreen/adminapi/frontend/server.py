@@ -81,6 +81,12 @@ class Server:
                 await self.controller.get_service_team(caller=get_caller_from_request(request), service=service),
             )
 
+        @self.fast_api.post("/service/update")
+        async def update_service(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.update_service(caller=get_caller_from_request(request), body=body),
+            )
+
         @self.fast_api.post("/service/search")
         async def service_search(request: Request, q: SearchServiceQuery):
             return self.presenter.present(

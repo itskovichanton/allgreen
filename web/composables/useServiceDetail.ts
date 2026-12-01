@@ -19,6 +19,7 @@ export type ServiceDetail = {
     systemdName: string
     machine: string
     longread: string
+    tags: string
     port: string
     portStatus: string
     listening: boolean | null
@@ -29,6 +30,7 @@ export type ServiceDetail = {
     runLoad: string
     team: TeamMemberCard[]
     teamLoaded: boolean
+    serviceId: number | null
 }
 
 export type ServiceFile = {
@@ -135,6 +137,7 @@ function buildDetail(name: string, deploy: DeployInfo | null, service: DeploySer
         systemdName: text(deploy?.systemd_name),
         machine: machineText(deploy?.machine),
         longread: text(merged?.longread),
+        tags: Array.isArray(merged?.tags) ? merged.tags.map((tag) => text(tag)).filter(Boolean).join(', ') : '',
         port: text(deploy?.port),
         portStatus,
         listening: isPortListening(portStatus),
@@ -145,6 +148,7 @@ function buildDetail(name: string, deploy: DeployInfo | null, service: DeploySer
         runLoad: text(deploy?.load),
         team: parseTeam(service?.team ?? deploy?.service?.team ?? deploy?.team),
         teamLoaded: true,
+        serviceId: typeof merged?.id === 'number' ? merged.id : null,
     }
 }
 
@@ -169,6 +173,7 @@ function detailFromCard(card: ServiceCardModel): ServiceDetail {
         systemdName: '',
         machine: '',
         longread: '',
+        tags: '',
         port: card.port,
         portStatus: card.portStatus,
         listening: card.listening,
@@ -179,6 +184,7 @@ function detailFromCard(card: ServiceCardModel): ServiceDetail {
         runLoad: '',
         team: [],
         teamLoaded: false,
+        serviceId: null,
     }
 }
 
@@ -375,5 +381,25 @@ export function useServiceDetail(serviceName: Ref<string>) {
         }
     }
 
-    return { detail, files, downloading, isLoading, isRefreshing, hasLoadError, notFound, pendingAction, load, runAction, downloadFile }
+    async function saveInfo(input: { title: string; description: string; repoUrl: string; longread: string; tags: string }) {
+        const name = serviceName.value.trim()
+        if (!name) return
+        const tags = input.tags.split(',').map((tag) => tag.trim()).filter(Boolean)
+        const response = await fetchAdmin('/service/update', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                name,
+                title: input.title,
+                description: input.description,
+                repo_url: input.repoUrl,
+                longread: input.longread,
+                tags,
+            }),
+        })
+        await readJson(response)
+        await load()
+    }
+
+    return { detail, files, downloading, isLoading, isRefreshing, hasLoadError, notFound, pendingAction, load, runAction, downloadFile, saveInfo }
 }

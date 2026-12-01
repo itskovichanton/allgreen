@@ -1,18 +1,60 @@
 <script setup lang="ts">
-import { renderMarkdown } from '~/utils/markdown'
 import type { ServiceDetail } from '~/composables/useServiceDetail'
 
 const route = useRoute()
 const serviceName = computed(() => decodeURIComponent(String(route.params.name ?? '')))
-const { detail, files, downloading, isLoading, isRefreshing, hasLoadError, notFound, pendingAction, load, runAction, downloadFile } = useServiceDetail(serviceName)
+const { detail, files, downloading, isLoading, isRefreshing, hasLoadError, notFound, pendingAction, load, runAction, downloadFile, saveInfo } = useServiceDetail(serviceName)
 const headerChrome = useHeaderChrome()
 const { can } = useAccess()
+
+const editing = ref(false)
+const saving = ref(false)
+const draftTitle = ref('')
+const draftDescription = ref('')
+const draftRepo = ref('')
+const draftTags = ref('')
+const draftLongread = ref('')
+
+function startEdit() {
+    const current = detail.value
+    if (!current) return
+    draftTitle.value = current.title
+    draftDescription.value = current.description
+    draftRepo.value = current.repoUrl
+    draftTags.value = current.tags
+    draftLongread.value = current.longread
+    editing.value = true
+}
+
+function cancelEdit() {
+    editing.value = false
+}
+
+async function saveEdit() {
+    if (saving.value) return
+    saving.value = true
+    try {
+        await saveInfo({
+            title: draftTitle.value,
+            description: draftDescription.value,
+            repoUrl: draftRepo.value,
+            longread: draftLongread.value,
+            tags: draftTags.value,
+        })
+        editing.value = false
+    } catch (e) {
+        if (e instanceof Error && (e.message === 'access-denied' || e.name === 'HandledApiError')) return
+    } finally {
+        saving.value = false
+    }
+}
 
 useHead(computed(() => ({
     title: detail.value?.title || serviceName.value || 'Service',
 })))
 
 watch(serviceName, () => {
+    editing.value = false
     load()
 }, { immediate: true })
 
@@ -25,6 +67,7 @@ watchEffect(() => {
 })
 
 const teamScrollEl = ref<HTMLElement | null>(null)
+const readmeEl = ref<HTMLElement | null>(null)
 
 function fitTeamScroll() {
     const el = teamScrollEl.value
@@ -38,46 +81,35 @@ function fitTeamScroll() {
     el.style.maxHeight = `${height}px`
 }
 
-function scheduleFitTeamScroll() {
-    nextTick(() => requestAnimationFrame(fitTeamScroll))
+function fitReadme() {
+    const el = readmeEl.value
+    if (!el) return
+    const top = el.getBoundingClientRect().top
+    const side = el.closest('.layout')?.querySelector('.side')
+    const sideBottom = side?.getBoundingClientRect().bottom ?? window.innerHeight - 16
+    const bottom = Math.min(window.innerHeight - 16, Math.max(sideBottom, top + 220))
+    el.style.height = `${Math.max(220, Math.floor(bottom - top))}px`
 }
 
-watch(detail, scheduleFitTeamScroll)
+function scheduleFit() {
+    nextTick(() => requestAnimationFrame(() => {
+        fitTeamScroll()
+        fitReadme()
+    }))
+}
+
+watch([detail, editing], scheduleFit)
 
 onMounted(() => {
-    scheduleFitTeamScroll()
-    window.addEventListener('resize', fitTeamScroll)
+    scheduleFit()
+    window.addEventListener('resize', scheduleFit)
 })
 onUnmounted(() => {
     headerChrome.showStatus = false
-    window.removeEventListener('resize', fitTeamScroll)
+    window.removeEventListener('resize', scheduleFit)
 })
 
 const flag = computed(() => flagEmoji(detail.value?.categoryCode ?? ''))
-const longreadHtml = computed(() => detail.value?.longread ? renderMarkdown(detail.value.longread) : '')
-const longreadEl = ref<HTMLElement | null>(null)
-let diagramSeq = 0
-
-async function drawDiagrams() {
-    const seq = ++diagramSeq
-    const root = longreadEl.value
-    if (!root) return
-    const nodes = [...root.querySelectorAll<HTMLElement>('.mermaid:not([data-processed])')]
-    if (!nodes.length) return
-    const { default: mermaid } = await import('mermaid')
-    if (seq !== diagramSeq || longreadEl.value !== root) return
-    mermaid.initialize({
-        startOnLoad: false,
-        securityLevel: 'strict',
-        theme: 'neutral',
-        fontFamily: 'inherit',
-    })
-    await mermaid.run({ nodes, suppressErrors: true })
-}
-
-watch(longreadHtml, () => {
-    void drawDiagrams()
-}, { flush: 'post' })
 const statusKind = computed(() => {
     if (detail.value?.listening === true) return 'listen'
     if (detail.value?.listening === false) return 'down'
@@ -117,16 +149,36 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
     <main class="page">
         <div class="toolbar">
             <NuxtLink to="/service-info" class="back">← back to list</NuxtLink>
-            <button
-                type="button"
-                class="refresh-btn"
-                :disabled="isLoading || isRefreshing"
-                @click="load()"
-            >
-                <span v-if="isRefreshing" class="spinner" aria-hidden="true" />
-                <MetaIcon v-else name="restart" />
-                refresh
-            </button>
+            <div class="toolbar-actions">
+                <template v-if="editing">
+                    <button type="button" class="refresh-btn refresh-btn--save" :disabled="saving" @click="saveEdit">
+                        <span v-if="saving" class="spinner" aria-hidden="true" />
+                        save
+                    </button>
+                    <button type="button" class="refresh-btn" :disabled="saving" @click="cancelEdit">
+                        cancel
+                    </button>
+                </template>
+                <button
+                    v-else-if="can('service_edit') && detail"
+                    type="button"
+                    class="refresh-btn"
+                    @click="startEdit"
+                >
+                    <MetaIcon name="doc" />
+                    edit
+                </button>
+                <button
+                    type="button"
+                    class="refresh-btn"
+                    :disabled="isLoading || isRefreshing"
+                    @click="load()"
+                >
+                    <span v-if="isRefreshing" class="spinner" aria-hidden="true" />
+                    <MetaIcon v-else name="restart" />
+                    refresh
+                </button>
+            </div>
         </div>
 
         <p v-if="isLoading && !detail" class="state">Loading...</p>
@@ -135,6 +187,25 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
 
         <div v-else-if="show(detail)" class="layout">
             <section class="main">
+                <template v-if="editing">
+                    <label class="field">
+                        <span>Title</span>
+                        <input v-model="draftTitle" type="text" maxlength="200">
+                    </label>
+                    <label class="field">
+                        <span>Short description</span>
+                        <textarea v-model="draftDescription" rows="3" maxlength="2000" />
+                    </label>
+                    <label class="field">
+                        <span>Repository</span>
+                        <input v-model="draftRepo" type="text" maxlength="500">
+                    </label>
+                    <label class="field">
+                        <span>Tags</span>
+                        <input v-model="draftTags" type="text" placeholder="example, python, counter">
+                    </label>
+                </template>
+                <template v-else>
                 <div class="title-row">
                     <span v-if="flag" class="flag" aria-hidden="true">{{ flag }}</span>
                     <h1 class="title">
@@ -147,7 +218,8 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                     <MetaIcon name="doc" />
                     <span>{{ detail.description }}</span>
                 </p>
-                <p v-if="detail.repoUrl" class="line">
+                </template>
+                <p v-if="!editing && detail.repoUrl" class="line">
                     <MetaIcon name="git" />
                     <a
                         v-if="hrefOf(detail.repoUrl)"
@@ -174,12 +246,14 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                     </p>
                 </div>
 
-                <div
-                    v-if="longreadHtml"
-                    ref="longreadEl"
-                    class="longread"
-                    v-html="longreadHtml"
-                />
+                <div v-if="editing || detail.longread" ref="readmeEl" class="readme">
+                    <template v-if="editing">
+                        <p class="editor-hint">Markdown. <code>**bold**</code>, lists, tables, <code>![caption](/media/picture.png)</code>, and a <code>mermaid</code> block for diagrams.</p>
+                        <textarea v-model="draftLongread" class="editor-input" spellcheck="false" />
+                        <ServiceArticle :source="draftLongread" />
+                    </template>
+                    <ServiceArticle v-else :source="detail.longread" />
+                </div>
             </section>
 
             <aside class="side">
@@ -203,6 +277,10 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                 <p v-if="detail.category" class="line">
                     <MetaIcon name="tag" />
                     <span>category: {{ detail.category }}</span>
+                </p>
+                <p v-if="!editing && detail.tags" class="line">
+                    <MetaIcon name="tag" />
+                    <span>tags: {{ detail.tags }}</span>
                 </p>
                 <p v-if="detail.createdAt" class="line">
                     <MetaIcon name="calendar" />
@@ -293,7 +371,13 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
             <aside class="team">
                 <h2 class="side-title">Team</h2>
                 <div ref="teamScrollEl" class="team-scroll">
-                <p v-if="detail.teamLoaded && !detail.team.length" class="team-empty">no members</p>
+                <ServiceTeamEditor
+                    v-if="can('user_cu') && detail.serviceId"
+                    :service-id="detail.serviceId"
+                    @changed="load()"
+                />
+                <p v-else-if="detail.teamLoaded && !detail.team.length" class="team-empty">no members</p>
+                <template v-if="!(can('user_cu') && detail.serviceId)">
                 <article
                     v-for="(member, index) in detail.team"
                     :key="`${member.name}-${index}`"
@@ -323,6 +407,7 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                         >{{ member.telegramUsername }}</a>
                     </p>
                 </article>
+                </template>
                 </div>
             </aside>
         </div>
@@ -337,11 +422,22 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
 }
 
 .toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 2;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 1rem;
     margin-bottom: 1rem;
+    padding-bottom: 0.35rem;
+    background: #fff;
+}
+
+.toolbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
 }
 
 .back {
@@ -373,6 +469,12 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
     cursor: default;
 }
 
+.refresh-btn--save {
+    color: #fff;
+    background: #2a6fdb;
+    border-color: #2a6fdb;
+}
+
 .back:hover {
     color: #1d4fa8;
 }
@@ -390,6 +492,24 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
     grid-template-columns: minmax(0, 1.35fr) minmax(15rem, 0.85fr) minmax(14rem, 0.8fr);
     gap: 1.75rem;
     align-items: start;
+}
+
+.main {
+    min-width: 0;
+}
+
+.readme {
+    min-width: 0;
+    margin-top: 0.85rem;
+    overflow: auto;
+    border: 1px solid rgba(0, 0, 0, 0.1);
+    border-radius: 12px;
+    background: #fff;
+}
+
+.readme :deep(.longread) {
+    border: 0;
+    border-radius: 0;
 }
 
 .title-row {
@@ -462,86 +582,57 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
     word-break: break-all;
 }
 
-.longread {
-    margin-top: 1rem;
-    max-height: 28rem;
-    overflow: auto;
-    padding: 0.9rem 1rem;
-    border: 1px solid rgba(0, 0, 0, 0.1);
-    border-radius: 12px;
-    background: #fff;
-    font-size: 0.8125rem;
-    font-weight: 200;
-    color: var(--dark);
-    line-height: 1.5;
-}
 
-.longread :deep(h1),
-.longread :deep(h2),
-.longread :deep(h3) {
-    margin: 0.9rem 0 0.35rem;
-    font-size: 0.95rem;
-    font-weight: 400;
-}
-
-.longread :deep(h1:first-child),
-.longread :deep(h2:first-child),
-.longread :deep(h3:first-child),
-.longread :deep(p:first-child) {
-    margin-top: 0;
-}
-
-.longread :deep(p) {
-    margin: 0.4rem 0 0;
-}
-
-.longread :deep(ul),
-.longread :deep(ol) {
-    margin: 0.35rem 0 0;
-    padding-left: 1.15rem;
-}
-
-.longread :deep(li + li) {
-    margin-top: 0.25rem;
-}
-
-.longread :deep(a) {
-    color: #2a6fdb;
-}
-
-.longread :deep(a:hover) {
-    color: #1d4fa8;
-}
-
-.longread :deep(code) {
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    margin-top: 0.7rem;
     font-size: 0.75rem;
-    background: rgba(0, 0, 0, 0.04);
-    border-radius: 4px;
-    padding: 0.05rem 0.25rem;
+    font-weight: 300;
+    color: var(--gray);
 }
 
-.longread :deep(pre) {
-    margin: 0.6rem 0 0;
-    padding: 0.6rem 0.75rem;
-    overflow: auto;
-    background: rgba(0, 0, 0, 0.04);
+.field input,
+.field textarea,
+.editor-input {
+    width: 100%;
+    padding: 0.45rem 0.6rem;
+    font-family: inherit;
+    font-size: 0.8125rem;
+    font-weight: 300;
+    color: var(--dark);
+    background: #fff;
+    border: 1px solid rgba(0, 0, 0, 0.16);
     border-radius: 8px;
 }
 
-.longread :deep(pre code) {
-    padding: 0;
-    background: none;
+.editor-hint {
+    margin: 0.85rem 0.9rem 0;
+    font-size: 0.75rem;
+    font-weight: 200;
+    color: var(--gray);
 }
 
-.longread :deep(.mermaid) {
-    margin-top: 0.75rem;
-    overflow-x: auto;
+.editor-hint code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.7rem;
 }
 
-.longread :deep(.mermaid svg) {
-    max-width: 100%;
-    height: auto;
+.editor-input {
+    display: block;
+    box-sizing: border-box;
+    width: calc(100% - 1.8rem);
+    min-height: 14rem;
+    margin: 0.65rem 0.9rem 0;
+    resize: vertical;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.75rem;
+    line-height: 1.45;
+}
+
+.action-btn--quiet {
+    color: var(--gray);
 }
 
 .side-title {

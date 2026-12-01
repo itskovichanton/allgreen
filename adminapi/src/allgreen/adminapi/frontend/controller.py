@@ -16,6 +16,7 @@ from src.allgreen.adminapi.backend.usecase.quick_access import QuickAccessUseCas
 from src.allgreen.adminapi.backend.usecase.search_deploys import SearchDeploysUseCase
 from src.allgreen.adminapi.backend.usecase.search_services import SearchServicesUseCase
 from src.allgreen.adminapi.backend.usecase.service_files import ServiceFilesUseCase
+from src.allgreen.adminapi.backend.usecase.update_service import UpdateServiceUseCase
 
 
 @bean
@@ -33,6 +34,11 @@ class Controller:
     manage_users_uc: ManageUsersUseCase
     manage_machines_uc: ManageMachinesUseCase
     system_settings_uc: SystemSettingsUseCase
+    update_service_uc: UpdateServiceUseCase
+
+    async def update_service(self, caller: Caller, body: dict):
+        return await self.action_runner.run(self.update_service_uc.update,
+                                            call={"session": caller.session, "body": body}, unbox_call=True)
 
     async def get_commons(self, caller: Caller):
         return await self.action_runner.run(self.get_commons_uc.get,
