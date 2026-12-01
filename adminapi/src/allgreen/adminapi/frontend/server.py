@@ -143,6 +143,16 @@ class Server:
             return self.presenter.present(
                 await self.controller.runtime_settings(get_caller_from_request(request)))
 
+        @self.fast_api.get("/settings/service")
+        async def get_service_health_settings(request: Request):
+            return self.presenter.present(
+                await self.controller.get_service_health_settings(get_caller_from_request(request)))
+
+        @self.fast_api.post("/settings/service")
+        async def apply_service_health_settings(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.apply_service_health_settings(get_caller_from_request(request), body))
+
         @self.fast_api.get("/user/me")
         async def user_me(request: Request):
             return self.presenter.present(await self.controller.me(get_caller_from_request(request)))
@@ -203,6 +213,16 @@ class Server:
         async def machine_delete(request: Request, body: dict = Body(...)):
             return self.presenter.present(
                 await self.controller.delete_machine(get_caller_from_request(request), body.get("ip")))
+
+        @self.fast_api.post("/machine/overview")
+        async def machine_overview(request: Request, body: dict | None = Body(None)):
+            return self.presenter.present(
+                await self.controller.machine_overview(get_caller_from_request(request), (body or {}).get("ip")))
+
+        @self.fast_api.post("/machine/reboot")
+        async def reboot_machine(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.reboot_machine(get_caller_from_request(request), body.get("ip")))
 
         @self.fast_api.post("/telegram/verify")
         async def telegram_verify(request: Request, body: dict = Body(...)):

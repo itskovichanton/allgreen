@@ -8,6 +8,7 @@ from src.mybootstrap_ioc_itskovichanton.ioc import bean
 from src.allgreen.serviceapi.backend.apis.paas import PaaS, PaasUser
 from src.allgreen.serviceapi.backend.entity.common import Deploy
 from src.allgreen.serviceapi.backend.repo.db import DB
+from src.allgreen.serviceapi.backend.usecase.healthcheck_settings import HealthcheckSettings
 from src.allgreen.serviceapi.backend.usecase.list_deploys import ListDeploysUseCase
 
 
@@ -507,21 +508,17 @@ class ServiceLinksUseCase(Protocol):
         ...
 
 
-@dataclass
-class _Config:
-    ignore_dev_deploys: bool = True
-    ignore_dev_machines: bool = True
-
-
-@bean(config=("healthcheck", _Config, _Config()))
+@bean
 class ServiceLinksUseCaseImpl(ServiceLinksUseCase):
     list_deploys_uc: ListDeploysUseCase
     db: DB
     paas: PaaS
+    settings: HealthcheckSettings
 
     def build(self, _arg=None) -> ServiceLinks:
-        env=None
-        if self.config.ignore_dev_deploys and self.config.ignore_dev_machines:
+        env = None
+        rules = self.settings.snapshot()
+        if rules["ignore_dev_deploys"] and rules["ignore_dev_machines"]:
             env = "prod"
         # Vertex IP and port are the machine and deploy port reported by the agent when scanning machines.
         listing = self.list_deploys_uc.find(filter=Deploy(env=env), with_machines=False, with_healthcheck=True,

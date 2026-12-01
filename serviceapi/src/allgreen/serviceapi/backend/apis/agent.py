@@ -42,6 +42,12 @@ class Agent(Protocol):
     def analyze_syslog(self, ip: str, service: str):
         ...
 
+    def probe(self, ip: str) -> dict:
+        ...
+
+    def reboot(self, ip: str):
+        ...
+
 
 def _prepare_port_health(p: PortHealth):
     if p.cpu_percent:
@@ -101,6 +107,24 @@ class AgentImpl(Agent):
 
     def analyze_syslog(self, ip: str, service: str):
         return self._call(ip, service=service, endpoint='analyze_syslog')
+
+    def probe(self, ip: str) -> dict:
+        try:
+            body = self._call(ip, endpoint="get_machine_info")
+        except BaseException as ex:
+            return {"ok": False, "error": str(ex)}
+        if not isinstance(body, dict):
+            return {"ok": False, "error": "Agent returned an unexpected response"}
+        return {"ok": True, "body": body}
+
+    def reboot(self, ip: str):
+        try:
+            return self._call(ip, endpoint="reboot")
+        except BaseException as ex:
+            text = str(ex).lower()
+            if "connection" in text or "reset" in text or "closed" in text:
+                return {"rebooting": True, "note": "The agent closed the connection. The machine may be rebooting."}
+            raise
 
     def _execute_action(self, ip: str, service: str, endpoint):
         return self._call(ip, endpoint, service=service)

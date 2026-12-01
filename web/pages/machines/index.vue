@@ -1,0 +1,323 @@
+<script setup lang="ts">
+import { formatKb, usedPercent, formatUptime, type MachineCard } from '~/composables/useMachines'
+
+useHead({ title: 'Machines' })
+
+const FLAG_SRC: Record<string, string> = {
+    az: '/flags/az.svg',
+    kg: '/flags/kg.webp',
+    kz: '/flags/kz.png',
+    ru: '/flags/ru.png',
+}
+
+const { loadMachines, showRequestFailed } = useMachines()
+
+const items = ref<MachineCard[]>([])
+const isLoading = ref(true)
+const isRefreshing = ref(false)
+const hasLoadError = ref(false)
+const searchQuery = ref('')
+let refreshTimer: ReturnType<typeof setInterval> | null = null
+
+const visible = computed(() => {
+    const query = searchQuery.value.trim().toLowerCase()
+    if (!query) return items.value
+    return items.value.filter((item) => {
+        const team = item.team.map((person) => `${person.name} ${person.username} ${person.role}`).join(' ')
+        const haystack = [item.name, item.ip, item.description, item.env, item.category, item.hostname, team]
+            .join(' ')
+            .toLowerCase()
+        return haystack.includes(query)
+    })
+})
+
+function flag(category: string) {
+    return FLAG_SRC[category.trim().toLowerCase()] || ''
+}
+
+function title(item: MachineCard) {
+    return item.name || item.hostname || item.ip
+}
+
+function barClass(percent: number | null) {
+    if (percent == null) return ''
+    if (percent >= 90) return 'meter-fill--hot'
+    if (percent >= 75) return 'meter-fill--warm'
+    return ''
+}
+
+async function load(refresh = false) {
+    if (refresh) isRefreshing.value = true
+    else if (!items.value.length) isLoading.value = true
+    hasLoadError.value = false
+    try {
+        items.value = await loadMachines()
+    } catch (error) {
+        hasLoadError.value = true
+        if (!(error instanceof Error) || !error.message) showRequestFailed('Failed to load machines', error)
+    } finally {
+        isLoading.value = false
+        isRefreshing.value = false
+    }
+}
+
+onMounted(() => {
+    load()
+    refreshTimer = setInterval(() => load(true), 60_000)
+})
+
+onBeforeUnmount(() => {
+    if (refreshTimer) clearInterval(refreshTimer)
+})
+</script>
+
+<template>
+    <div class="page">
+        <div class="toolbar">
+            <h1>Machines</h1>
+            <button type="button" class="refresh" :disabled="isRefreshing" @click="load(true)">
+                {{ isRefreshing ? 'Refreshing…' : 'Refresh' }}
+            </button>
+        </div>
+        <p class="lead">Hosts the agent can see: who runs them, how full they are, and whether the agent answers.</p>
+        <input v-model="searchQuery" class="search" type="search" placeholder="Search name, address, team, or description">
+
+        <p v-if="isLoading" class="note">Loading machines…</p>
+        <p v-else-if="hasLoadError" class="note">Machine list did not load.</p>
+        <p v-else-if="!visible.length" class="note">No machines match.</p>
+
+        <div v-else class="grid">
+            <NuxtLink
+                v-for="item in visible"
+                :key="item.ip"
+                class="card"
+                :to="`/machines/${encodeURIComponent(item.ip)}`"
+            >
+                <div class="card-top">
+                    <img v-if="flag(item.category)" class="flag" :src="flag(item.category)" alt="">
+                    <div class="card-title">
+                        <strong>{{ title(item) }}</strong>
+                        <span>{{ item.ip }}</span>
+                    </div>
+                    <span class="badge" :class="item.reachable ? 'badge--up' : 'badge--down'">
+                        {{ item.reachable ? 'Online' : 'Unreachable' }}
+                    </span>
+                </div>
+                <p v-if="item.description" class="desc">{{ item.description }}</p>
+                <p v-else class="desc desc--empty">No description</p>
+                <dl class="facts">
+                    <div>
+                        <dt>Environment</dt>
+                        <dd>{{ item.env || '—' }}</dd>
+                    </div>
+                    <div>
+                        <dt>Uptime</dt>
+                        <dd>{{ item.reachable ? formatUptime(item.cpu?.uptime_seconds ?? null) : '—' }}</dd>
+                    </div>
+                    <div>
+                        <dt>Team</dt>
+                        <dd>{{ item.team.length ? item.team.length : '—' }}</dd>
+                    </div>
+                </dl>
+                <div class="meter">
+                    <div class="meter-label">
+                        <span>Memory</span>
+                        <span>{{ formatKb(item.ram?.used ?? null) }} / {{ formatKb(item.ram?.total ?? null) }}</span>
+                    </div>
+                    <div class="meter-track">
+                        <div
+                            class="meter-fill"
+                            :class="barClass(usedPercent(item.ram))"
+                            :style="{ width: `${usedPercent(item.ram) ?? 0}%` }"
+                        />
+                    </div>
+                </div>
+                <div class="meter">
+                    <div class="meter-label">
+                        <span>Disk</span>
+                        <span>{{ formatKb(item.disk?.used ?? null) }} / {{ formatKb(item.disk?.total ?? null) }}</span>
+                    </div>
+                    <div class="meter-track">
+                        <div
+                            class="meter-fill"
+                            :class="barClass(usedPercent(item.disk))"
+                            :style="{ width: `${usedPercent(item.disk) ?? 0}%` }"
+                        />
+                    </div>
+                </div>
+            </NuxtLink>
+        </div>
+    </div>
+</template>
+
+<style scoped>
+.page {
+    max-width: 920px;
+    margin: 0 auto;
+    padding: 2rem;
+}
+
+.toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+h1 {
+    margin: 0;
+    font-size: 1.6rem;
+    font-weight: 400;
+}
+
+.lead,
+.note,
+.desc {
+    color: var(--gray);
+    font-weight: 200;
+}
+
+.lead {
+    margin: 0.45rem 0 1rem;
+    font-size: 0.9rem;
+}
+
+.search {
+    width: 100%;
+    margin-bottom: 1rem;
+    padding: 0.65rem 0.8rem;
+    border: 1px solid rgba(0, 0, 0, 0.14);
+    border-radius: 10px;
+    background: #fff;
+    font: inherit;
+}
+
+.refresh {
+    border: 1px solid rgba(0, 0, 0, 0.14);
+    border-radius: 10px;
+    background: #fff;
+    padding: 0.45rem 0.8rem;
+    font: inherit;
+    cursor: pointer;
+}
+
+.grid {
+    display: grid;
+    gap: 0.85rem;
+}
+
+.card {
+    display: block;
+    padding: 1rem 1.05rem 1.05rem;
+    border: 1px solid rgba(0, 0, 0, 0.12);
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.92);
+    color: inherit;
+    text-decoration: none;
+}
+
+.card-top {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+}
+
+.flag {
+    width: 1.35rem;
+    height: 1rem;
+    object-fit: cover;
+    border-radius: 2px;
+}
+
+.card-title {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.card-title strong {
+    font-weight: 500;
+}
+
+.card-title span,
+.facts dd {
+    color: var(--gray);
+    font-size: 0.82rem;
+    font-weight: 200;
+}
+
+.badge {
+    margin-left: auto;
+    padding: 0.18rem 0.5rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    white-space: nowrap;
+}
+
+.badge--up {
+    background: #e7f7e4;
+    color: #217a22;
+}
+
+.badge--down {
+    background: #f8ecea;
+    color: #a33b2e;
+}
+
+.desc {
+    margin: 0.7rem 0 0;
+    font-size: 0.9rem;
+}
+
+.facts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.6rem;
+    margin: 0.85rem 0 0;
+}
+
+.facts dt {
+    font-size: 0.72rem;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: var(--gray);
+    font-weight: 300;
+}
+
+.facts dd {
+    margin: 0.15rem 0 0;
+}
+
+.meter {
+    margin-top: 0.7rem;
+}
+
+.meter-label {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    font-size: 0.78rem;
+    color: var(--gray);
+}
+
+.meter-track {
+    height: 0.4rem;
+    margin-top: 0.28rem;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.06);
+    overflow: hidden;
+}
+
+.meter-fill {
+    height: 100%;
+    background: #3cae3a;
+}
+
+.meter-fill--warm {
+    background: #d39a2d;
+}
+
+.meter-fill--hot {
+    background: #d15b4a;
+}
+</style>

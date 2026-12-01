@@ -7,7 +7,9 @@ from src.allgreen.serviceapi.backend.entity.common import Deploy
 from src.allgreen.serviceapi.backend.usecase.checklistapp import CheckListAppBackendUseCase
 from src.allgreen.serviceapi.backend.usecase.deploy_actions import DeployControllerUseCase
 from src.allgreen.serviceapi.backend.usecase.get_deploy_url import GetDeployUrlUseCase
+from src.allgreen.serviceapi.backend.usecase.healthcheck_settings import HealthcheckSettings
 from src.allgreen.serviceapi.backend.usecase.list_deploys import ListDeploysUseCase, DeployListing
+from src.allgreen.serviceapi.backend.usecase.list_machines import ListMachinesUseCase
 from src.allgreen.serviceapi.backend.usecase.sentry import SentryProcessorUseCase
 from src.allgreen.serviceapi.backend.usecase.service_links import ServiceLinksUseCase
 
@@ -18,9 +20,11 @@ class Controller:
     get_deploy_uc: GetDeployUrlUseCase
     restart_deploy_uc: DeployControllerUseCase
     list_deploys_uc: ListDeploysUseCase
+    list_machines_uc: ListMachinesUseCase
     sentry: SentryProcessorUseCase
     checklist_app_uc: CheckListAppBackendUseCase
     service_links_uc: ServiceLinksUseCase
+    healthcheck_settings: HealthcheckSettings
 
     async def execute_action_on_deploy(self, deploy_name: str, action: str, machine: str):
         def execute_action(arg):
@@ -57,3 +61,15 @@ class Controller:
 
     async def service_links(self):
         return await self.action_runner.run(self.service_links_uc.build, call=None)
+
+    async def machine_status(self, ip: str = None):
+        return await self.action_runner.run(self.list_machines_uc.snapshot, call=ip)
+
+    async def reboot_machine(self, ip: str):
+        return await self.action_runner.run(self.list_machines_uc.reboot, call=ip)
+
+    async def health_settings(self):
+        return await self.action_runner.run(self.healthcheck_settings.view, call=None)
+
+    async def apply_health_settings(self, body: dict):
+        return await self.action_runner.run(self.healthcheck_settings.apply, call=body)

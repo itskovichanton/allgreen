@@ -9,12 +9,14 @@ from src.allgreen.adminapi.backend.usecase.get_commons import GetCommonsUseCase
 from src.allgreen.adminapi.backend.usecase.get_machine_team import GetMachineTeamUseCase
 from src.allgreen.adminapi.backend.usecase.get_service_team import GetServiceTeamUseCase
 from src.allgreen.adminapi.backend.usecase.get_user import GetUserUseCase
+from src.allgreen.adminapi.backend.usecase.machine_status import MachineStatusUseCase
 from src.allgreen.adminapi.backend.usecase.manage_machines import ManageMachinesUseCase
 from src.allgreen.adminapi.backend.usecase.manage_users import ManageUsersUseCase
 from src.allgreen.adminapi.backend.usecase.system_settings import SystemSettingsUseCase
 from src.allgreen.adminapi.backend.usecase.quick_access import QuickAccessUseCase
 from src.allgreen.adminapi.backend.usecase.search_deploys import SearchDeploysUseCase
 from src.allgreen.adminapi.backend.usecase.search_services import SearchServicesUseCase
+from src.allgreen.adminapi.backend.usecase.service_health_settings import ServiceHealthSettingsUseCase
 from src.allgreen.adminapi.backend.usecase.service_files import ServiceFilesUseCase
 from src.allgreen.adminapi.backend.usecase.update_service import UpdateServiceUseCase
 
@@ -33,7 +35,9 @@ class Controller:
     get_user_uc: GetUserUseCase
     manage_users_uc: ManageUsersUseCase
     manage_machines_uc: ManageMachinesUseCase
+    machine_status_uc: MachineStatusUseCase
     system_settings_uc: SystemSettingsUseCase
+    service_health_settings_uc: ServiceHealthSettingsUseCase
     update_service_uc: UpdateServiceUseCase
 
     async def update_service(self, caller: Caller, body: dict):
@@ -116,6 +120,14 @@ class Controller:
         return await self.action_runner.run(self.system_settings_uc.runtime,
                                             call={"session": caller.session}, unbox_call=True)
 
+    async def get_service_health_settings(self, caller: Caller):
+        return await self.action_runner.run(self.service_health_settings_uc.get,
+                                            call={"session": caller.session}, unbox_call=True)
+
+    async def apply_service_health_settings(self, caller: Caller, body: dict):
+        return await self.action_runner.run(self.service_health_settings_uc.apply,
+                                            call={"session": caller.session, "body": body}, unbox_call=True)
+
     async def me(self, caller: Caller):
         return await self.action_runner.run(self.manage_users_uc.me,
                                             call={"session": caller.session}, unbox_call=True)
@@ -163,6 +175,14 @@ class Controller:
 
     async def delete_machine(self, caller: Caller, ip: str):
         return await self.action_runner.run(self.manage_machines_uc.delete_machine,
+                                            call={"session": caller.session, "ip": ip}, unbox_call=True)
+
+    async def machine_overview(self, caller: Caller, ip: str = None):
+        return await self.action_runner.run(self.machine_status_uc.overview,
+                                            call={"session": caller.session, "ip": ip}, unbox_call=True)
+
+    async def reboot_machine(self, caller: Caller, ip: str):
+        return await self.action_runner.run(self.machine_status_uc.reboot,
                                             call={"session": caller.session, "ip": ip}, unbox_call=True)
 
     async def telegram_verify(self, caller: Caller, telegram_username: str, chat_id: int):

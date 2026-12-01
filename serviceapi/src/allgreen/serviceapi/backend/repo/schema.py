@@ -42,6 +42,14 @@ class MachineHealthcheckM(BaseModel):
         table_name = 'machine_healthcheck'
 
 
+class RuntimeSettingM(BaseModel):
+    key = CharField(primary_key=True)
+    value = TextField()
+
+    class Meta:
+        table_name = 'runtime_setting'
+
+
 @entity(Machine)
 class MachineM(BaseModel):
     description = CharField(max_length=500, null=True)

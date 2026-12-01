@@ -18,6 +18,18 @@ class ServiceApi(Protocol):
     def execute_action_on_deploy(self, deploy: Deploy | str, action: str, machine: Machine | str):
         ...
 
+    def machine_status(self, ip: str = None) -> list:
+        ...
+
+    def reboot_machine(self, ip: str):
+        ...
+
+    def health_settings(self) -> dict:
+        ...
+
+    def apply_health_settings(self, body: dict) -> dict:
+        ...
+
 
 @dataclass
 class _Config:
@@ -54,6 +66,26 @@ class ServiceApiImpl(ServiceApi):
                                                     "action": action,
                                                 },
                                                 timeout=120))
+
+    def machine_status(self, ip: str = None) -> list:
+        params = {"ip": ip} if ip else None
+        result = parse_response(self._session.get(url=self._get_endpoint_url("machine/status"),
+                                                   params=params,
+                                                   timeout=20))
+        return result or []
+
+    def reboot_machine(self, ip: str):
+        return parse_response(self._session.post(url=self._get_endpoint_url("machine/reboot"),
+                                                  params={"ip": ip},
+                                                  timeout=20))
+
+    def health_settings(self) -> dict:
+        return parse_response(self._session.get(url=self._get_endpoint_url("healthcheck/settings"), timeout=10)) or {}
+
+    def apply_health_settings(self, body: dict) -> dict:
+        return parse_response(self._session.post(url=self._get_endpoint_url("healthcheck/settings"),
+                                                  json=body or {},
+                                                  timeout=15))
 
     def _get_endpoint_url(self, endpoint):
         return f"{self.config.url}/{endpoint}"

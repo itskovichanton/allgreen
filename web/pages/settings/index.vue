@@ -22,11 +22,12 @@ const PERMISSIONS: { name: string; label: string }[] = [
     { name: 'user_read', label: 'See the user list' },
     { name: 'user_cu', label: 'Add and edit users' },
     { name: 'user_delete', label: 'Delete users' },
-    { name: 'read_health', label: 'Open Service health' },
+    { name: 'read_health', label: 'Open Service' },
     { name: 'links_health', label: 'Open Links' },
     { name: 'service_edit', label: 'Edit service pages' },
     { name: 'edit_service_teams', label: 'Edit service teams' },
     { name: 'avatar_set_others', label: 'Set avatars for other users' },
+    { name: 'machine_operator', label: 'Reboot machines' },
 ]
 
 const { fetchAdmin } = useAdminApi()
@@ -47,9 +48,20 @@ const mailUrlMasked = ref('consolemail://')
 const glitchtipApplying = ref(false)
 const mailTestTo = ref('')
 const integrationNote = ref('')
+const checkIntervalMin = ref(5)
+const pageRefreshSec = ref(10)
+const ignoreDevDeploys = ref(true)
+const ignoreDevMachines = ref(true)
+const dbLimitSec = ref(1)
+const serverLimitSec = ref(6)
+const externalLimitSec = ref(10)
+const portLimitSec = ref(10)
+const serviceApplying = ref(false)
+const serviceNote = ref('')
+const serviceError = ref('')
 const noteTab = ref<'email' | 'telegram' | ''>('')
 const integrationSaving = ref(false)
-const tab = ref<'email' | 'telegram' | 'users' | 'machines' | 'appearance'>('email')
+const tab = ref<'email' | 'telegram' | 'users' | 'machines' | 'service' | 'appearance'>('email')
 const { topDecor, bottomDecor } = useAppearance()
 
 type MachineCard = {
@@ -477,8 +489,57 @@ async function sendTestMail() {
     }
 }
 
+async function loadServiceSettings() {
+    if (!can('user_cu')) return
+    const response = await fetchAdmin('/settings/service')
+    const json = await response.json().catch(() => ({}))
+    if (!response.ok || json?.error) return
+    const row = json?.result ?? {}
+    checkIntervalMin.value = Number(row.check_interval_min ?? 5)
+    pageRefreshSec.value = Number(row.page_refresh_sec ?? 10)
+    ignoreDevDeploys.value = row.ignore_dev_deploys !== false
+    ignoreDevMachines.value = row.ignore_dev_machines !== false
+    dbLimitSec.value = Number(row.db_response_max_time_sec ?? 1)
+    serverLimitSec.value = Number(row.server_response_max_time_sec ?? 6)
+    externalLimitSec.value = Number(row.external_urls_response_max_time_sec ?? 10)
+    portLimitSec.value = Number(row.port_max_latency_seconds ?? 10)
+}
+
+async function applyServiceSettings() {
+    serviceApplying.value = true
+    serviceNote.value = ''
+    serviceError.value = ''
+    try {
+        const response = await fetchAdmin('/settings/service', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                check_interval_min: Number(checkIntervalMin.value),
+                page_refresh_sec: Number(pageRefreshSec.value),
+                ignore_dev_deploys: ignoreDevDeploys.value,
+                ignore_dev_machines: ignoreDevMachines.value,
+                db_response_max_time_sec: Number(dbLimitSec.value),
+                server_response_max_time_sec: Number(serverLimitSec.value),
+                external_urls_response_max_time_sec: Number(externalLimitSec.value),
+                port_max_latency_seconds: Number(portLimitSec.value),
+            }),
+        })
+        const json = await response.json().catch(() => ({}))
+        if (!response.ok || json?.error) {
+            serviceError.value = json?.error?.message || 'Could not apply service settings'
+            return
+        }
+        serviceNote.value = 'Applied. The next check and the next visit to Service use these values.'
+    } finally {
+        serviceApplying.value = false
+    }
+}
+
 watch(permissions, () => {
-    if (can('user_cu')) loadIntegrations()
+    if (can('user_cu')) {
+        loadIntegrations()
+        loadServiceSettings()
+    }
 }, { immediate: true })
 
 onMounted(() => {
@@ -510,6 +571,10 @@ onMounted(() => {
                 <button type="button" class="settings-tab" :class="{ 'settings-tab--current': tab === 'machines' }" @click="tab = 'machines'">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg>
                     Machines
+                </button>
+                <button type="button" class="settings-tab" :class="{ 'settings-tab--current': tab === 'service' }" @click="tab = 'service'">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13a8 8 0 1 0 16 0"/><path d="M12 13V7"/><path d="M12 13l4 2"/></svg>
+                    Service
                 </button>
                 <button type="button" class="settings-tab" :class="{ 'settings-tab--current': tab === 'appearance' }" @click="tab = 'appearance'">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/></svg>
@@ -750,6 +815,54 @@ onMounted(() => {
                         </form>
                     </div>
                 </div>
+                <div v-else-if="tab === 'service'" class="settings-stack">
+                    <p v-if="!can('user_cu')" class="settings-note">You need permission to edit service checks.</p>
+                    <form v-else class="settings-form" @submit.prevent="applyServiceSettings">
+                        <h2>Service</h2>
+                        <p class="settings-note">These are the defaults. A service will be able to override the limits later.</p>
+                        <h3>How often</h3>
+                        <label>
+                            Check services every (minutes)
+                            <input v-model.number="checkIntervalMin" type="number" min="1" max="1440" step="1" required>
+                        </label>
+                        <p class="settings-note">How often each service is called and the result is stored.</p>
+                        <label>
+                            Refresh the Service page every (seconds)
+                            <input v-model.number="pageRefreshSec" type="number" min="5" max="3600" step="1" required>
+                        </label>
+                        <p class="settings-note">How often the Service page asks for the latest stored checks.</p>
+                        <h3>When something looks unhealthy</h3>
+                        <label class="check">
+                            <input v-model="ignoreDevDeploys" type="checkbox">
+                            Skip services that are not in production
+                        </label>
+                        <label class="check">
+                            <input v-model="ignoreDevMachines" type="checkbox">
+                            Skip machines that are not in production
+                        </label>
+                        <label>
+                            Database queries are slow after (seconds)
+                            <input v-model.number="dbLimitSec" type="number" min="0.1" max="600" step="0.1" required>
+                        </label>
+                        <label>
+                            The service responds slowly after (seconds)
+                            <input v-model.number="serverLimitSec" type="number" min="0.1" max="600" step="0.1" required>
+                        </label>
+                        <label>
+                            Calls to other systems are slow after (seconds)
+                            <input v-model.number="externalLimitSec" type="number" min="0.1" max="600" step="0.1" required>
+                        </label>
+                        <label>
+                            A port answers slowly after (seconds)
+                            <input v-model.number="portLimitSec" type="number" min="0.1" max="600" step="0.1" required>
+                        </label>
+                        <p v-if="serviceError" class="settings-note">{{ serviceError }}</p>
+                        <p v-if="serviceNote" class="settings-note">{{ serviceNote }}</p>
+                        <div class="settings-actions">
+                            <button type="submit" :disabled="serviceApplying">{{ serviceApplying ? 'Applying…' : 'Apply' }}</button>
+                        </div>
+                    </form>
+                </div>
                 <div v-else-if="tab === 'appearance'" class="settings-stack">
                     <h2>Appearance</h2>
                     <p class="settings-note">Show or hide the page decorations. This choice is saved in this browser.</p>
@@ -979,8 +1092,12 @@ onMounted(() => {
     font-size: 0.85rem;
 }
 
-.settings-form input,
-.settings-form select,
+.settings-form h3 {
+    margin: 0.4rem 0 0;
+    font-size: 0.95rem;
+    font-weight: 500;
+}
+
 .settings-form button,
 .settings-button {
     font: inherit;

@@ -1,0 +1,144 @@
+import json
+import threading
+from dataclasses import dataclass
+
+from src.mybootstrap_ioc_itskovichanton.ioc import bean
+from src.mybootstrap_mvc_itskovichanton.exceptions import CoreException
+
+from src.allgreen.serviceapi.backend.repo.db import DB
+from src.allgreen.serviceapi.backend.repo.schema import RuntimeSettingM
+
+_KEY = "healthcheck"
+
+# Defaults used until Settings applies a value, and when a service has no override.
+_DEFAULTS = {
+    "ignore_dev_deploys": True,
+    "ignore_dev_machines": True,
+    "db_response_max_time_sec": 1.0,
+    "server_response_max_time_sec": 6.0,
+    "external_urls_response_max_time_sec": 10.0,
+    "port_max_latency_seconds": 10.0,
+    "check_interval_sec": 300,
+    "page_refresh_sec": 10,
+}
+
+
+@dataclass
+class _Config:
+    ignore_dev_deploys: bool = True
+    ignore_dev_machines: bool = True
+
+
+def _bool(value, fallback: bool) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "on")
+    if value is None:
+        return fallback
+    return bool(value)
+
+
+def _number(value, fallback: float, low: float, high: float, label: str) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise CoreException(message=f"{label} must be a number")
+    if number < low or number > high:
+        raise CoreException(message=f"{label} must be between {low:g} and {high:g}")
+    return number
+
+
+def public_view(values: dict) -> dict:
+    return {
+        "check_interval_min": int(values["check_interval_sec"]) // 60,
+        "page_refresh_sec": int(values["page_refresh_sec"]),
+        "ignore_dev_deploys": bool(values["ignore_dev_deploys"]),
+        "ignore_dev_machines": bool(values["ignore_dev_machines"]),
+        "db_response_max_time_sec": values["db_response_max_time_sec"],
+        "server_response_max_time_sec": values["server_response_max_time_sec"],
+        "external_urls_response_max_time_sec": values["external_urls_response_max_time_sec"],
+        "port_max_latency_seconds": values["port_max_latency_seconds"],
+    }
+
+
+def normalize(body: dict, fallback: dict) -> dict:
+    body = body or {}
+    minutes = _number(body.get("check_interval_min", fallback["check_interval_sec"] / 60),
+                      fallback["check_interval_sec"] / 60, 1, 1440, "Service check interval")
+    return {
+        "check_interval_sec": int(minutes) * 60,
+        "page_refresh_sec": int(_number(body.get("page_refresh_sec", fallback["page_refresh_sec"]),
+                                        fallback["page_refresh_sec"], 5, 3600, "Service page refresh")),
+        "ignore_dev_deploys": _bool(body.get("ignore_dev_deploys"), fallback["ignore_dev_deploys"]),
+        "ignore_dev_machines": _bool(body.get("ignore_dev_machines"), fallback["ignore_dev_machines"]),
+        "db_response_max_time_sec": _number(body.get("db_response_max_time_sec", fallback["db_response_max_time_sec"]),
+                                            fallback["db_response_max_time_sec"], 0.1, 600, "Database response limit"),
+        "server_response_max_time_sec": _number(
+            body.get("server_response_max_time_sec", fallback["server_response_max_time_sec"]),
+            fallback["server_response_max_time_sec"], 0.1, 600, "Service response limit"),
+        "external_urls_response_max_time_sec": _number(
+            body.get("external_urls_response_max_time_sec", fallback["external_urls_response_max_time_sec"]),
+            fallback["external_urls_response_max_time_sec"], 0.1, 600, "Outbound call limit"),
+        "port_max_latency_seconds": _number(
+            body.get("port_max_latency_seconds", fallback["port_max_latency_seconds"]),
+            fallback["port_max_latency_seconds"], 0.1, 600, "Port response limit"),
+    }
+
+
+@bean(config=("healthcheck", _Config, _Config()))
+class HealthcheckSettings:
+    """Live health defaults. A later per-service override can sit on top of these."""
+
+    db: DB
+
+    def init(self, **kwargs):
+        self.wake = threading.Event()
+        self._lock = threading.Lock()
+        self.values = dict(_DEFAULTS)
+        self.values["ignore_dev_deploys"] = bool(self.config.ignore_dev_deploys)
+        self.values["ignore_dev_machines"] = bool(self.config.ignore_dev_machines)
+        self._load()
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            return dict(self.values)
+
+    def view(self, _arg=None) -> dict:
+        return public_view(self.snapshot())
+
+    def apply(self, body: dict) -> dict:
+        current = self.snapshot()
+        applied = normalize(body, current)
+        with self._lock:
+            self.values = applied
+            self._save(applied)
+        self.wake.set()
+        return public_view(applied)
+
+    def _load(self):
+        row = RuntimeSettingM.get_or_none(RuntimeSettingM.key == _KEY)
+        if row is None or not row.value:
+            return
+        try:
+            stored = json.loads(row.value)
+        except json.JSONDecodeError:
+            return
+        if not isinstance(stored, dict):
+            return
+        # Stored shape is the worker shape (seconds), not the form shape.
+        merged = dict(self.values)
+        for key in _DEFAULTS:
+            if key in stored:
+                merged[key] = stored[key]
+        with self._lock:
+            self.values = merged
+
+    def _save(self, values: dict):
+        payload = json.dumps(values)
+        row = RuntimeSettingM.get_or_none(RuntimeSettingM.key == _KEY)
+        if row is None:
+            RuntimeSettingM.create(key=_KEY, value=payload)
+            return
+        row.value = payload
+        row.save()

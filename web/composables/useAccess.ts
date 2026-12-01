@@ -14,6 +14,7 @@ const EVERY_UI_PERMISSION = [
     'service_edit',
     'edit_service_teams',
     'avatar_set_others',
+    'machine_operator',
 ]
 
 export function useAccess() {

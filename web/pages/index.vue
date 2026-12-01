@@ -1,11 +1,11 @@
 <script setup lang="ts">
 /**
- * Service health — project monitoring with change and error tracking.
+ * Service — project monitoring with change and error tracking.
  */
 
 import type { ProjectId } from '~/types/project'
 
-useHead({ title: 'Service health' })
+useHead({ title: 'Service' })
 
 const { isAuthenticated } = useAuth()
 const headerChrome = useHeaderChrome()

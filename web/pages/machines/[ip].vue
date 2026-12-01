@@ -1,0 +1,479 @@
+<script setup lang="ts">
+import { formatKb, formatLoad, formatUptime, usedPercent, type MachineCard } from '~/composables/useMachines'
+
+const route = useRoute()
+const { can } = useAccess()
+const { loadMachines, reboot, showRequestFailed } = useMachines()
+
+const FLAG_SRC: Record<string, string> = {
+    az: '/flags/az.svg',
+    kg: '/flags/kg.webp',
+    kz: '/flags/kz.png',
+    ru: '/flags/ru.png',
+}
+
+const machine = ref<MachineCard | null>(null)
+const isLoading = ref(true)
+const hasLoadError = ref(false)
+const rebooting = ref(false)
+const actionNote = ref('')
+const teamEditing = ref(false)
+let refreshTimer: ReturnType<typeof setInterval> | null = null
+
+const ip = computed(() => decodeURIComponent(String(route.params.ip || '')))
+const title = computed(() => machine.value?.name || machine.value?.hostname || ip.value)
+const flag = computed(() => FLAG_SRC[(machine.value?.category || '').trim().toLowerCase()] || '')
+
+useHead({ title: computed(() => title.value || 'Machine') })
+
+function barClass(percent: number | null) {
+    if (percent == null) return ''
+    if (percent >= 90) return 'meter-fill--hot'
+    if (percent >= 75) return 'meter-fill--warm'
+    return ''
+}
+
+function telegramHref(name: string) {
+    const handle = name.trim().replace(/^@/, '')
+    return handle ? `https://t.me/${handle}` : ''
+}
+
+function middleEllipsis(text: string, max = 200): string {
+    if (text.length <= max) return text
+    const keep = max - 1
+    const head = Math.ceil(keep / 2)
+    const tail = Math.floor(keep / 2)
+    return `${text.slice(0, head)}…${text.slice(text.length - tail)}`
+}
+
+async function load() {
+    hasLoadError.value = false
+    try {
+        const rows = await loadMachines(ip.value)
+        machine.value = rows[0] ?? null
+        if (!machine.value) hasLoadError.value = true
+    } catch {
+        hasLoadError.value = true
+    } finally {
+        isLoading.value = false
+    }
+}
+
+async function onReboot() {
+    const current = machine.value
+    if (!current || rebooting.value) return
+    const label = current.name || current.ip
+    if (!window.confirm(`Reboot ${label}? Services on it will stop until it comes back.`)) return
+    rebooting.value = true
+    actionNote.value = ''
+    try {
+        actionNote.value = await reboot(current.ip)
+    } catch (error) {
+        if (!(error instanceof Error) || !error.message) showRequestFailed('Failed to reboot machine', error)
+    } finally {
+        rebooting.value = false
+    }
+}
+
+watch(ip, () => {
+    teamEditing.value = false
+    isLoading.value = true
+    load()
+})
+
+onMounted(() => {
+    load()
+    refreshTimer = setInterval(load, 60_000)
+})
+
+onBeforeUnmount(() => {
+    if (refreshTimer) clearInterval(refreshTimer)
+})
+</script>
+
+<template>
+    <div class="page">
+        <NuxtLink to="/machines" class="back">All machines</NuxtLink>
+        <p v-if="isLoading" class="note">Loading machine…</p>
+        <p v-else-if="hasLoadError || !machine" class="note">This machine is not in the catalog.</p>
+        <div v-else class="layout">
+            <section class="main">
+                <div class="title-row">
+                    <img v-if="flag" class="flag" :src="flag" alt="">
+                    <h1>{{ title }}</h1>
+                    <span class="badge" :class="machine.reachable ? 'badge--up' : 'badge--down'">
+                        {{ machine.reachable ? 'Online' : 'Unreachable' }}
+                    </span>
+                </div>
+                <p class="address">{{ machine.ip }}<template v-if="machine.hostname"> · {{ machine.hostname }}</template></p>
+                <p class="desc">{{ machine.description || 'No description yet.' }}</p>
+                <p v-if="!machine.reachable && machine.connection_error" class="error">{{ machine.connection_error }}</p>
+
+                <div class="meters">
+                    <div>
+                        <div class="meter-label">
+                            <span>Memory</span>
+                            <span>{{ formatKb(machine.ram?.used ?? null) }} / {{ formatKb(machine.ram?.total ?? null) }}</span>
+                        </div>
+                        <div class="meter-track">
+                            <div class="meter-fill" :class="barClass(usedPercent(machine.ram))" :style="{ width: `${usedPercent(machine.ram) ?? 0}%` }" />
+                        </div>
+                    </div>
+                    <div>
+                        <div class="meter-label">
+                            <span>Disk</span>
+                            <span>{{ formatKb(machine.disk?.used ?? null) }} / {{ formatKb(machine.disk?.total ?? null) }}</span>
+                        </div>
+                        <div class="meter-track">
+                            <div class="meter-fill" :class="barClass(usedPercent(machine.disk))" :style="{ width: `${usedPercent(machine.disk) ?? 0}%` }" />
+                        </div>
+                    </div>
+                </div>
+
+                <h2>Busy processes</h2>
+                <p v-if="!machine.processes.length" class="note">The agent did not report process load.</p>
+                <table v-else class="procs">
+                    <thead>
+                        <tr>
+                            <th>Process</th>
+                            <th>CPU</th>
+                            <th>Memory</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="proc in machine.processes" :key="`${proc.pid}-${proc.command}`">
+                            <td>
+                                <strong class="proc-cmd" :title="proc.command">{{ middleEllipsis(proc.command) }}</strong>
+                                <span>{{ proc.user }}<template v-if="proc.pid != null"> · {{ proc.pid }}</template></span>
+                            </td>
+                            <td>{{ proc.cpu_percent == null ? '—' : `${proc.cpu_percent}%` }}</td>
+                            <td>{{ proc.mem_percent == null ? '—' : `${proc.mem_percent}%` }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </section>
+
+            <aside class="side">
+                <h2>Machine</h2>
+                <dl>
+                    <div><dt>Environment</dt><dd>{{ machine.env || '—' }}</dd></div>
+                    <div><dt>Category</dt><dd>{{ machine.category || '—' }}</dd></div>
+                    <div><dt>Agent port</dt><dd>{{ machine.agent_port ?? '—' }}</dd></div>
+                    <div><dt>Uptime</dt><dd>{{ formatUptime(machine.cpu?.uptime_seconds ?? null) }}</dd></div>
+                    <div><dt>CPU</dt><dd>{{ machine.cpu?.model || '—' }}</dd></div>
+                    <div><dt>Cores</dt><dd>{{ machine.cpu?.cores ?? '—' }}</dd></div>
+                    <div><dt>Load 1 / 5 / 15</dt><dd>{{ formatLoad(machine.cpu?.load) }}</dd></div>
+                    <div><dt>State</dt><dd>{{ machine.cpu?.state || '—' }}</dd></div>
+                    <div><dt>Temperature</dt><dd>{{ machine.cpu?.temperature_c && machine.cpu.temperature_c !== 'unknown' ? `${machine.cpu.temperature_c} °C` : '—' }}</dd></div>
+                    <div><dt>Processes</dt><dd>{{ machine.cpu?.processes ?? '—' }}</dd></div>
+                </dl>
+
+                <h2>Actions</h2>
+                <button
+                    v-if="can('machine_operator')"
+                    type="button"
+                    class="reboot"
+                    :disabled="rebooting"
+                    @click="onReboot"
+                >
+                    {{ rebooting ? 'Rebooting…' : 'Reboot' }}
+                </button>
+                <p v-else class="note">Reboot needs the machine operator permission.</p>
+                <p v-if="actionNote" class="note">{{ actionNote }}</p>
+            </aside>
+
+            <section class="team">
+                <h2 class="team-heading">
+                    <span>Team</span>
+                    <button
+                        v-if="can('edit_service_teams')"
+                        type="button"
+                        class="team-edit"
+                        @click="teamEditing = !teamEditing"
+                    >
+                        <MetaIcon :name="teamEditing ? 'check' : 'pencil'" />
+                        {{ teamEditing ? 'done' : 'edit' }}
+                    </button>
+                </h2>
+                <MachineTeamEditor
+                    v-if="teamEditing && can('edit_service_teams')"
+                    :ip="machine.ip"
+                    @changed="load()"
+                />
+                <template v-else>
+                    <p v-if="!machine.team.length" class="note">No one is assigned to this machine.</p>
+                    <article v-for="member in machine.team" :key="`${member.id}-${member.username}`" class="member">
+                        <p class="member-name">{{ member.name || member.username || '—' }}</p>
+                        <p v-if="member.username" class="member-line">{{ member.username }}</p>
+                        <p v-if="member.role" class="member-line">role: {{ member.role }}</p>
+                        <p v-if="member.email" class="member-line">
+                            <a :href="`mailto:${member.email}`">{{ member.email }}</a>
+                        </p>
+                        <p v-if="telegramHref(member.telegram_username)" class="member-line">
+                            <a :href="telegramHref(member.telegram_username)" target="_blank" rel="noopener">{{ member.telegram_username }}</a>
+                        </p>
+                    </article>
+                </template>
+            </section>
+        </div>
+    </div>
+</template>
+
+<style scoped>
+.page {
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: 2rem;
+}
+
+.back {
+    display: inline-block;
+    margin-bottom: 0.8rem;
+    color: var(--gray);
+    font-size: 0.85rem;
+    text-decoration: none;
+}
+
+.title-row {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+}
+
+h1 {
+    margin: 0;
+    font-size: 1.7rem;
+    font-weight: 400;
+}
+
+h2 {
+    margin: 1.3rem 0 0.55rem;
+    font-size: 0.95rem;
+    font-weight: 500;
+}
+
+.flag {
+    width: 1.4rem;
+    height: 1rem;
+    object-fit: cover;
+    border-radius: 2px;
+}
+
+.address,
+.desc,
+.note,
+.error,
+.member-line,
+dd {
+    color: var(--gray);
+    font-weight: 200;
+}
+
+.address {
+    margin: 0.25rem 0 0;
+    font-size: 0.85rem;
+}
+
+.desc {
+    margin: 0.7rem 0 0;
+    max-width: 42rem;
+    line-height: 1.45;
+}
+
+.error {
+    margin: 0.6rem 0 0;
+    color: #a33b2e;
+    font-size: 0.85rem;
+}
+
+.layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(14rem, 0.75fr) minmax(14rem, 0.8fr);
+    gap: 1.5rem;
+    align-items: start;
+}
+
+.badge {
+    margin-left: auto;
+    padding: 0.18rem 0.5rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+}
+
+.badge--up {
+    background: #e7f7e4;
+    color: #217a22;
+}
+
+.badge--down {
+    background: #f8ecea;
+    color: #a33b2e;
+}
+
+.meters {
+    display: grid;
+    gap: 0.75rem;
+    margin-top: 1.1rem;
+}
+
+.meter-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.78rem;
+    color: var(--gray);
+}
+
+.meter-track {
+    height: 0.45rem;
+    margin-top: 0.28rem;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.06);
+    overflow: hidden;
+}
+
+.meter-fill {
+    height: 100%;
+    background: #3cae3a;
+}
+
+.meter-fill--warm { background: #d39a2d; }
+.meter-fill--hot { background: #d15b4a; }
+
+.procs {
+    width: 100%;
+    border-collapse: collapse;
+    background: #fff;
+    border: 1px solid rgba(0, 0, 0, 0.1);
+    border-radius: 12px;
+    overflow: hidden;
+}
+
+.procs th,
+.procs td {
+    padding: 0.55rem 0.7rem;
+    text-align: left;
+    vertical-align: top;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+    font-size: 0.82rem;
+}
+
+.procs th {
+    font-weight: 400;
+    color: var(--gray);
+}
+
+.procs td strong,
+.procs td span {
+    display: block;
+}
+
+.proc-cmd {
+    overflow-wrap: anywhere;
+    font-weight: 500;
+}
+
+.procs td span {
+    color: var(--gray);
+    font-weight: 200;
+}
+
+.side,
+.team {
+    min-width: 0;
+}
+
+dl {
+    margin: 0;
+}
+
+dl div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.4rem 0;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+dt {
+    flex: 0 1 auto;
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+    color: var(--gray);
+    font-weight: 300;
+}
+
+dd {
+    margin: 0;
+    min-width: 0;
+    font-size: 0.88rem;
+    text-align: right;
+    overflow-wrap: anywhere;
+}
+
+.team-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.team-edit {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.15rem 0.55rem;
+    font-family: inherit;
+    font-size: 0.75rem;
+    font-weight: 300;
+    color: var(--dark);
+    background: #fff;
+    border: 1px solid rgba(0, 0, 0, 0.16);
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.reboot {
+    border: 0;
+    border-radius: 10px;
+    background: #d15b4a;
+    color: #fff;
+    padding: 0.55rem 0.9rem;
+    font: inherit;
+    cursor: pointer;
+}
+
+.reboot:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.member {
+    margin-top: 0.7rem;
+    padding: 0.8rem 0.85rem;
+    border: 1px solid rgba(0, 0, 0, 0.12);
+    border-radius: 12px;
+    background: #fff;
+}
+
+.member-name {
+    margin: 0;
+    font-weight: 500;
+}
+
+.member-line {
+    margin: 0.28rem 0 0;
+    font-size: 0.82rem;
+}
+
+.member a {
+    color: inherit;
+}
+
+@media (max-width: 1000px) {
+    .layout {
+        grid-template-columns: 1fr;
+    }
+}
+</style>

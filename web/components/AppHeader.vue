@@ -17,6 +17,7 @@ const { logout } = useAuth()
 const { can, canSettings, accountId, hasAvatar } = useAccess()
 const route = useRoute()
 const infoSectionActive = computed(() => route.path === '/service-info' || route.path.startsWith('/service-info/'))
+const machinesSectionActive = computed(() => route.path === '/machines' || route.path.startsWith('/machines/'))
 const onSettings = computed(() => route.path === '/settings' || route.path.startsWith('/settings/'))
 
 const userMenuOpen = ref(false)
@@ -117,11 +118,15 @@ onUnmounted(() => {
             <nav v-if="!onSettings" class="app-nav" aria-label="Sections">
                 <NuxtLink v-if="can('read_health')" to="/" class="app-nav-link">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13a8 8 0 1 0 16 0"/><path d="M12 13V7"/><path d="M12 13l4 2"/></svg>
-                    Service health
+                    Service
                 </NuxtLink>
                 <NuxtLink to="/service-info" class="app-nav-link" :class="{ 'app-nav-link--current': infoSectionActive }">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
                     Service info
+                </NuxtLink>
+                <NuxtLink to="/machines" class="app-nav-link" :class="{ 'app-nav-link--current': machinesSectionActive }">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg>
+                    Machines
                 </NuxtLink>
                 <NuxtLink v-if="can('links_health')" to="/links" class="app-nav-link">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 12a5 5 0 0 1 0-7l1-1a5 5 0 0 1 7 7l-1 1"/><path d="M15 12a5 5 0 0 1 0 7l-1 1a5 5 0 0 1-7-7l1-1"/></svg>
@@ -138,7 +143,7 @@ onUnmounted(() => {
 }
 
 .header-inner {
-    max-width: 720px;
+    max-width: 920px;
     margin: 0 auto;
     display: grid;
     grid-template-columns: 1fr auto 1fr;
@@ -149,7 +154,8 @@ onUnmounted(() => {
     grid-column: 1 / -1;
     display: flex;
     justify-content: center;
-    gap: 1.5rem;
+    gap: 1.15rem;
+    flex-wrap: wrap;
     margin-top: 0.85rem;
 }
 

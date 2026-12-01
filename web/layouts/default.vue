@@ -7,6 +7,7 @@ const { topDecor, bottomDecor } = useAppearance()
 const { startProjectsWatch, stopProjectsWatch } = useProjects()
 
 const serviceInfoPage = computed(() => route.path === '/service-info' || route.path.startsWith('/service-info/'))
+const machinesPage = computed(() => route.path === '/machines' || route.path.startsWith('/machines/'))
 const settingsPage = computed(() => route.path === '/settings' || route.path.startsWith('/settings/'))
 
 watch(isAuthenticated, (authenticated) => {
@@ -24,9 +25,9 @@ watch(
 )
 
 watch(
-    [isAuthenticated, serviceInfoPage, settingsPage],
-    ([authenticated, onServiceInfo, onSettings]) => {
-        if (authenticated && !onServiceInfo && !onSettings) startProjectsWatch()
+    [isAuthenticated, serviceInfoPage, machinesPage, settingsPage],
+    ([authenticated, onServiceInfo, onMachines, onSettings]) => {
+        if (authenticated && !onServiceInfo && !onMachines && !onSettings) startProjectsWatch()
         else stopProjectsWatch()
     },
     { immediate: true },

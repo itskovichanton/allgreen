@@ -49,6 +49,8 @@ let prefsReady = false
 let pollIntervalId: ReturnType<typeof setInterval> | null = null
 let removeVisibilityListener: (() => void) | null = null
 let fetchProjectsImpl: (() => Promise<void>) | null = null
+let watchGeneration = 0
+let watchStarting = false
 
 const sortedProjects = computed(() => {
     return [...projects.value].sort((a, b) => {
@@ -282,19 +284,41 @@ export function useProjects() {
     }
 
     function startProjectsWatch() {
-        if (!import.meta.client || pollIntervalId !== null) return
+        if (!import.meta.client || pollIntervalId !== null || watchStarting) return
+        watchStarting = true
+        const generation = ++watchGeneration
         void fetchProjects()
-        pollIntervalId = setInterval(() => {
-            void fetchProjects()
-        }, 10000)
-        const onVisibility = () => {
-            if (document.visibilityState === 'visible') void fetchProjects()
+        void (async () => {
+            let refreshMs = 10_000
+            try {
+                const response = await fetchWithFailover('/healthcheck/settings')
+                const json = await response.json().catch(() => ({}))
+                const seconds = Number(json?.result?.page_refresh_sec)
+                if (response.ok && Number.isFinite(seconds) && seconds >= 5) refreshMs = seconds * 1000
+            } catch {
+                refreshMs = 10_000
+            }
+            if (generation !== watchGeneration) {
+                watchStarting = false
+                return
+            }
+            pollIntervalId = setInterval(() => {
+                void fetchProjects()
+            }, refreshMs)
+            watchStarting = false
+        })()
+        if (!removeVisibilityListener) {
+            const onVisibility = () => {
+                if (document.visibilityState === 'visible') void fetchProjects()
+            }
+            document.addEventListener('visibilitychange', onVisibility)
+            removeVisibilityListener = () => document.removeEventListener('visibilitychange', onVisibility)
         }
-        document.addEventListener('visibilitychange', onVisibility)
-        removeVisibilityListener = () => document.removeEventListener('visibilitychange', onVisibility)
     }
 
     function stopProjectsWatch() {
+        watchGeneration++
+        watchStarting = false
         if (pollIntervalId !== null) {
             clearInterval(pollIntervalId)
             pollIntervalId = null

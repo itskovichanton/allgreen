@@ -61,7 +61,7 @@ fi
 docker build -t allgreen-agent:local -f - "$cache" <<'EOF'
 FROM python:3.12-slim-bookworm
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends bash procps iproute2 \
+    && apt-get install -y --no-install-recommends bash procps iproute2 jq bc \
     && rm -rf /var/lib/apt/lists/*
 COPY shell2http /usr/local/bin/shell2http
 COPY docker /usr/local/bin/docker

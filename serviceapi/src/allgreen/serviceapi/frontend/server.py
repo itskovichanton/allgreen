@@ -47,6 +47,22 @@ class Server:
         async def service_links(request: Request):
             return self.presenter.present(await self.controller.service_links())
 
+        @self.fast_api.get("/machine/status")
+        async def machine_status(request: Request, ip: str = None):
+            return self.presenter.present(await self.controller.machine_status(ip or None))
+
+        @self.fast_api.post("/machine/reboot")
+        async def reboot_machine(request: Request, ip: str):
+            return self.presenter.present(await self.controller.reboot_machine(ip))
+
+        @self.fast_api.get("/healthcheck/settings")
+        async def health_settings(request: Request):
+            return self.presenter.present(await self.controller.health_settings())
+
+        @self.fast_api.post("/healthcheck/settings")
+        async def apply_health_settings(request: Request, body: dict = Body(...)):
+            return self.presenter.present(await self.controller.apply_health_settings(body))
+
         @self.fast_api.get("/deploy/{action}")
         async def execute_action_on_deploy(request: Request, deploy_name: str, action: str, machine: str):
             return self.presenter.present(await self.controller.execute_action_on_deploy(deploy_name, action, machine))

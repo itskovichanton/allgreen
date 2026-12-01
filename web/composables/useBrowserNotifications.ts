@@ -72,7 +72,7 @@ export function useBrowserNotifications() {
         if (!import.meta.client || !enabled.value || lines.length === 0) return
         if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
 
-        const title = lines.length === 1 ? 'Service health' : `Service health · ${lines.length}`
+        const title = lines.length === 1 ? 'Service' : `Service · ${lines.length}`
         const body =
             lines.length > 4
                 ? `${lines.slice(0, 3).join('\n')}\nand ${lines.length - 3} more`

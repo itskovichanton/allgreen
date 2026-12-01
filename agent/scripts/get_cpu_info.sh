@@ -44,7 +44,10 @@ uptime_seconds=$(awk '{print int($1)}' /proc/uptime)
 read load1 load5 load15 _ < /proc/loadavg
 cpu_cores=$(nproc)
 cpu_model=$(grep -m1 "model name" /proc/cpuinfo | cut -d: -f2 | sed 's/^ //')
-process_count=$(ps -e --no-headers | wc -l)
+if [ -z "$cpu_model" ]; then
+    cpu_model=$(uname -m)
+fi
+process_count=$(ps -e --no-headers | wc -l | tr -d '[:space:]')
 
 cpu_temp_sys="unknown"
 if [ -f /sys/class/thermal/thermal_zone0/temp ]; then
@@ -68,8 +71,10 @@ if [ -f /sys/devices/system/cpu/cpu0/thermal_throttle/core_throttle_count ]; the
     cpu_throttled=$(cat /sys/devices/system/cpu/cpu0/thermal_throttle/core_throttle_count)
 fi
 
-total_irq=$(awk '{sum=0; for(i=2;i<=NF;i++) sum+=$i} END{print sum}' /proc/interrupts)
-total_softirq=$(awk 'NR>1{sum=0; for(i=2;i<=NF;i++) sum+=$i} END{print sum}' /proc/softirqs)
+total_irq=$(awk '{sum=0; for(i=2;i<=NF;i++) sum+=$i} END{print sum+0}' /proc/interrupts 2>/dev/null || true)
+total_softirq=$(awk 'NR>1{sum=0; for(i=2;i<=NF;i++) sum+=$i} END{print sum+0}' /proc/softirqs 2>/dev/null || true)
+total_irq=${total_irq:-0}
+total_softirq=${total_softirq:-0}
 
 state="unknown"
 if (( $(echo "$load_per_core < 0.3" | bc -l) )); then

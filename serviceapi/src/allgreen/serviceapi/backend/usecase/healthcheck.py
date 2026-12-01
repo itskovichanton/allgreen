@@ -19,6 +19,7 @@ from src.allgreen.serviceapi.backend.entity.common import Deploy, HealthcheckRes
 from src.allgreen.serviceapi.backend.repo.healthcheck import HealthcheckRepo
 from src.allgreen.serviceapi.backend.repo.machine_healthcheck import MachineHealthcheckRepo
 from src.allgreen.serviceapi.backend.usecase.deploy_reanimator import DeployReanimatorUseCase
+from src.allgreen.serviceapi.backend.usecase.healthcheck_settings import HealthcheckSettings
 from src.allgreen.serviceapi.backend.usecase.list_deploys import ListDeploysUseCase
 from src.allgreen.serviceapi.backend.usecase.list_machines import ListMachinesUseCase
 from src.allgreen.serviceapi.common.events import event_bus, EVENT_DEPLOY_HEALTHCHECK_BAD, EVENT_DEPLOY_HEALTHCHECK_FIXED, \
@@ -52,13 +53,13 @@ class _Config:
     port_max_latency_seconds = 10
 
     def get_db_response_max_time_sec(self, project):
-        return _get_by_proj(project, self.db_response_max_time_sec, 1)
+        return _get_by_proj(project, self.db_response_max_time_sec, None)
 
     def get_server_response_max_time_sec(self, project):
-        return _get_by_proj(project, self.server_response_max_time_sec, 6)
+        return _get_by_proj(project, self.server_response_max_time_sec, None)
 
     def get_external_urls_response_max_time_sec(self, project):
-        return _get_by_proj(project, self.external_urls_response_max_time_sec, 10)
+        return _get_by_proj(project, self.external_urls_response_max_time_sec, None)
 
 
 def _get_health_symptoms(machine: Machine):
@@ -124,6 +125,7 @@ class HealthcheckUseCase:
     logger_service: LoggerService
     agent: Agent
     deploy_reanimator_uc: DeployReanimatorUseCase
+    settings: HealthcheckSettings
 
     def init(self, **kwargs):
         self._session = self.logger_service.get_logged_session("healthcheck")
@@ -134,15 +136,27 @@ class HealthcheckUseCase:
         self._start_check_machines_hc()
         self._start_check_deploys_hc()
 
+    def _limit(self, project, mapping, key: str):
+        override = _get_by_proj(project, mapping, None)
+        if override:
+            return override
+        return self.settings.snapshot()[key]
+
     @threaded
     @repeat(interval=6 * 60)
     def _start_check_machines_hc(self):
         self._check_machines_hc()
 
     @threaded
-    @repeat(interval=5 * 60)
     def _start_check_deploys_hc(self):
-        self._check_deploys_hc()
+        while True:
+            try:
+                self._check_deploys_hc()
+            except BaseException:
+                traceback.print_exc()
+            interval = max(30, int(self.settings.snapshot()["check_interval_sec"]))
+            self.settings.wake.wait(interval)
+            self.settings.wake.clear()
 
     def _process_healthcheck(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
 
@@ -216,23 +230,25 @@ class HealthcheckUseCase:
 
     @silent_catch
     def _check_deploys_hc(self):
+        rules = self.settings.snapshot()
         filter = None
-        if self.config.ignore_dev_deploys:
+        if rules["ignore_dev_deploys"]:
             filter = Deploy(env="prod")
         deploys = self.list_deploys_uc.find(filter=filter, with_machines=True, with_healthcheck=True).deploys
         disabled_deploys = self.healthcheck_repo.get_disabled_deploys()
         for deploy in deploys:
             if deploy.name and (deploy.systemd_name not in disabled_deploys):
                 if ((':/healthcheck' in deploy.internal_url) or (
-                        self.config.ignore_dev_deploys and ((deploy.env or "") != "prod"))):
+                        rules["ignore_dev_deploys"] and ((deploy.env or "") != "prod"))):
                     continue
                 healthcheck_result = self._check_deploy_health(deploy)
                 self._process_healthcheck(deploy, healthcheck_result)
                 self.healthcheck_repo.save(healthcheck_result)
 
     def _check_machines_hc(self):
+        rules = self.settings.snapshot()
         filter = None
-        if self.config.ignore_dev_machines:
+        if rules["ignore_dev_machines"]:
             filter = Machine(env="prod")
         for machine_ip, machine in self.list_machines_uc.find(filter).items():
 
@@ -242,7 +258,7 @@ class HealthcheckUseCase:
                     MachineHealthcheckResult(machine=machine.info, symtomps=bad_health_symptoms)
                 )
 
-            if self.config.ignore_dev_machines and ((machine.env or "") != "prod"):
+            if rules["ignore_dev_machines"] and ((machine.env or "") != "prod"):
                 continue
 
             last_check_failed_time = self._check_statuses.get(machine_ip)
@@ -282,7 +298,7 @@ class HealthcheckUseCase:
                         if max_ago < 20 * 60:
                             return True
 
-            return calc_avg_response_time_sec(data) >= self.config.get_server_response_max_time_sec(deploy.name)
+            return calc_avg_response_time_sec(data) >= self._limit(deploy.name, self.config.server_response_max_time_sec, "server_response_max_time_sec")
 
         def collapse_by_url(data_list):
             collapsed = {}
@@ -314,9 +330,9 @@ class HealthcheckUseCase:
             d = data.get('time')
             if d:
                 avg_response_time_sec = calc_avg_response_time_sec(data)
-                if avg_response_time_sec >= self.config.get_server_response_max_time_sec(deploy.name):
+                if avg_response_time_sec >= self._limit(deploy.name, self.config.server_response_max_time_sec, "server_response_max_time_sec"):
                     problems.append(
-                        f"Average server response time is {avg_response_time_sec:.2f} sec > {self.config.get_server_response_max_time_sec(deploy.name)} sec, details: {data['time']}")
+                        f"Average server response time is {avg_response_time_sec:.2f} sec > {self._limit(deploy.name, self.config.server_response_max_time_sec, 'server_response_max_time_sec')} sec, details: {data['time']}")
 
                 most_long_requests = d['basic_stats'].pop('most_long_requests', None)
                 if most_long_requests:
@@ -345,7 +361,7 @@ class HealthcheckUseCase:
                         for http_code in (401, 403, 500, 502):
                             if response_statuses.get(str(http_code)) and url_stats:
                                 return True
-                    if url_stats.get("avg_time", 0) > self.config.get_external_urls_response_max_time_sec(deploy.name):
+                    if url_stats.get("avg_time", 0) > self._limit(deploy.name, self.config.external_urls_response_max_time_sec, "external_urls_response_max_time_sec"):
                         return True
             return False
 
@@ -404,9 +420,9 @@ class HealthcheckUseCase:
                             f"Response contains errors {url_stats['last_err_response']}, count={url_stats['err_response_count']}",
                         )
 
-                    if url_stats.get("avg_time", 0) > self.config.get_external_urls_response_max_time_sec(deploy.name):
+                    if url_stats.get("avg_time", 0) > self._limit(deploy.name, self.config.external_urls_response_max_time_sec, "external_urls_response_max_time_sec"):
                         url_problems.append(
-                            f"response time is {url_stats['avg_time']:.2f} sec > {self.config.get_external_urls_response_max_time_sec(deploy.name)} sec\n\ndetails\n{url_stats}",
+                            f"response time is {url_stats['avg_time']:.2f} sec > {self._limit(deploy.name, self.config.external_urls_response_max_time_sec, 'external_urls_response_max_time_sec')} sec\n\ndetails\n{url_stats}",
                         )
 
                     if url_problems:
@@ -422,9 +438,10 @@ class HealthcheckUseCase:
                     url_str = url
                     url = urlparse(url)
                     port_health = self.agent.get_port_health(url.hostname, url.port)
-                    if port_health.latency_seconds > self.config.port_max_latency_seconds:
+                    if port_health.latency_seconds > self.settings.snapshot()["port_max_latency_seconds"]:
+                        limit = self.settings.snapshot()["port_max_latency_seconds"]
                         problems[f"availability:{url_str}"] = (f"[Port status {url.hostname}:{url.port}]:\n"
-                                                               f"latency={port_health.latency_seconds} sec > {self.config.port_max_latency_seconds} sec, consider putting a load balancer on this port, details: {asdict(port_health)}")
+                                                               f"latency={port_health.latency_seconds} sec > {limit} sec, consider putting a load balancer on this port, details: {asdict(port_health)}")
                 except:
                     ...
 
@@ -458,15 +475,15 @@ class HealthcheckUseCase:
 
         def has_problem(data):
             data = data["stats"]
-            return calc_response_avg_time_sec(data) >= self.config.get_db_response_max_time_sec(deploy.name)
+            return calc_response_avg_time_sec(data) >= self._limit(deploy.name, self.config.db_response_max_time_sec, "db_response_max_time_sec")
 
         def get_problem_desc(data):
             data = data["stats"]
             most_long_requests = data.pop('most_long_requests', None)
             time_problem = ""
-            if calc_response_avg_time_sec(data) > self.config.get_db_response_max_time_sec(deploy.name):
+            if calc_response_avg_time_sec(data) > self._limit(deploy.name, self.config.db_response_max_time_sec, "db_response_max_time_sec"):
                 time_problem += (f"DB query processing time = {calc_response_avg_time_sec(data)} sec > "
-                                 f"{self.config.get_db_response_max_time_sec(deploy.name)} sec, details: {data}")
+                                 f"{self._limit(deploy.name, self.config.db_response_max_time_sec, 'db_response_max_time_sec')} sec, details: {data}")
 
             if most_long_requests:
                 time_problem += ("\n\nSlowest queries:\n" +
