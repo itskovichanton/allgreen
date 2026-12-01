@@ -185,7 +185,8 @@ class Deploy:
         if not self.systemd_name:
             self.systemd_name = self.name
         if self.name:
-            n = self.name[11:len(self.name) - 8]
+            # "allgreen__" is 10 characters. The unit always ends with ".service".
+            n = self.name[10:len(self.name) - 8]
             n = n.split("__")
             for kv in n:
                 try:

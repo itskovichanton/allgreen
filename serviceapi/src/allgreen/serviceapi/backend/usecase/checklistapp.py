@@ -172,6 +172,10 @@ class CheckListAppBackendUseCase:
         if ((not (old and old.hasError)) and a.hasError) or from_last_updated_at.seconds > 300:
             self._on_new_error(a)
 
+    def _on_new_error(self, item: Item):
+        """A new error card was stored. Notification stays in the list itself."""
+        return
+
     def _on_deploy_healthcheck_bad(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
         self._push(
             Item(category=deploy.machine.category, name=f"⚙️ {deploy.name}",

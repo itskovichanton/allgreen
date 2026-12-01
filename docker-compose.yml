@@ -124,6 +124,7 @@ services:
 
   example:
     profiles: ["example"]
+    container_name: allgreen__name_example__env_prod__author_itskovich__version_1.service
     image: monako9255/allgreen-example:${TAG:-latest}
     environment:
       <<: *backend
