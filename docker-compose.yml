@@ -64,6 +64,19 @@ services:
           -f /opt/allgreen/deploy/postgres/migrations/008_allgreen_admin.sql
         psql -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER" -d allgreen_admin -v ON_ERROR_STOP=1 \
           -f /opt/allgreen/deploy/postgres/migrations/009_allgreen_admin.sql
+        psql -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER" -d allgreen_admin -v ON_ERROR_STOP=1 \
+          -f /opt/allgreen/deploy/postgres/migrations/010_allgreen_admin.sql
+
+  minio:
+    image: bitnamilegacy/minio:2025.7.23
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-allgreen}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-${ALLGREEN_PASSWORD:?Set ALLGREEN_PASSWORD in .env}}
+    volumes:
+      - s3data:/bitnami/minio/data
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
 
   serviceapi:
     image: monako9255/allgreen-serviceapi:${TAG:-latest}
@@ -89,6 +102,11 @@ services:
       ALERTS_URL: http://alerts:8084
       AGENT_USER: agent
       AGENT_PASSWORD: ${ALLGREEN_PASSWORD:?Set ALLGREEN_PASSWORD in .env}
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:9000}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-allgreen}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-${ALLGREEN_PASSWORD:?Set ALLGREEN_PASSWORD in .env}}
+      S3_BUCKET: ${S3_BUCKET:-allgreen}
+      S3_REGION: ${S3_REGION:-us-east-1}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -113,6 +131,8 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      minio:
+        condition: service_started
 
   alerts:
     image: monako9255/allgreen-alerts:${TAG:-latest}
@@ -195,6 +215,7 @@ services:
     # Allgreen reaches this broker at rabbitmq:5672 on the Compose network.
 
 volumes:
+  s3data:
   pgdata:
   glitchtip-pg:
   glitchtip-uploads:

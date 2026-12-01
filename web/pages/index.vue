@@ -289,7 +289,7 @@ onUnmounted(() => {
 
 <style scoped>
 .main {
-    max-width: 720px;
+    max-width: 820px;
     margin: 0 auto;
     padding: 2rem;
 }

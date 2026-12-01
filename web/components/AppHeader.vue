@@ -14,7 +14,7 @@ const props = withDefaults(defineProps<{
 })
 
 const { logout } = useAuth()
-const { can, canSettings } = useAccess()
+const { can, canSettings, accountId, hasAvatar } = useAccess()
 const route = useRoute()
 const infoSectionActive = computed(() => route.path === '/service-info' || route.path.startsWith('/service-info/'))
 const onSettings = computed(() => route.path === '/settings' || route.path.startsWith('/settings/'))
@@ -68,7 +68,8 @@ onUnmounted(() => {
                             aria-label="User menu"
                             @click.stop="toggleUserMenu"
                         >
-                            <span class="user-icon" aria-hidden="true">
+                            <UserAvatar v-if="accountId" :user-id="accountId" :has-avatar="hasAvatar" />
+                            <span v-else class="user-icon" aria-hidden="true">
                                 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                     <path d="M20 21a8 8 0 0 0-16 0"/>
                                     <circle cx="12" cy="7" r="4"/>
@@ -218,6 +219,11 @@ onUnmounted(() => {
 
 .user-avatar-btn:hover {
     background: rgba(0, 0, 0, 0.09);
+}
+
+.user-avatar-btn :deep(.round-avatar) {
+    width: 100%;
+    height: 100%;
 }
 
 .user-icon {

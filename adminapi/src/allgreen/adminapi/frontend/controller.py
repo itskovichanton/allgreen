@@ -140,6 +140,19 @@ class Controller:
         return await self.action_runner.run(self.manage_users_uc.delete_user,
                                             call={"session": caller.session, "user_id": user_id}, unbox_call=True)
 
+    async def set_avatar(self, caller: Caller, user_id: int, data: bytes):
+        return await self.action_runner.run(self.manage_users_uc.set_avatar,
+                                            call={"session": caller.session, "user_id": user_id, "data": data},
+                                            unbox_call=True)
+
+    async def clear_avatar(self, caller: Caller, user_id: int):
+        return await self.action_runner.run(self.manage_users_uc.clear_avatar,
+                                            call={"session": caller.session, "user_id": user_id}, unbox_call=True)
+
+    async def read_avatar(self, caller: Caller, user_id: int):
+        return await self.action_runner.run(self.manage_users_uc.read_avatar,
+                                            call={"session": caller.session, "user_id": user_id}, unbox_call=True)
+
     async def list_machines(self, caller: Caller):
         return await self.action_runner.run(self.manage_machines_uc.list_machines,
                                             call={"session": caller.session}, unbox_call=True)

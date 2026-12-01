@@ -14,6 +14,7 @@ type UserCard = {
     permissions: string[]
     service_roles: ServiceRole[]
     machine_roles: MachineRole[]
+    has_avatar?: boolean
 }
 
 const PERMISSIONS: { name: string; label: string }[] = [
@@ -25,10 +26,12 @@ const PERMISSIONS: { name: string; label: string }[] = [
     { name: 'links_health', label: 'Open Links' },
     { name: 'service_edit', label: 'Edit service pages' },
     { name: 'edit_service_teams', label: 'Edit service teams' },
+    { name: 'avatar_set_others', label: 'Set avatars for other users' },
 ]
 
 const { fetchAdmin } = useAdminApi()
-const { can, permissions } = useAccess()
+const { can, permissions, load: loadAccess, noteAvatar } = useAccess()
+const { userInfo } = useAuth()
 
 const tgToken = ref('')
 const tgChatId = ref('')
@@ -46,7 +49,8 @@ const mailTestTo = ref('')
 const integrationNote = ref('')
 const noteTab = ref<'email' | 'telegram' | ''>('')
 const integrationSaving = ref(false)
-const tab = ref<'email' | 'telegram' | 'users' | 'machines'>('email')
+const tab = ref<'email' | 'telegram' | 'users' | 'machines' | 'appearance'>('email')
+const { topDecor, bottomDecor } = useAppearance()
 
 type MachineCard = {
     ip: string
@@ -70,7 +74,9 @@ const machineCategory = ref('')
 const machinePort = ref('4001')
 const machineSaving = ref(false)
 const machineError = ref('')
-const services = ref<{ id: number; name: string; title: string }[]>([])
+const avatarUploading = ref(false)
+const avatarPreview = ref('')
+const formHasAvatar = ref(false)
 const loading = ref(true)
 const saving = ref(false)
 const errorText = ref('')
@@ -85,9 +91,14 @@ const selectedPermissions = ref<string[]>([])
 const serviceRoles = ref<ServiceRole[]>([])
 const machineRoles = ref<MachineRole[]>([])
 
+const canSetAvatar = computed(() => !!userId.value && (userInfo.value?.username === username.value || can('avatar_set_others')))
+
 function blank() {
     editing.value = true
     userId.value = null
+    formHasAvatar.value = false
+    if (avatarPreview.value) URL.revokeObjectURL(avatarPreview.value)
+    avatarPreview.value = ''
     username.value = ''
     name.value = ''
     email.value = ''
@@ -110,7 +121,72 @@ function edit(user: UserCard) {
     selectedPermissions.value = user.permissions.filter((item) => PERMISSIONS.some((row) => row.name === item))
     serviceRoles.value = user.service_roles.map((item) => ({ ...item }))
     machineRoles.value = user.machine_roles.map((item) => ({ ...item }))
+    formHasAvatar.value = !!user.has_avatar
+    if (avatarPreview.value) URL.revokeObjectURL(avatarPreview.value)
+    avatarPreview.value = ''
     errorText.value = ''
+}
+
+async function onAvatarFile(event: Event) {
+    const input = event.target as HTMLInputElement
+    const file = input.files?.[0]
+    input.value = ''
+    if (!file || !userId.value) return
+    if (file.size > 2 * 1024 * 1024) {
+        errorText.value = 'The image must be 2 MB or smaller'
+        return
+    }
+    avatarUploading.value = true
+    errorText.value = ''
+    try {
+        const body = new FormData()
+        body.append('user_id', String(userId.value))
+        body.append('file', file)
+        const response = await fetchAdmin('/user/avatar', { method: 'POST', body })
+        const json = await response.json().catch(() => ({}))
+        if (!response.ok || json?.error) throw new Error(json?.error?.message || 'Could not save the avatar')
+        formHasAvatar.value = true
+        const row = users.value.find((item) => item.id === userId.value)
+        if (row) row.has_avatar = true
+        if (avatarPreview.value) URL.revokeObjectURL(avatarPreview.value)
+        avatarPreview.value = URL.createObjectURL(file)
+        if (userInfo.value?.username === username.value) {
+            noteAvatar(true)
+            await loadAccess()
+        }
+    } catch (err) {
+        errorText.value = err instanceof Error ? err.message : 'Could not save the avatar'
+    } finally {
+        avatarUploading.value = false
+    }
+}
+
+async function clearAvatar() {
+    if (!userId.value) return
+    avatarUploading.value = true
+    errorText.value = ''
+    try {
+        const response = await fetchAdmin('/user/avatar/clear', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: userId.value }),
+        })
+        const json = await response.json().catch(() => ({}))
+        if (!response.ok || json?.error) throw new Error(json?.error?.message || 'Could not remove the avatar')
+        formHasAvatar.value = false
+        if (avatarPreview.value) URL.revokeObjectURL(avatarPreview.value)
+        avatarPreview.value = ''
+        const row = users.value.find((item) => item.id === userId.value)
+        if (row) row.has_avatar = false
+        if (userInfo.value?.username === username.value) {
+            noteAvatar(false)
+            await loadAccess()
+        }
+    } catch (err) {
+        errorText.value = err instanceof Error ? err.message : 'Could not remove the avatar'
+    } finally {
+        avatarUploading.value = false
+    }
 }
 
 function payload() {
@@ -122,6 +198,7 @@ function payload() {
         telegram_username: telegram.value.trim(),
         role: role.value.trim() || 'user',
         permissions: selectedPermissions.value,
+        // Sent back unchanged. The settings form no longer edits these, and an empty list would clear them.
         service_roles: serviceRoles.value.filter((item) => item.service_id && item.user_role.trim()),
         machine_roles: machineRoles.value.filter((item) => item.ip.trim() && item.user_role.trim()),
     }
@@ -131,15 +208,10 @@ async function reload() {
     loading.value = true
     errorText.value = ''
     try {
-        const [listResponse, catalogResponse] = await Promise.all([
-            fetchAdmin('/user/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }),
-            fetchAdmin('/user/catalog'),
-        ])
+        const listResponse = await fetchAdmin('/user/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
         const listJson = await listResponse.json().catch(() => ({}))
-        const catalogJson = await catalogResponse.json().catch(() => ({}))
         if (!listResponse.ok) throw new Error(listJson?.error?.message || 'Could not load users')
         users.value = Array.isArray(listJson?.result) ? listJson.result : []
-        services.value = Array.isArray(catalogJson?.result?.services) ? catalogJson.result.services : []
     } catch (err) {
         errorText.value = err instanceof Error ? err.message : 'Could not load users'
     } finally {
@@ -182,16 +254,6 @@ async function remove(user: UserCard) {
     }
     if (userId.value === user.id) editing.value = false
     await reload()
-}
-
-function machineLabel(machine: { ip: string; name?: string }) {
-    const name = machine.name?.trim()
-    return name ? `${name} (${machine.ip})` : machine.ip
-}
-
-function machinesForRole(ip: string) {
-    if (!ip || machines.value.some((machine) => machine.ip === ip)) return machines.value
-    return [{ ip, name: '', description: '', env: '', category: '', agent_port: 4001 }, ...machines.value]
 }
 
 function blankMachine() {
@@ -449,6 +511,10 @@ onMounted(() => {
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg>
                     Machines
                 </button>
+                <button type="button" class="settings-tab" :class="{ 'settings-tab--current': tab === 'appearance' }" @click="tab = 'appearance'">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/></svg>
+                    Appearance
+                </button>
                 <button type="button" class="settings-close" @click="navigateTo('/')">Close</button>
             </nav>
 
@@ -537,19 +603,34 @@ onMounted(() => {
                     v-for="user in users"
                     :key="user.id"
                     type="button"
-                    class="user-row"
+                    class="user-row user-row--person"
                     :class="{ 'user-row--current': userId === user.id }"
                     @click="edit(user)"
                 >
-                    <strong>{{ user.username }}</strong>
-                    <span>{{ user.telegram_username || 'no telegram' }}</span>
-                    <span>{{ user.verified ? 'verified' : 'waiting for Telegram' }}</span>
+                    <UserAvatar :user-id="user.id" :has-avatar="!!user.has_avatar" />
+                    <span class="user-row-copy">
+                        <strong>{{ user.username }}</strong>
+                        <span>{{ user.telegram_username || 'no telegram' }}</span>
+                        <span>{{ user.verified ? 'verified' : 'waiting for Telegram' }}</span>
+                    </span>
                 </button>
                 <p v-if="users.length === 0" class="settings-note">No users yet.</p>
             </div>
 
             <form v-if="editing" class="settings-form" @submit.prevent="save">
                 <h2>{{ userId ? username : 'New user' }}</h2>
+                <div v-if="userId" class="avatar-edit">
+                    <img v-if="avatarPreview" :src="avatarPreview" class="avatar-large" alt="" />
+                    <UserAvatar v-else :user-id="userId" :has-avatar="formHasAvatar" large />
+                    <div v-if="canSetAvatar" class="avatar-actions">
+                        <label class="settings-button">
+                            {{ avatarUploading ? 'Saving...' : 'Choose image' }}
+                            <input type="file" accept="image/jpeg,image/png,image/webp" :disabled="avatarUploading" @change="onAvatarFile" />
+                        </label>
+                        <button v-if="formHasAvatar" type="button" :disabled="avatarUploading" @click="clearAvatar">Remove</button>
+                        <p class="settings-note">JPEG, PNG, or WebP, up to 2 MB. The picture is shown as a circle.</p>
+                    </div>
+                </div>
                 <label>
                     Username
                     <input v-model="username" :disabled="!!userId" required autocomplete="off" />
@@ -581,36 +662,6 @@ onMounted(() => {
                         />
                         <span>{{ item.label }}</span>
                     </label>
-                </fieldset>
-
-                <fieldset>
-                    <legend>Service roles</legend>
-                    <div v-for="(item, index) in serviceRoles" :key="index" class="role-row">
-                        <select v-model="item.service_id">
-                            <option :value="null">Service</option>
-                            <option v-for="service in services" :key="service.id" :value="service.id">
-                                {{ service.title || service.name }}
-                            </option>
-                        </select>
-                        <input v-model="item.user_role" placeholder="role" />
-                        <button type="button" @click="serviceRoles.splice(index, 1)">Remove</button>
-                    </div>
-                    <button type="button" @click="serviceRoles.push({ service_id: null, user_role: '' })">Add service role</button>
-                </fieldset>
-
-                <fieldset>
-                    <legend>Machine roles</legend>
-                    <div v-for="(item, index) in machineRoles" :key="index" class="role-row">
-                        <select v-model="item.ip">
-                            <option value="">Machine</option>
-                            <option v-for="machine in machinesForRole(item.ip)" :key="machine.ip" :value="machine.ip">
-                                {{ machineLabel(machine) }}
-                            </option>
-                        </select>
-                        <input v-model="item.user_role" placeholder="role" />
-                        <button type="button" @click="machineRoles.splice(index, 1)">Remove</button>
-                    </div>
-                    <button type="button" @click="machineRoles.push({ ip: '', user_role: '' })">Add machine role</button>
                 </fieldset>
 
                 <div class="form-actions">
@@ -699,6 +750,18 @@ onMounted(() => {
                         </form>
                     </div>
                 </div>
+                <div v-else-if="tab === 'appearance'" class="settings-stack">
+                    <h2>Appearance</h2>
+                    <p class="settings-note">Show or hide the page decorations. This choice is saved in this browser.</p>
+                    <label class="decor-toggle">
+                        <input v-model="topDecor" type="checkbox" />
+                        Top decoration
+                    </label>
+                    <label class="decor-toggle">
+                        <input v-model="bottomDecor" type="checkbox" />
+                        Bottom decoration
+                    </label>
+                </div>
             </div>
         </div>
     </section>
@@ -709,6 +772,13 @@ onMounted(() => {
     min-height: calc(100vh - 8rem);
     padding: 1.5rem 2rem 3rem;
     background: transparent;
+}
+
+.decor-toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    font-size: 0.95rem;
 }
 
 .settings-head h1 {
@@ -819,6 +889,52 @@ onMounted(() => {
     margin: 0;
     font-size: 1rem;
     font-weight: 400;
+}
+
+.user-row--person {
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.user-row-copy {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.avatar-edit {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    margin-bottom: 0.5rem;
+}
+
+.avatar-large {
+    width: 4.5rem;
+    height: 4.5rem;
+}
+
+.avatar-large {
+    border-radius: 50%;
+    object-fit: cover;
+    display: block;
+}
+
+.avatar-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.avatar-actions input {
+    display: none;
+}
+
+.avatar-actions .settings-note {
+    flex-basis: 100%;
+    margin: 0;
 }
 
 .user-row {

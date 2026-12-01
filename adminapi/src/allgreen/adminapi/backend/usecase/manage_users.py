@@ -8,8 +8,10 @@ from src.mybootstrap_mvc_itskovichanton.exceptions import CoreException
 from src.mybootstrap_pyauth_itskovichanton.entities import Session
 from src.mybootstrap_pyauth_itskovichanton.frontend.controller import GetUserAction
 
+from src.allgreen.adminapi.backend.apis.object_storage import ObjectStorage
 from src.allgreen.adminapi.backend.entity.common import (
     MANAGED_USER_PERMISSIONS,
+    USER_PERMISSION_AVATAR_SET_OTHERS,
     USER_PERMISSION_EDIT_SERVICE_TEAMS,
     USER_PERMISSION_USER_CU,
     USER_PERMISSION_USER_DELETE,
@@ -48,6 +50,15 @@ class ManageUsersUseCase(Protocol):
     def delete_user(self, session: Session, user_id: int) -> dict:
         ...
 
+    def set_avatar(self, session: Session, user_id: int, data: bytes) -> dict:
+        ...
+
+    def clear_avatar(self, session: Session, user_id: int) -> dict:
+        ...
+
+    def read_avatar(self, session: Session, user_id: int) -> tuple[bytes, str]:
+        ...
+
     def telegram_verify(self, session: Session, telegram_username: str, chat_id: int) -> dict:
         ...
 
@@ -66,6 +77,23 @@ def _telegram_name(value) -> str:
     return _clean(value).lstrip("@").lower()
 
 
+_AVATAR_LIMIT = 2 * 1024 * 1024
+
+
+def _image_type(data: bytes) -> str:
+    if not data:
+        raise CoreException(message="The file is empty")
+    if len(data) > _AVATAR_LIMIT:
+        raise CoreException(message="The image must be 2 MB or smaller")
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if len(data) >= 12 and data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return "image/webp"
+    raise CoreException(message="Use a JPEG, PNG, or WebP image")
+
+
 def _pin() -> str:
     return f"{secrets.randbelow(900000) + 100000}"
 
@@ -82,16 +110,19 @@ class ManageUsersUseCaseImpl(ManageUsersUseCase):
     check_permissions_uc: CheckAccountPermissionUseCase
     get_user_action: GetUserAction
     user_repo: DBUserRepo
+    storage: ObjectStorage
 
     def me(self, session: Session) -> dict:
         session = self.get_user_action.run(session)
         account = session.account
+        row = UserM.select(UserM.avatar_key).where(UserM.id == account.id).first()
         return {
             "id": account.id,
             "username": account.username,
             "name": account.name,
             "role": account.role,
             "permissions": self._permission_names(account.id),
+            "has_avatar": bool(row and row.avatar_key),
         }
 
     def catalog(self, session: Session) -> dict:
@@ -155,6 +186,30 @@ class ManageUsersUseCaseImpl(ManageUsersUseCase):
         row.save()
         return {"id": row.id}
 
+    def set_avatar(self, session: Session, user_id: int, data: bytes) -> dict:
+        row = self._avatar_target(session, user_id)
+        content_type = _image_type(data)
+        key = f"avatars/{row.id}"
+        self.storage.put(key, data, content_type)
+        row.avatar_key = key
+        row.save()
+        return self._card(UserM.get_by_id(row.id))
+
+    def clear_avatar(self, session: Session, user_id: int) -> dict:
+        row = self._avatar_target(session, user_id)
+        if row.avatar_key:
+            self.storage.delete(row.avatar_key)
+            row.avatar_key = None
+            row.save()
+        return self._card(UserM.get_by_id(row.id))
+
+    def read_avatar(self, session: Session, user_id: int) -> tuple[bytes, str]:
+        self.get_user_action.run(session)
+        row = self._live_user(user_id)
+        if not row.avatar_key:
+            raise CoreException(message="This user has no avatar")
+        return self.storage.get(row.avatar_key)
+
     def telegram_verify(self, session: Session, telegram_username: str, chat_id: int) -> dict:
         self._service_only(session)
         row = self._by_telegram(telegram_username)
@@ -212,6 +267,15 @@ class ManageUsersUseCaseImpl(ManageUsersUseCase):
                 continue
         self.check_permissions_uc.check_permission(session, names[0])
         return session
+
+    def _avatar_target(self, session: Session, user_id) -> UserM:
+        session = self.get_user_action.run(session)
+        account = session.account
+        row = self._live_user(user_id)
+        if account and (account.id == row.id or account.username in getattr(self.user_repo, "_service_users", {})):
+            return row
+        self.check_permissions_uc.check_permission(session, USER_PERMISSION_AVATAR_SET_OTHERS)
+        return row
 
     def _live_user(self, user_id) -> UserM:
         try:
@@ -296,6 +360,7 @@ class ManageUsersUseCaseImpl(ManageUsersUseCase):
             "telegram_username": row.telegram_username,
             "verified": bool(row.telegram_chat_id),
             "permissions": self._permission_names(row.id),
+            "has_avatar": bool(row.avatar_key),
             "service_roles": service_roles,
             "machine_roles": machine_roles,
         }

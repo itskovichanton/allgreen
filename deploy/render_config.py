@@ -119,6 +119,13 @@ def adminapi() -> dict:
             },
         },
         "alerts": {"url": env("ALERTS_URL", "http://alerts:8084")},
+        "s3": {
+            "endpoint": env("S3_ENDPOINT", ""),
+            "access_key": env("S3_ACCESS_KEY", ""),
+            "secret_key": env("S3_SECRET_KEY", ""),
+            "bucket": env("S3_BUCKET", "allgreen"),
+            "region": env("S3_REGION", "us-east-1"),
+        },
         "jwt-generator": {"secret": env("JWT_SECRET", "allgreen")},
         "infra": infra(),
         "dev": {},

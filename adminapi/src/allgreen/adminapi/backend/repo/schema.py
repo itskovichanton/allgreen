@@ -96,6 +96,7 @@ class UserM(BaseModel):
     username = CharField(unique=True)
     telegram_username = CharField(null=True, unique=True)
     telegram_chat_id = BigIntegerField(null=True)
+    avatar_key = CharField(null=True)
 
     @staticmethod
     def get_public_fields():

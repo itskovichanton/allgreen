@@ -1,7 +1,7 @@
 import os.path
 
 import uvicorn
-from fastapi import FastAPI, Body
+from fastapi import FastAPI, Body, File, Form, UploadFile
 from src.allgreen.infra_middleware import InfraFastAPISupport
 from src.mybootstrap_core_itskovichanton.logger import LoggerService
 from src.mybootstrap_ioc_itskovichanton.config import ConfigService
@@ -13,7 +13,7 @@ from src.mybootstrap_mvc_itskovichanton.result_presenter import ResultPresenter
 from src.mybootstrap_pyauth_itskovichanton.frontend.support import AuthFastAPISupport
 from src.mybootstrap_pyauth_itskovichanton.frontend.utils import get_caller_from_request
 from starlette.requests import Request
-from starlette.responses import FileResponse
+from starlette.responses import FileResponse, Response
 from starlette.staticfiles import StaticFiles
 
 from src.allgreen.adminapi.backend.entity.common import SearchServiceQuery
@@ -169,6 +169,25 @@ class Server:
         async def user_delete(request: Request, body: dict = Body(...)):
             return self.presenter.present(
                 await self.controller.delete_user(get_caller_from_request(request), body.get("id")))
+
+        @self.fast_api.post("/user/avatar")
+        async def set_avatar(request: Request, file: UploadFile = File(...), user_id: int = Form(...)):
+            data = await file.read()
+            return self.presenter.present(
+                await self.controller.set_avatar(get_caller_from_request(request), user_id, data))
+
+        @self.fast_api.post("/user/avatar/clear")
+        async def clear_avatar(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.clear_avatar(get_caller_from_request(request), body.get("id")))
+
+        @self.fast_api.get("/user/avatar/{user_id}")
+        async def read_avatar(request: Request, user_id: int):
+            result = await self.controller.read_avatar(get_caller_from_request(request), user_id)
+            if result.error:
+                return self.presenter.present(result)
+            data, content_type = result.result
+            return Response(content=data, media_type=content_type, headers={"Cache-Control": "private, max-age=60"})
 
         @self.fast_api.post("/machine/search")
         async def machine_search(request: Request):

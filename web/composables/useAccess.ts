@@ -1,5 +1,8 @@
 const permissions = ref<string[]>([])
 const loaded = ref(false)
+const accountId = ref<number | null>(null)
+const hasAvatar = ref(false)
+const avatarRevision = ref(0)
 
 const EVERY_UI_PERMISSION = [
     'service_actions',
@@ -10,6 +13,7 @@ const EVERY_UI_PERMISSION = [
     'links_health',
     'service_edit',
     'edit_service_teams',
+    'avatar_set_others',
 ]
 
 export function useAccess() {
@@ -25,6 +29,8 @@ export function useAccess() {
     async function load() {
         if (!isAuthenticated.value) {
             permissions.value = []
+            accountId.value = null
+            hasAvatar.value = false
             loaded.value = false
             return
         }
@@ -33,9 +39,14 @@ export function useAccess() {
             const json = await response.json().catch(() => ({}))
             if (response.status === 404) {
                 permissions.value = [...EVERY_UI_PERMISSION]
+                accountId.value = null
+                hasAvatar.value = false
             } else {
                 const names = json?.result?.permissions
                 permissions.value = Array.isArray(names) ? names : []
+                const id = json?.result?.id
+                accountId.value = typeof id === 'number' ? id : null
+                hasAvatar.value = json?.result?.has_avatar === true
             }
         } catch {
             permissions.value = []
@@ -43,5 +54,10 @@ export function useAccess() {
         loaded.value = true
     }
 
-    return { permissions, loaded, can, canSettings, load }
+    function noteAvatar(has: boolean) {
+        hasAvatar.value = has
+        avatarRevision.value += 1
+    }
+
+    return { permissions, loaded, accountId, hasAvatar, avatarRevision, can, canSettings, load, noteAvatar }
 }
