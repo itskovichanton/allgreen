@@ -56,6 +56,8 @@ services:
           -f /opt/allgreen/deploy/postgres/migrations/005_allgreen.sql
         psql -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER" -d allgreen_admin -v ON_ERROR_STOP=1 \
           -f /opt/allgreen/deploy/postgres/migrations/005_allgreen_admin.sql
+        psql -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER" -d allgreen_admin -v ON_ERROR_STOP=1 \
+          -f /opt/allgreen/deploy/postgres/migrations/006_allgreen_admin.sql
 
   serviceapi:
     image: monako9255/allgreen-serviceapi:${TAG:-latest}
@@ -117,6 +119,17 @@ services:
       - "host.docker.internal:host-gateway"
     ports:
       - "8084:8084"
+
+  example:
+    profiles: ["example"]
+    image: monako9255/allgreen-example:${TAG:-latest}
+    environment:
+      <<: *backend
+      SERVICE: example
+    ports:
+      - "8090:8090"
+    depends_on:
+      - redis
 
   web:
     image: monako9255/allgreen-web:${TAG:-latest}

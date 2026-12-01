@@ -11,6 +11,7 @@ RUN pip install --no-cache-dir -r /tmp/requirements.txt
 ARG SOURCE_REV=dev
 COPY .build/framework/src /opt/fw/src
 COPY sdk /opt/allgreen/sdk
+COPY adminui /opt/allgreen/adminui
 COPY deploy /opt/allgreen/deploy
 
 ARG SERVICE
@@ -33,8 +34,9 @@ RUN if [ "$SERVICE" = "adminapi" ]; then \
       && rm -rf /tmp/docker /tmp/docker.tgz /var/lib/apt/lists/*; \
     fi
 COPY ${SERVICE} /opt/allgreen/${SERVICE}
+RUN if [ "$SERVICE" = "example" ]; then pip install --no-cache-dir "flet==0.84.0" "flet-web==0.84.0"; fi
 
-ENV PYTHONPATH=/opt/fw:/opt/allgreen/sdk:/opt/allgreen/${SERVICE}
+ENV PYTHONPATH=/opt/fw:/opt/allgreen/sdk:/opt/allgreen/adminui:/opt/allgreen/${SERVICE}
 ENV PYTHONUNBUFFERED=1
 ENV SERVICE=${SERVICE}
 

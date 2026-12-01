@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from peewee import *
+from playhouse.postgres_ext import ArrayField
 from src.mybootstrap_core_itskovichanton.orm import entity
 from src.mybootstrap_core_itskovichanton.utils import hashed
 from src.mybootstrap_pyauth_itskovichanton.entities import User
@@ -66,18 +67,17 @@ class ServiceM(BaseModel):
     category = ForeignKeyField(column_name='category_id', field='id', model=CategoryM, null=True)
     created_at = DateField()
     description = CharField(null=True)
-    gitlab_project_id = IntegerField(unique=True)
-    gitlab_url = CharField(unique=True)
+    repo_url = CharField(unique=True)
     longread = TextField(null=True)
     name = CharField(unique=True)
-    tags = CharField(null=True)
+    tags = ArrayField(CharField, null=True)
     title = CharField(unique=True)
 
     @staticmethod
     def get_short_fields():
         return [ServiceM.id, ServiceM.group, ServiceM.deploy_name, ServiceM.category, ServiceM.created_at,
                 ServiceM.description, ServiceM.title,
-                ServiceM.gitlab_url, ServiceM.gitlab_project_id, ServiceM.name, ServiceM.tags, ServiceM.tags]
+                ServiceM.repo_url, ServiceM.name, ServiceM.tags]
 
     class Meta:
         table_name = 'service'

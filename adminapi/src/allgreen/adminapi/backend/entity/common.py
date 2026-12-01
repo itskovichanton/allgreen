@@ -103,10 +103,9 @@ class Service:
     category: Category = None
     created_at: datetime = None
     description: str = None
-    gitlab_url: str = None
-    gitlab_project_id: int = None
+    repo_url: str = None
     longread: str = None
-    tags: str = None
+    tags: list[str] = None
     deploy_name: str = None
     team: list[ServiceTeammate] = None
 

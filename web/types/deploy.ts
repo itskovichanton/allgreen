@@ -31,8 +31,8 @@ export type DeployService = {
     description?: string
     group?: DeployGroup | null
     category?: DeployCategory | null
-    gitlab_url?: string
-    gitlab_project_id?: number
+    repo_url?: string
+    tags?: string[]
     created_at?: string
     longread?: string
     team?: ServiceTeamMember[] | null

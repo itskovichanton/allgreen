@@ -205,7 +205,7 @@ class DeployControlPanel:
 📁 Category: {category}
 ⏱️ Created: {s['created_at']}
 
-🦊 Repository: {s['gitlab_url']}
+🦊 Repository: {s['repo_url']}
 
 ℹ️ Description:
 {s['description']}

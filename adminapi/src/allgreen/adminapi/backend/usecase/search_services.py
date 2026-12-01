@@ -26,7 +26,9 @@ class SearchServicesUseCaseImpl(SearchServicesUseCase):
         self.check_permissions_uc.check_permission(session, USER_PERMISSION_READ_SERVICE)
         services = self.service_repo.search_services(q) or []
         for service in services:
-            if service.tags:
-                service.tags = [s.strip() for s in service.tags.split(",")]
+            if isinstance(service.tags, str):
+                service.tags = [part.strip() for part in service.tags.split(",") if part.strip()]
+            elif isinstance(service.tags, list):
+                service.tags = [part.strip() for part in service.tags if isinstance(part, str) and part.strip()]
         services.sort(key=lambda s: ((s.category.name if s.category else "") + (s.title or "")))
         return services

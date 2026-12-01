@@ -151,6 +151,23 @@ def alerts() -> dict:
     }
 
 
+def example() -> dict:
+    shared = infra()
+    shared["webui_on"] = True
+    return {
+        "app": {"version": env("APP_VERSION", "1.0.0"), "name": "allgreen-example"},
+        "server": {"host": "0.0.0.0", "port": int(env("EXAMPLE_PORT", "8090"))},
+        "redis": redis(),
+        "ui": {
+            "title": "Example",
+            "developer": "Anton Itskovich (https://github.com/itskovichanton/)",
+        },
+        "infra": shared,
+        "dev": {},
+        "prod": {},
+    }
+
+
 def adminui() -> dict:
     return {
         "app": {"version": env("APP_VERSION", "1.0.0"), "name": "allgreen-adminui"},
@@ -169,6 +186,7 @@ BUILDERS = {
     "adminapi": adminapi,
     "alerts": alerts,
     "adminui": adminui,
+    "example": example,
 }
 
 

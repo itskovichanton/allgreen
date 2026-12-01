@@ -1,6 +1,6 @@
 from typing import Protocol
 
-from peewee import fn
+from peewee import SQL, fn
 from src.mybootstrap_core_itskovichanton.orm import to_real_entity
 from src.mybootstrap_core_itskovichanton.utils import is_listable
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
@@ -103,7 +103,11 @@ class ServiceRepoImpl(ServiceRepo):
                             fn.Upper(ServiceM.title).contains(query_upper) |
                             fn.Upper(ServiceM.description).contains(query_upper) |
                             fn.Upper(CategoryM.name).contains(query_upper) |
-                            fn.Upper(ServiceM.tags).contains(query_upper) |
+                            SQL(
+                                "EXISTS (SELECT 1 FROM unnest(COALESCE(tags, ARRAY[]::text[])) AS tag "
+                                "WHERE upper(tag) LIKE %s)",
+                                (f"%{query_upper}%",),
+                            ) |
                             fn.Upper(ServiceGroupM.name).contains(query_upper))
 
         return r

@@ -147,16 +147,16 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                     <MetaIcon name="doc" />
                     <span>{{ detail.description }}</span>
                 </p>
-                <p v-if="detail.gitlabUrl" class="line">
+                <p v-if="detail.repoUrl" class="line">
                     <MetaIcon name="git" />
                     <a
-                        v-if="hrefOf(detail.gitlabUrl)"
+                        v-if="hrefOf(detail.repoUrl)"
                         class="text-link"
-                        :href="detail.gitlabUrl"
+                        :href="detail.repoUrl"
                         target="_blank"
                         rel="noopener noreferrer"
-                    >{{ detail.gitlabUrl }}</a>
-                    <span v-else>{{ detail.gitlabUrl }}</span>
+                    >{{ detail.repoUrl }}</a>
+                    <span v-else>{{ detail.repoUrl }}</span>
                 </p>
 
                 <div v-if="files.length" class="files">

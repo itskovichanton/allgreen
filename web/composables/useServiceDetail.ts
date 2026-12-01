@@ -13,7 +13,7 @@ export type ServiceDetail = {
     serviceType: string
     author: string
     createdAt: string
-    gitlabUrl: string
+    repoUrl: string
     sentryUrl: string
     adminUrl: string
     systemdName: string
@@ -43,13 +43,6 @@ export type TeamMemberCard = {
     email: string
     additionalContact: string
     telegramUsername: string
-}
-
-function sentryIssuesUrl(projectId: unknown): string {
-    const id = text(projectId)
-    const base = String(useRuntimeConfig().public.sentryUrl || '').replace(/\/$/, '')
-    if (!id || !base) return ''
-    return `${base}?project=${encodeURIComponent(id)}`
 }
 
 function text(value: unknown): string {
@@ -136,8 +129,8 @@ function buildDetail(name: string, deploy: DeployInfo | null, service: DeploySer
         serviceType: text(deploy?.service_type),
         author: text(deploy?.author),
         createdAt: text(merged?.created_at),
-        gitlabUrl: text(merged?.gitlab_url),
-        sentryUrl: sentryIssuesUrl(merged?.gitlab_project_id),
+        repoUrl: text(merged?.repo_url),
+        sentryUrl: '',
         adminUrl: text(deploy?.internal_url) || text(deploy?.url),
         systemdName: text(deploy?.systemd_name),
         machine: machineText(deploy?.machine),
@@ -170,7 +163,7 @@ function detailFromCard(card: ServiceCardModel): ServiceDetail {
         serviceType: card.serviceType,
         author: card.author,
         createdAt: '',
-        gitlabUrl: '',
+        repoUrl: '',
         sentryUrl: '',
         adminUrl: card.url,
         systemdName: '',
