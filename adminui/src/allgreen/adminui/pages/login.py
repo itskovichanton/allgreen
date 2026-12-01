@@ -48,8 +48,8 @@ class LoginPage:
             on_submit=lambda _e: password_field.focus(),
         )
         password_field = ft.TextField(
-            label="Password",
-            hint_text="password",
+            label="PIN",
+            hint_text="Allgreen PIN or local password",
             prefix_icon=ft.Icons.LOCK_OUTLINE,
             password=True,
             can_reveal_password=True,

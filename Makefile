@@ -21,10 +21,25 @@ config:
 
 framework:
 	rm -rf .build/framework
-	mkdir -p .build/framework/src
+	mkdir -p .build/framework/src .build/docker-cli
 	@for pkg in $(PACKAGES); do \
 		rsync -a --exclude __pycache__ --exclude .idea --exclude '*.pyc' "$(FW)/$$pkg" .build/framework/src/; \
 	done
+	@arch=$$(uname -m); \
+	case "$$arch" in \
+		x86_64) darch=x86_64 ;; \
+		arm64|aarch64) darch=aarch64 ;; \
+		*) echo "unsupported architecture $$arch" >&2; exit 1 ;; \
+	esac; \
+	mkdir -p ".build/docker-cli/$$darch"; \
+	if [ ! -x ".build/docker-cli/$$darch/docker" ]; then \
+		curl -fsSL "https://download.docker.com/linux/static/stable/$$darch/docker-27.5.1.tgz" | tar -xz -C /tmp docker/docker && \
+		mv /tmp/docker/docker ".build/docker-cli/$$darch/docker" && chmod +x ".build/docker-cli/$$darch/docker"; \
+	fi; \
+	if [ ! -x ".build/docker-cli/$$darch/docker-compose" ]; then \
+		curl -fsSL "https://github.com/docker/compose/releases/download/v2.32.4/docker-compose-linux-$$darch" \
+			-o ".build/docker-cli/$$darch/docker-compose" && chmod +x ".build/docker-cli/$$darch/docker-compose"; \
+	fi
 
 images: framework
 	docker compose -f docker-compose.yml -f docker-compose.build.yml build

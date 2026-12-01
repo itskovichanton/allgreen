@@ -158,6 +158,7 @@ def example() -> dict:
         "app": {"version": env("APP_VERSION", "1.0.0"), "name": "allgreen-example"},
         "server": {"host": "0.0.0.0", "port": int(env("EXAMPLE_PORT", "8090"))},
         "redis": redis(),
+        "adminapi": {"url": env("ADMINAPI_URL", "http://adminapi:8082")},
         "ui": {
             "title": "Example",
             "developer": "Anton Itskovich (https://github.com/itskovichanton/)",
@@ -172,6 +173,7 @@ def adminui() -> dict:
     return {
         "app": {"version": env("APP_VERSION", "1.0.0"), "name": "allgreen-adminui"},
         "server": {"host": "0.0.0.0", "port": int(env("ADMINUI_PORT", "8550"))},
+        "adminapi": {"url": env("ADMINAPI_URL", "http://adminapi:8082")},
         "ui": {
             "title": "Allgreen",
             "developer": "Anton Itskovich (https://github.com/itskovichanton/)",

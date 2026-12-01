@@ -9,7 +9,6 @@ from src.allgreen.adminui.pages.nav import AppNav
 from src.allgreen.adminui.pages.shell import AppShell, current_user
 from src.allgreen.adminui.roles import (
     ALL_ROLES,
-    PROTECTED_ADMIN_USERNAME,
     ROLE_ADMIN,
     ROLE_LABELS,
     ROLE_MANAGER,
@@ -75,7 +74,6 @@ class UsersPage:
             page.pop_dialog()
 
         def _show_form(*, create: bool, username: str = "", name: str = "", role: str = ROLE_MANAGER):
-            is_protected = (not create) and username == PROTECTED_ADMIN_USERNAME
             username_field = ft.TextField(
                 label="Username",
                 value=username,
@@ -101,9 +99,8 @@ class UsersPage:
             )
             role_dd = ft.Dropdown(
                 label="Role",
-                value=ROLE_ADMIN if is_protected else (role if role in ALL_ROLES else ROLE_MANAGER),
+                value=role if role in ALL_ROLES else ROLE_MANAGER,
                 options=[ft.DropdownOption(key=r, text=ROLE_LABELS.get(r, r)) for r in ALL_ROLES],
-                disabled=is_protected,
                 filled=True,
                 bgcolor=AppColors.field_fill,
                 border_radius=12,
@@ -186,7 +183,6 @@ class UsersPage:
             rows_list.controls.clear()
             for a in accounts:
                 uname = a.username or ""
-                protected = uname == PROTECTED_ADMIN_USERNAME
                 cells = [
                     ft.Container(
                         width=160.0,
@@ -220,7 +216,6 @@ class UsersPage:
                                 ft.TextButton(
                                     "Delete",
                                     icon=ft.Icons.DELETE_OUTLINE,
-                                    disabled=protected,
                                     style=ft.ButtonStyle(color="#DC2626"),
                                     on_click=lambda _e, u=uname: _confirm_delete(u),
                                 ),

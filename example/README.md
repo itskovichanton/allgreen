@@ -17,7 +17,7 @@ A small Python service that shows how an Allgreen service is put together. It li
 | POST | `/counter/start` | Start the counter and record the moment |
 | POST | `/counter/stop` | Stop the counter. After 10 seconds `/healthcheck` shows the warning |
 | GET | `/healthcheck` | Readiness, including overdue moments |
-| GET | `/` | Admin UI. Home has Start and Stop for the counter |
+| GET | `/` | Admin UI. Sign in with an Allgreen username and PIN (permission `service_adminui`), or with a local account added on the Users page. Home has Start and Stop for the counter |
 
 ## Run
 

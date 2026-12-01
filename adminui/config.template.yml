@@ -6,6 +6,9 @@ server:
   host: 127.0.0.1
   port: 8550
 
+adminapi:
+  url: http://localhost:8082
+
 ui:
   title: Allgreen
   developer: Anton Itskovich (https://github.com/itskovichanton/)

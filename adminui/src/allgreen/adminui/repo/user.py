@@ -5,6 +5,7 @@ from src.mybootstrap_pyauth_itskovichanton.backend.user_repo import UserRepo
 from src.mybootstrap_pyauth_itskovichanton.entities import User as Account
 
 from src.allgreen.adminui.infra.db import AccountRow, Database
+from src.allgreen.adminui.roles import ROLE_ADMIN
 
 
 def _to_account(row: AccountRow) -> Account:
@@ -42,6 +43,20 @@ class PeeweeUserRepoImpl(UserRepo):
             role=a.role,
         )
         a.id = row.id
+
+    def admit(self, username: str, name: str | None) -> Account:
+        """Local admin created from a successful Allgreen sign-in. No local password."""
+        row = AccountRow.get_or_none(AccountRow.username == username)
+        display = (name or "").strip() or username
+        if row is None:
+            row = AccountRow.create(username=username, name=display, password="", role=ROLE_ADMIN)
+        else:
+            row.name = display
+            row.role = ROLE_ADMIN
+            row.save()
+        account = _to_account(row)
+        account.password = None
+        return account
 
     def find(self, criteria: Account) -> Account | None:
         row = AccountRow.get_or_none(AccountRow.username == criteria.username)

@@ -9,7 +9,7 @@ from src.mybootstrap_pyauth_itskovichanton.entities import User as Account
 
 from src.allgreen.adminui.infra.password import Md5PasswordValidator
 from src.allgreen.adminui.repo.user import PeeweeUserRepoImpl
-from src.allgreen.adminui.roles import ALL_ROLES, PROTECTED_ADMIN_USERNAME, ROLE_ADMIN, ROLE_MANAGER
+from src.allgreen.adminui.roles import ALL_ROLES, ROLE_MANAGER
 
 
 @dataclass
@@ -62,8 +62,6 @@ class UsersUseCaseImpl(UsersUseCase):
                 raise CoreException(message=f"User {username} already exists", reason=ERR_REASON_VALIDATION)
             if not password:
                 raise CoreException(message="Enter a password", reason=ERR_REASON_VALIDATION)
-            if username == PROTECTED_ADMIN_USERNAME:
-                role = ROLE_ADMIN
             account = Account(
                 username=username,
                 name=name or username,
@@ -76,9 +74,6 @@ class UsersUseCaseImpl(UsersUseCase):
 
         if existing is None:
             raise CoreException(message=f"User {username} not found", reason=ERR_REASON_VALIDATION)
-
-        if username == PROTECTED_ADMIN_USERNAME:
-            role = ROLE_ADMIN
 
         account = Account(
             username=username,
@@ -94,8 +89,6 @@ class UsersUseCaseImpl(UsersUseCase):
         username = (username or "").strip()
         if not username:
             raise CoreException(message="Enter a username", reason=ERR_REASON_VALIDATION)
-        if username == PROTECTED_ADMIN_USERNAME:
-            raise CoreException(message="The system administrator cannot be deleted", reason=ERR_REASON_VALIDATION)
         if actor_username and username == actor_username:
             raise CoreException(message="You cannot delete your own account", reason=ERR_REASON_VALIDATION)
         if not self.user_repo.delete(username):

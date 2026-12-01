@@ -3,11 +3,10 @@
 import os
 
 from peewee import AutoField, CharField, DatabaseProxy, Model, SqliteDatabase
-from src.mybootstrap_core_itskovichanton.utils import md5
 from src.mybootstrap_ioc_itskovichanton.config import ConfigService
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
 
-from src.allgreen.adminui.roles import PROTECTED_ADMIN_USERNAME, ROLE_ADMIN, ROLE_MANAGER
+from src.allgreen.adminui.roles import ROLE_MANAGER
 
 db_proxy = DatabaseProxy()
 
@@ -36,40 +35,27 @@ class Database:
         db_proxy.initialize(self.db)
         self.db.connect(reuse_if_open=True)
         self.db.create_tables([AccountRow])
-        self._seed()
+        self._drop_planted_accounts()
+        self._migrate_roles()
 
-    def _seed(self):
-        seeds = (
-            (PROTECTED_ADMIN_USERNAME, "Anton Itskovich", "KovAnton26", ROLE_ADMIN),
-            ("abelokonov", "Alexey Belokonov", "BeloAlex26", ROLE_MANAGER),
+    def _drop_planted_accounts(self):
+        """Remove the old built-in accounts when they still have the planted password."""
+        planted = (
+            ("aitskovich", "ca015c6e58c9570be2accb699f622e09"),
+            ("abelokonov", "206fde387f6a7b29ed433d76dba74842"),
         )
-        for username, name, password, role in seeds:
+        for username, digest in planted:
             row = AccountRow.get_or_none(AccountRow.username == username)
-            if row:
-                continue
-            AccountRow.create(
-                username=username,
-                name=name,
-                password=md5(password),
-                role=role,
-            )
+            if row and row.password == digest:
+                row.delete_instance()
 
-        # aitskovich is always admin (including after old regular-user seeds)
-        admin = AccountRow.get_or_none(AccountRow.username == PROTECTED_ADMIN_USERNAME)
-        if admin and admin.role != ROLE_ADMIN:
-            admin.role = ROLE_ADMIN
-            admin.save()
-
-        # legacy regular-user role → manager
+    def _migrate_roles(self):
         (
             AccountRow.update(role=ROLE_MANAGER)
             .where(
-                (AccountRow.username != PROTECTED_ADMIN_USERNAME)
-                & (
-                    AccountRow.role.is_null()
-                    | (AccountRow.role == "")
-                    | (AccountRow.role == "regular-user")
-                )
+                AccountRow.role.is_null()
+                | (AccountRow.role == "")
+                | (AccountRow.role == "regular-user")
             )
             .execute()
         )

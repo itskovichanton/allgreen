@@ -14,25 +14,25 @@ COPY sdk /opt/allgreen/sdk
 COPY adminui /opt/allgreen/adminui
 COPY deploy /opt/allgreen/deploy
 
+# Staged by `make framework` into .build/docker-cli (gitignored). Avoids fetching
+# GitHub during the image build, which fails when the builder cannot resolve it.
+COPY .build/docker-cli/ /tmp/docker-cli/
 ARG SERVICE
 RUN if [ "$SERVICE" = "adminapi" ]; then \
-      apt-get update \
-      && apt-get install -y --no-install-recommends ca-certificates curl \
-      && arch="$(dpkg --print-architecture)" \
+      arch="$(dpkg --print-architecture)" \
       && case "$arch" in \
            amd64) darch=x86_64 ;; \
            arm64) darch=aarch64 ;; \
            *) echo "unsupported architecture $arch" >&2; exit 1 ;; \
          esac \
-      && curl -fsSL "https://download.docker.com/linux/static/stable/${darch}/docker-27.5.1.tgz" -o /tmp/docker.tgz \
-      && tar -xzf /tmp/docker.tgz -C /tmp docker/docker \
-      && mv /tmp/docker/docker /usr/local/bin/docker \
+      && test -x "/tmp/docker-cli/${darch}/docker" \
+      && test -x "/tmp/docker-cli/${darch}/docker-compose" \
       && mkdir -p /usr/local/lib/docker/cli-plugins \
-      && curl -fsSL "https://github.com/docker/compose/releases/download/v2.32.4/docker-compose-linux-${darch}" \
-           -o /usr/local/lib/docker/cli-plugins/docker-compose \
-      && chmod +x /usr/local/bin/docker /usr/local/lib/docker/cli-plugins/docker-compose \
-      && rm -rf /tmp/docker /tmp/docker.tgz /var/lib/apt/lists/*; \
-    fi
+      && cp "/tmp/docker-cli/${darch}/docker" /usr/local/bin/docker \
+      && cp "/tmp/docker-cli/${darch}/docker-compose" /usr/local/lib/docker/cli-plugins/docker-compose \
+      && chmod +x /usr/local/bin/docker /usr/local/lib/docker/cli-plugins/docker-compose; \
+    fi \
+    && rm -rf /tmp/docker-cli
 COPY ${SERVICE} /opt/allgreen/${SERVICE}
 RUN if [ "$SERVICE" = "example" ]; then pip install --no-cache-dir "flet==0.84.0" "flet-web==0.84.0"; fi
 

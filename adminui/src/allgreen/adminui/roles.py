@@ -4,9 +4,6 @@ from src.mybootstrap_pyauth_itskovichanton.entities import ROLE_ADMIN
 
 ROLE_MANAGER = "manager"
 
-# System admin: role is always admin; cannot delete or demote.
-PROTECTED_ADMIN_USERNAME = "aitskovich"
-
 ROLE_LABELS = {
     ROLE_ADMIN: "admin",
     ROLE_MANAGER: "manager",
