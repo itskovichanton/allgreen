@@ -163,6 +163,13 @@ async function onLoginSubmit(payload: { username: string; password: string }) {
 .app-shell > :deep(header),
 .app-main {
     position: relative;
+}
+
+.app-shell > :deep(header) {
+    z-index: 2;
+}
+
+.app-main {
     z-index: 1;
 }
 

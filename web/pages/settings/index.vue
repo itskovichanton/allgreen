@@ -708,7 +708,7 @@ onMounted(() => {
 .settings {
     min-height: calc(100vh - 8rem);
     padding: 1.5rem 2rem 3rem;
-    background: #fff;
+    background: transparent;
 }
 
 .settings-head h1 {
