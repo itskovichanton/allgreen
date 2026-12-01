@@ -11,6 +11,7 @@ const FLAG_SRC: Record<string, string> = {
 }
 
 const { loadMachines, showRequestFailed } = useMachines()
+const { canSettings } = useAccess()
 
 const items = ref<MachineCard[]>([])
 const isLoading = ref(true)
@@ -75,9 +76,12 @@ onBeforeUnmount(() => {
     <div class="page">
         <div class="toolbar">
             <h1>Machines</h1>
-            <button type="button" class="refresh" :disabled="isRefreshing" @click="load(true)">
-                {{ isRefreshing ? 'Refreshing…' : 'Refresh' }}
-            </button>
+            <div class="toolbar-actions">
+                <NuxtLink v-if="canSettings" to="/settings?tab=machines" class="refresh">Edit</NuxtLink>
+                <button type="button" class="refresh" :disabled="isRefreshing" @click="load(true)">
+                    {{ isRefreshing ? 'Refreshing…' : 'Refresh' }}
+                </button>
+            </div>
         </div>
         <p class="lead">Hosts the agent can see: who runs them, how full they are, and whether the agent answers.</p>
         <input v-model="searchQuery" class="search" type="search" placeholder="Search name, address, team, or description">
@@ -164,6 +168,12 @@ onBeforeUnmount(() => {
     gap: 1rem;
 }
 
+.toolbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+
 h1 {
     margin: 0;
     font-size: 1.6rem;
@@ -198,6 +208,8 @@ h1 {
     background: #fff;
     padding: 0.45rem 0.8rem;
     font: inherit;
+    color: inherit;
+    text-decoration: none;
     cursor: pointer;
 }
 

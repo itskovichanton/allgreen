@@ -118,11 +118,11 @@ onUnmounted(() => {
             <nav v-if="!onSettings" class="app-nav" aria-label="Sections">
                 <NuxtLink v-if="can('read_health')" to="/" class="app-nav-link">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13a8 8 0 1 0 16 0"/><path d="M12 13V7"/><path d="M12 13l4 2"/></svg>
-                    Service
+                    Health
                 </NuxtLink>
                 <NuxtLink to="/service-info" class="app-nav-link" :class="{ 'app-nav-link--current': infoSectionActive }">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
-                    Service info
+                    Services
                 </NuxtLink>
                 <NuxtLink to="/machines" class="app-nav-link" :class="{ 'app-nav-link--current': machinesSectionActive }">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg>

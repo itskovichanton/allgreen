@@ -2,8 +2,9 @@
 import { formatKb, formatLoad, formatUptime, usedPercent, type MachineCard } from '~/composables/useMachines'
 
 const route = useRoute()
+const router = useRouter()
 const { can } = useAccess()
-const { loadMachines, reboot, showRequestFailed } = useMachines()
+const { loadMachines, reboot, saveMachine, showRequestFailed } = useMachines()
 
 const FLAG_SRC: Record<string, string> = {
     az: '/flags/az.svg',
@@ -18,6 +19,23 @@ const hasLoadError = ref(false)
 const rebooting = ref(false)
 const actionNote = ref('')
 const teamEditing = ref(false)
+const editing = ref(false)
+const saving = ref(false)
+const processesOpen = ref(false)
+const draftIp = ref('')
+const draftName = ref('')
+const draftDescription = ref('')
+const draftEnv = ref('')
+const draftCategory = ref('')
+const draftPort = ref('')
+const dialog = ref<{
+    title: string
+    body: string
+    confirmLabel: string
+    danger: boolean
+    busy: boolean
+    onConfirm: () => void | Promise<void>
+} | null>(null)
 let refreshTimer: ReturnType<typeof setInterval> | null = null
 
 const ip = computed(() => decodeURIComponent(String(route.params.ip || '')))
@@ -59,24 +77,114 @@ async function load() {
     }
 }
 
-async function onReboot() {
+function closeDialog() {
+    if (dialog.value?.busy) return
+    dialog.value = null
+}
+
+function askReboot() {
     const current = machine.value
     if (!current || rebooting.value) return
     const label = current.name || current.ip
-    if (!window.confirm(`Reboot ${label}? Services on it will stop until it comes back.`)) return
+    dialog.value = {
+        title: `Reboot ${label}?`,
+        body: 'Services on this machine will stop until it comes back.',
+        confirmLabel: 'Reboot',
+        danger: true,
+        busy: false,
+        onConfirm: confirmReboot,
+    }
+}
+
+async function confirmReboot() {
+    const current = machine.value
+    const pending = dialog.value
+    if (!current || !pending || rebooting.value) return
+    pending.busy = true
     rebooting.value = true
     actionNote.value = ''
     try {
         actionNote.value = await reboot(current.ip)
+        dialog.value = null
     } catch (error) {
+        dialog.value = null
         if (!(error instanceof Error) || !error.message) showRequestFailed('Failed to reboot machine', error)
     } finally {
         rebooting.value = false
     }
 }
 
+function startEdit() {
+    const current = machine.value
+    if (!current) return
+    draftIp.value = current.ip
+    draftName.value = current.name
+    draftDescription.value = current.description
+    draftEnv.value = current.env
+    draftCategory.value = current.category
+    draftPort.value = current.agent_port == null ? '' : String(current.agent_port)
+    editing.value = true
+}
+
+function cancelEdit() {
+    editing.value = false
+}
+
+async function commitSave() {
+    const current = machine.value
+    if (!current || saving.value) return
+    const nextIp = draftIp.value.trim()
+    saving.value = true
+    if (dialog.value) dialog.value.busy = true
+    try {
+        await saveMachine({
+            original_ip: current.ip,
+            ip: nextIp,
+            name: draftName.value.trim(),
+            description: draftDescription.value.trim(),
+            env: draftEnv.value.trim(),
+            category: draftCategory.value.trim(),
+            agent_port: draftPort.value.trim(),
+        })
+        editing.value = false
+        dialog.value = null
+        if (nextIp !== current.ip) {
+            await router.push(`/machines/${encodeURIComponent(nextIp)}`)
+            return
+        }
+        await load()
+    } catch (error) {
+        dialog.value = null
+        if (!(error instanceof Error) || !error.message) showRequestFailed('Failed to save machine', error)
+    } finally {
+        saving.value = false
+    }
+}
+
+function requestSave() {
+    const current = machine.value
+    if (!current || saving.value) return
+    const nextIp = draftIp.value.trim()
+    if (!nextIp) return
+    if (nextIp === current.ip) {
+        void commitSave()
+        return
+    }
+    dialog.value = {
+        title: 'Change the address?',
+        body: `Watching ${current.ip} will stop. This page will follow ${nextIp}.`,
+        confirmLabel: 'Change address',
+        danger: false,
+        busy: false,
+        onConfirm: commitSave,
+    }
+}
+
 watch(ip, () => {
     teamEditing.value = false
+    editing.value = false
+    processesOpen.value = false
+    dialog.value = null
     isLoading.value = true
     load()
 })
@@ -93,11 +201,41 @@ onBeforeUnmount(() => {
 
 <template>
     <div class="page">
-        <NuxtLink to="/machines" class="back">All machines</NuxtLink>
+        <div class="toolbar">
+            <NuxtLink to="/machines" class="back">
+                <MetaIcon name="arrow-left" />
+                All machines
+            </NuxtLink>
+            <div v-if="machine && !isLoading" class="toolbar-actions">
+                <template v-if="editing">
+                    <button type="button" class="tool-btn tool-btn--save" :disabled="saving" @click="requestSave">
+                        <MetaIcon name="check" />
+                        save
+                    </button>
+                    <button type="button" class="tool-btn" :disabled="saving" @click="cancelEdit">
+                        <MetaIcon name="x" />
+                        cancel
+                    </button>
+                </template>
+                <button v-else-if="can('user_cu')" type="button" class="tool-btn" @click="startEdit">
+                    <MetaIcon name="pencil" />
+                    edit
+                </button>
+            </div>
+        </div>
         <p v-if="isLoading" class="note">Loading machine…</p>
         <p v-else-if="hasLoadError || !machine" class="note">This machine is not in the catalog.</p>
         <div v-else class="layout">
             <section class="main">
+                <form v-if="editing" class="edit-form" @submit.prevent="requestSave">
+                    <label class="field"><span>Name</span><input v-model="draftName" type="text" maxlength="200"></label>
+                    <label class="field"><span>Address</span><input v-model="draftIp" type="text" required maxlength="200"></label>
+                    <label class="field"><span>Description</span><textarea v-model="draftDescription" rows="3" maxlength="2000" /></label>
+                    <label class="field"><span>Environment</span><input v-model="draftEnv" type="text" maxlength="40"></label>
+                    <label class="field"><span>Category</span><input v-model="draftCategory" type="text" maxlength="40"></label>
+                    <label class="field"><span>Agent port</span><input v-model="draftPort" type="text" inputmode="numeric" maxlength="5"></label>
+                </form>
+                <template v-else>
                 <div class="title-row">
                     <img v-if="flag" class="flag" :src="flag" alt="">
                     <h1>{{ title }}</h1>
@@ -107,6 +245,7 @@ onBeforeUnmount(() => {
                 </div>
                 <p class="address">{{ machine.ip }}<template v-if="machine.hostname"> · {{ machine.hostname }}</template></p>
                 <p class="desc">{{ machine.description || 'No description yet.' }}</p>
+                </template>
                 <p v-if="!machine.reachable && machine.connection_error" class="error">{{ machine.connection_error }}</p>
 
                 <div class="meters">
@@ -130,9 +269,13 @@ onBeforeUnmount(() => {
                     </div>
                 </div>
 
-                <h2>Busy processes</h2>
-                <p v-if="!machine.processes.length" class="note">The agent did not report process load.</p>
-                <table v-else class="procs">
+                <button type="button" class="fold" :aria-expanded="processesOpen" @click="processesOpen = !processesOpen">
+                    <MetaIcon :name="processesOpen ? 'chevron-down' : 'chevron-right'" />
+                    Busy processes
+                    <span class="fold-count">{{ machine.processes.length }}</span>
+                </button>
+                <p v-if="processesOpen && !machine.processes.length" class="note">The agent did not report process load.</p>
+                <table v-else-if="processesOpen" class="procs">
                     <thead>
                         <tr>
                             <th>Process</th>
@@ -174,7 +317,7 @@ onBeforeUnmount(() => {
                     type="button"
                     class="reboot"
                     :disabled="rebooting"
-                    @click="onReboot"
+                    @click="askReboot"
                 >
                     {{ rebooting ? 'Rebooting…' : 'Reboot' }}
                 </button>
@@ -203,8 +346,13 @@ onBeforeUnmount(() => {
                 <template v-else>
                     <p v-if="!machine.team.length" class="note">No one is assigned to this machine.</p>
                     <article v-for="member in machine.team" :key="`${member.id}-${member.username}`" class="member">
-                        <p class="member-name">{{ member.name || member.username || '—' }}</p>
-                        <p v-if="member.username" class="member-line">{{ member.username }}</p>
+                        <div class="member-head">
+                            <UserAvatar v-if="member.id != null" :user-id="member.id" :has-avatar="member.has_avatar" />
+                            <div>
+                                <p class="member-name">{{ member.name || member.username || '—' }}</p>
+                                <p v-if="member.username" class="member-line">{{ member.username }}</p>
+                            </div>
+                        </div>
                         <p v-if="member.role" class="member-line">role: {{ member.role }}</p>
                         <p v-if="member.email" class="member-line">
                             <a :href="`mailto:${member.email}`">{{ member.email }}</a>
@@ -216,6 +364,24 @@ onBeforeUnmount(() => {
                 </template>
             </section>
         </div>
+        <div v-if="dialog" class="modal-overlay" @click.self="closeDialog">
+            <div class="modal" role="dialog" aria-modal="true" :aria-label="dialog.title">
+                <h2>{{ dialog.title }}</h2>
+                <p>{{ dialog.body }}</p>
+                <div class="modal-actions">
+                    <button type="button" class="tool-btn" :disabled="dialog.busy" @click="closeDialog">Cancel</button>
+                    <button
+                        type="button"
+                        class="tool-btn"
+                        :class="dialog.danger ? 'tool-btn--danger' : 'tool-btn--save'"
+                        :disabled="dialog.busy"
+                        @click="dialog.onConfirm()"
+                    >
+                        {{ dialog.confirmLabel }}
+                    </button>
+                </div>
+            </div>
+        </div>
     </div>
 </template>
 
@@ -226,12 +392,112 @@ onBeforeUnmount(() => {
     padding: 2rem;
 }
 
-.back {
-    display: inline-block;
+.toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
     margin-bottom: 0.8rem;
+}
+
+.toolbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.back {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
     color: var(--gray);
     font-size: 0.85rem;
     text-decoration: none;
+}
+
+.tool-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.35rem 0.7rem;
+    font-family: inherit;
+    font-size: 0.8125rem;
+    font-weight: 300;
+    color: var(--dark);
+    background: #fff;
+    border: 1px solid rgba(0, 0, 0, 0.16);
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.tool-btn:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.tool-btn--save {
+    color: #fff;
+    background: #2a6fdb;
+    border-color: #2a6fdb;
+}
+
+.tool-btn--danger {
+    color: #fff;
+    background: #d15b4a;
+    border-color: #d15b4a;
+}
+
+.edit-form {
+    display: grid;
+    gap: 0.65rem;
+    max-width: 36rem;
+}
+
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: 0.75rem;
+    font-weight: 300;
+    color: var(--gray);
+}
+
+.field input,
+.field textarea {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0.4rem 0.55rem;
+    font-family: inherit;
+    font-size: 0.875rem;
+    font-weight: 300;
+    color: var(--dark);
+    background: #fff;
+    border: 1px solid rgba(0, 0, 0, 0.16);
+    border-radius: 8px;
+}
+
+.fold {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    width: 100%;
+    margin: 1.3rem 0 0.55rem;
+    padding: 0;
+    font-family: inherit;
+    font-size: 0.95rem;
+    font-weight: 500;
+    color: var(--dark);
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    text-align: left;
+}
+
+.fold-count {
+    margin-left: 0.15rem;
+    color: var(--gray);
+    font-size: 0.8rem;
+    font-weight: 300;
 }
 
 .title-row {
@@ -449,6 +715,12 @@ dd {
     cursor: default;
 }
 
+.member-head {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+}
+
 .member {
     margin-top: 0.7rem;
     padding: 0.8rem 0.85rem;
@@ -469,6 +741,46 @@ dd {
 
 .member a {
     color: inherit;
+}
+
+.modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5rem;
+    background: rgba(20, 24, 20, 0.35);
+}
+
+.modal {
+    width: min(26rem, 100%);
+    padding: 1.15rem 1.2rem 1rem;
+    background: #fff;
+    border-radius: 16px;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.18);
+}
+
+.modal h2 {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 500;
+}
+
+.modal p {
+    margin: 0.55rem 0 0;
+    color: var(--gray);
+    font-size: 0.9rem;
+    font-weight: 300;
+    line-height: 1.45;
+}
+
+.modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.45rem;
+    margin-top: 1rem;
 }
 
 @media (max-width: 1000px) {

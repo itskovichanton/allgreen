@@ -1,6 +1,6 @@
 <script setup lang="ts">
 defineProps<{
-    name: 'doc' | 'layers' | 'user' | 'tag' | 'link' | 'calendar' | 'git' | 'hash' | 'clock' | 'bolt' | 'plug' | 'sentry' | 'gear' | 'server' | 'activity' | 'play' | 'gauge' | 'restart' | 'stop' | 'mail' | 'phone' | 'telegram' | 'box' | 'database' | 'redis' | 'pencil' | 'check' | 'x' | 'trash' | 'user-plus' | 'user-minus'
+    name: 'doc' | 'layers' | 'user' | 'tag' | 'link' | 'calendar' | 'git' | 'hash' | 'clock' | 'bolt' | 'plug' | 'sentry' | 'gear' | 'server' | 'activity' | 'play' | 'gauge' | 'restart' | 'stop' | 'mail' | 'phone' | 'telegram' | 'box' | 'database' | 'redis' | 'pencil' | 'check' | 'x' | 'trash' | 'user-plus' | 'user-minus' | 'arrow-left' | 'chevron-right' | 'chevron-down'
 }>()
 </script>
 
@@ -148,6 +148,16 @@ defineProps<{
         <template v-else-if="name === 'telegram'">
             <line x1="22" y1="2" x2="11" y2="13"/>
             <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+        </template>
+        <template v-else-if="name === 'arrow-left'">
+            <line x1="19" y1="12" x2="5" y2="12"/>
+            <polyline points="12 19 5 12 12 5"/>
+        </template>
+        <template v-else-if="name === 'chevron-right'">
+            <polyline points="9 18 15 12 9 6"/>
+        </template>
+        <template v-else-if="name === 'chevron-down'">
+            <polyline points="6 9 12 15 18 9"/>
         </template>
     </svg>
 </template>

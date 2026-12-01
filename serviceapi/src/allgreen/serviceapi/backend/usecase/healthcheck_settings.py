@@ -20,6 +20,9 @@ _DEFAULTS = {
     "port_max_latency_seconds": 10.0,
     "check_interval_sec": 300,
     "page_refresh_sec": 10,
+    "cpu_used_percent": 98.0,
+    "disk_used_percent": 80.0,
+    "ram_used_percent": 90.0,
 }
 
 
@@ -59,6 +62,9 @@ def public_view(values: dict) -> dict:
         "server_response_max_time_sec": values["server_response_max_time_sec"],
         "external_urls_response_max_time_sec": values["external_urls_response_max_time_sec"],
         "port_max_latency_seconds": values["port_max_latency_seconds"],
+        "cpu_used_percent": values["cpu_used_percent"],
+        "disk_used_percent": values["disk_used_percent"],
+        "ram_used_percent": values["ram_used_percent"],
     }
 
 
@@ -83,6 +89,12 @@ def normalize(body: dict, fallback: dict) -> dict:
         "port_max_latency_seconds": _number(
             body.get("port_max_latency_seconds", fallback["port_max_latency_seconds"]),
             fallback["port_max_latency_seconds"], 0.1, 600, "Port response limit"),
+        "cpu_used_percent": _number(body.get("cpu_used_percent", fallback["cpu_used_percent"]),
+                                    fallback["cpu_used_percent"], 1, 100, "CPU limit"),
+        "disk_used_percent": _number(body.get("disk_used_percent", fallback["disk_used_percent"]),
+                                     fallback["disk_used_percent"], 1, 100, "Disk limit"),
+        "ram_used_percent": _number(body.get("ram_used_percent", fallback["ram_used_percent"]),
+                                    fallback["ram_used_percent"], 1, 100, "Memory limit"),
     }
 
 
@@ -94,6 +106,7 @@ class HealthcheckSettings:
 
     def init(self, **kwargs):
         self.wake = threading.Event()
+        self.wake_machines = threading.Event()
         self._lock = threading.Lock()
         self.values = dict(_DEFAULTS)
         self.values["ignore_dev_deploys"] = bool(self.config.ignore_dev_deploys)
@@ -114,6 +127,7 @@ class HealthcheckSettings:
             self.values = applied
             self._save(applied)
         self.wake.set()
+        self.wake_machines.set()
         return public_view(applied)
 
     def _load(self):

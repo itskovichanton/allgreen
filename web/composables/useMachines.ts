@@ -35,6 +35,7 @@ export type MachinePerson = {
     email: string
     telegram_username: string
     role: string
+    has_avatar: boolean
 }
 
 export type MachineCard = {
@@ -84,6 +85,7 @@ function person(raw: unknown): MachinePerson {
         email: asText(row.email),
         telegram_username: asText(row.telegram_username),
         role: asText(row.role),
+        has_avatar: row.has_avatar === true,
     }
 }
 
@@ -213,5 +215,22 @@ export function useMachines() {
         return 'Reboot requested. The machine will drop off until it comes back.'
     }
 
-    return { loadMachines, reboot, showRequestFailed }
+    async function saveMachine(body: {
+        original_ip: string
+        ip: string
+        name: string
+        description: string
+        env: string
+        category: string
+        agent_port: string
+    }): Promise<void> {
+        const response = await fetchAdmin('/machine/save', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        })
+        await readPayload(response)
+    }
+
+    return { loadMachines, reboot, saveMachine, showRequestFailed }
 }

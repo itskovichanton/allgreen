@@ -8,7 +8,7 @@ from fastcore.parallel import threaded
 from retrying import retry
 from src.mybootstrap_core_itskovichanton.alerts import AlertService
 from src.mybootstrap_core_itskovichanton.logger import LoggerService
-from src.mybootstrap_core_itskovichanton.utils import repeat, silent_catch
+from src.mybootstrap_core_itskovichanton.utils import silent_catch
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
 from src.mybootstrap_mvc_fastapi_itskovichanton.utils import parse_response
 from src.mybootstrap_mvc_itskovichanton.exceptions import CoreException
@@ -18,13 +18,14 @@ from src.allgreen.serviceapi.backend.entity.common import Deploy, HealthcheckRes
     is_warning, Machine
 from src.allgreen.serviceapi.backend.repo.healthcheck import HealthcheckRepo
 from src.allgreen.serviceapi.backend.repo.machine_healthcheck import MachineHealthcheckRepo
+from src.allgreen.serviceapi.backend.repo.schema import database
 from src.allgreen.serviceapi.backend.usecase.deploy_reanimator import DeployReanimatorUseCase
 from src.allgreen.serviceapi.backend.usecase.healthcheck_settings import HealthcheckSettings
 from src.allgreen.serviceapi.backend.usecase.list_deploys import ListDeploysUseCase
 from src.allgreen.serviceapi.backend.usecase.list_machines import ListMachinesUseCase
 from src.allgreen.serviceapi.common.events import event_bus, EVENT_DEPLOY_HEALTHCHECK_BAD, EVENT_DEPLOY_HEALTHCHECK_FIXED, \
     EVENT_MACHINE_HEALTHCHECK_BAD, EVENT_MACHINE_HEALTHCHECK_FIXED, EVENT_MACHINE_DISK_OVER_USED, \
-    EVENT_MACHINE_UNAVAILABLE, EVENT_MACHINE_CPU_OVER_USED, \
+    EVENT_MACHINE_UNAVAILABLE, EVENT_MACHINE_CPU_OVER_USED, EVENT_MACHINE_RAM_OVER_USED, \
     EVENT_DEPLOY_HEALTHCHECK_WARNING, EVENT_DEPLOY_HEALTHCHECK_WARNING_FIXED, EVENT_MACHINE_HEALTHCHECK_UPDATED, \
     EVENT_DEPLOY_HEALTHCHECK_NORMAL, EVENT_DEPLOY_HEALTHCHECK_COMPLETED
 
@@ -62,21 +63,47 @@ class _Config:
         return _get_by_proj(project, self.external_urls_response_max_time_sec, None)
 
 
-def _get_health_symptoms(machine: Machine):
-    machine = machine.info
-    r = set()
-    if machine:
-        if machine.connection_error:
-            r.add(EVENT_MACHINE_UNAVAILABLE)
-        else:
-            if machine.disk and machine.disk.used_perc() * 100 >= 80:
-                r.add(EVENT_MACHINE_DISK_OVER_USED)
-            if machine.cpu and machine.cpu.used_perc() * 100 >= 98:
-                r.add(EVENT_MACHINE_CPU_OVER_USED)
-            # if machine.ram and machine.ram.used_perc() * 100 >= 90:
-            #     r.add(EVENT_MACHINE_RAM_OVER_USED)
+def _rollback_db():
+    try:
+        if not database.is_closed():
+            database.rollback()
+    except Exception:
+        try:
+            database.close()
+        except Exception:
+            pass
 
-    return r
+
+def _used_percent(part) -> float | None:
+    if not part:
+        return None
+    try:
+        value = float(part.used_perc()) * 100
+    except Exception:
+        return None
+    if value < 0:
+        return None
+    return value
+
+
+def _get_health_symptoms(machine: Machine, limits: dict):
+    info = machine.info
+    found = set()
+    if not info:
+        return found
+    if info.connection_error:
+        found.add(EVENT_MACHINE_UNAVAILABLE)
+        return found
+    disk = _used_percent(info.disk)
+    cpu = _used_percent(info.cpu)
+    ram = _used_percent(info.ram)
+    if disk is not None and disk >= float(limits.get("disk_used_percent", 80)):
+        found.add(EVENT_MACHINE_DISK_OVER_USED)
+    if cpu is not None and cpu >= float(limits.get("cpu_used_percent", 98)):
+        found.add(EVENT_MACHINE_CPU_OVER_USED)
+    if ram is not None and ram >= float(limits.get("ram_used_percent", 90)):
+        found.add(EVENT_MACHINE_RAM_OVER_USED)
+    return found
 
 
 def _remove_old(a):
@@ -143,9 +170,15 @@ class HealthcheckUseCase:
         return self.settings.snapshot()[key]
 
     @threaded
-    @repeat(interval=6 * 60)
     def _start_check_machines_hc(self):
-        self._check_machines_hc()
+        while True:
+            try:
+                self._check_machines_hc()
+            except BaseException:
+                traceback.print_exc()
+                _rollback_db()
+            self.settings.wake_machines.wait(6 * 60)
+            self.settings.wake_machines.clear()
 
     @threaded
     def _start_check_deploys_hc(self):
@@ -154,6 +187,7 @@ class HealthcheckUseCase:
                 self._check_deploys_hc()
             except BaseException:
                 traceback.print_exc()
+                _rollback_db()
             interval = max(30, int(self.settings.snapshot()["check_interval_sec"]))
             self.settings.wake.wait(interval)
             self.settings.wake.clear()
@@ -252,11 +286,15 @@ class HealthcheckUseCase:
             filter = Machine(env="prod")
         for machine_ip, machine in self.list_machines_uc.find(filter).items():
 
-            bad_health_symptoms = _get_health_symptoms(machine)
+            bad_health_symptoms = _get_health_symptoms(machine, rules)
             if machine.info:
-                self.machine_healthcheck_repo.save(
-                    MachineHealthcheckResult(machine=machine.info, symtomps=bad_health_symptoms)
-                )
+                try:
+                    self.machine_healthcheck_repo.save(
+                        MachineHealthcheckResult(machine=machine.info, symtomps=bad_health_symptoms)
+                    )
+                except Exception:
+                    traceback.print_exc()
+                    _rollback_db()
 
             if rules["ignore_dev_machines"] and ((machine.env or "") != "prod"):
                 continue

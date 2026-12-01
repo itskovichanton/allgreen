@@ -19,7 +19,7 @@ class BaseModel(Model):
 
 @entity(HealthcheckResult)
 class HealthcheckM(BaseModel):
-    result = CharField(null=True)
+    result = TextField(null=True)
     service_name = CharField(primary_key=True)
     time = DateTimeField()
     disabled = BooleanField(null=True)
@@ -34,7 +34,7 @@ class HealthcheckM(BaseModel):
 
 @entity(HealthcheckResult)
 class MachineHealthcheckM(BaseModel):
-    result = CharField(null=True)
+    result = TextField(null=True)
     ip = CharField(primary_key=True)
     time = DateTimeField()
 

@@ -39,12 +39,13 @@ class MachineHealthcheckRepoImpl(MachineHealthcheckRepo):
         return r
 
     def save(self, r: MachineHealthcheckResult):
-        m = MachineHealthcheckM()
         r.time = None
-        m.result = json.dumps(to_dict_deep(r))
-        m.time = datetime.datetime.now()
-        m.ip = r.machine.ip
-        try:
-            m.save(force_insert=True)
-        except:
-            m.save(force_insert=False)
+        payload = json.dumps(to_dict_deep(r))
+        now = datetime.datetime.now()
+        existing = MachineHealthcheckM.get_or_none(MachineHealthcheckM.ip == r.machine.ip)
+        if existing is None:
+            MachineHealthcheckM.create(ip=r.machine.ip, result=payload, time=now)
+            return
+        existing.result = payload
+        existing.time = now
+        existing.save()

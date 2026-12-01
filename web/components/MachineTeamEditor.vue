@@ -11,6 +11,7 @@ type UserCard = {
     permissions: string[]
     service_roles: ServiceRole[]
     machine_roles: MachineRole[]
+    has_avatar: boolean
 }
 
 const props = defineProps<{
@@ -93,6 +94,7 @@ function asCard(raw: unknown): UserCard | null {
         role: typeof row.role === 'string' ? row.role : 'user',
         telegram_username: typeof row.telegram_username === 'string' ? row.telegram_username : '',
         permissions: Array.isArray(row.permissions) ? row.permissions.filter((item) => typeof item === 'string') : [],
+        has_avatar: row.has_avatar === true,
         service_roles: serviceRoles.map((item) => {
             const role = item && typeof item === 'object' ? item as Record<string, unknown> : {}
             const serviceId = typeof role.service_id === 'number' ? role.service_id : Number(role.service_id)
@@ -248,11 +250,15 @@ onMounted(loadUsers)
     <p v-else-if="!members.length" class="team-empty">no members</p>
 
     <article v-for="user in members" :key="user.id" class="member">
-        <p class="member-name">
-            <MetaIcon name="user" />
-            <span>{{ user.name || user.username }}</span>
-        </p>
-        <p class="member-line">{{ user.username }}</p>
+        <div class="member-head">
+            <UserAvatar :user-id="user.id" :has-avatar="user.has_avatar" />
+            <div>
+                <p class="member-name">
+                    <span>{{ user.name || user.username }}</span>
+                </p>
+                <p class="member-line member-line--tight">{{ user.username }}</p>
+            </div>
+        </div>
         <template v-if="editingId === user.id">
             <label class="team-field">
                 <span>Name</span>
@@ -386,6 +392,12 @@ onMounted(loadUsers)
     background: #fff;
 }
 
+.member-head {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+}
+
 .member-name {
     display: flex;
     align-items: center;
@@ -394,6 +406,10 @@ onMounted(loadUsers)
     font-size: 0.9rem;
     font-weight: 400;
     color: var(--dark);
+}
+
+.member-line--tight {
+    margin-top: 0.1rem;
 }
 
 .member-line {

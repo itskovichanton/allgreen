@@ -12,6 +12,7 @@ from src.allgreen.adminapi.backend.entity.common import (
     USER_PERMISSION_USER_READ,
 )
 from src.allgreen.adminapi.backend.repo.machine_catalog import MachineCatalogM, service_database
+from src.allgreen.adminapi.backend.repo.schema import UserMachineRolesM
 from src.allgreen.adminapi.backend.repo.user import DBUserRepo
 from src.allgreen.adminapi.backend.usecase.check_account_permission import CheckAccountPermissionUseCase
 
@@ -97,6 +98,8 @@ class ManageMachinesUseCaseImpl(ManageMachinesUseCase):
                     current.save()
         except IntegrityError:
             raise CoreException(message="A machine with this IP already exists")
+        if ip != original:
+            UserMachineRolesM.update(ip=ip).where(UserMachineRolesM.ip == original).execute()
         return _card(current)
 
     def delete_machine(self, session: Session, ip: str) -> dict:

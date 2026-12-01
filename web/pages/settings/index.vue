@@ -22,7 +22,7 @@ const PERMISSIONS: { name: string; label: string }[] = [
     { name: 'user_read', label: 'See the user list' },
     { name: 'user_cu', label: 'Add and edit users' },
     { name: 'user_delete', label: 'Delete users' },
-    { name: 'read_health', label: 'Open Service' },
+    { name: 'read_health', label: 'Open Health' },
     { name: 'links_health', label: 'Open Links' },
     { name: 'service_edit', label: 'Edit service pages' },
     { name: 'edit_service_teams', label: 'Edit service teams' },
@@ -56,12 +56,30 @@ const dbLimitSec = ref(1)
 const serverLimitSec = ref(6)
 const externalLimitSec = ref(10)
 const portLimitSec = ref(10)
+const cpuUsedPercent = ref(98)
+const diskUsedPercent = ref(80)
+const ramUsedPercent = ref(90)
 const serviceApplying = ref(false)
 const serviceNote = ref('')
 const serviceError = ref('')
 const noteTab = ref<'email' | 'telegram' | ''>('')
 const integrationSaving = ref(false)
-const tab = ref<'email' | 'telegram' | 'users' | 'machines' | 'service' | 'appearance'>('email')
+const route = useRoute()
+const router = useRouter()
+const settingsTabs = ['email', 'telegram', 'users', 'machines', 'service', 'appearance'] as const
+type SettingsTab = typeof settingsTabs[number]
+
+function tabFromQuery(value: unknown): SettingsTab {
+    const name = Array.isArray(value) ? value[0] : value
+    return settingsTabs.includes(name as SettingsTab) ? name as SettingsTab : 'email'
+}
+
+const tab = ref<SettingsTab>(tabFromQuery(route.query.tab))
+
+function openTab(name: SettingsTab) {
+    tab.value = name
+    router.replace({ query: { ...route.query, tab: name } })
+}
 const { topDecor, bottomDecor } = useAppearance()
 
 type MachineCard = {
@@ -503,6 +521,9 @@ async function loadServiceSettings() {
     serverLimitSec.value = Number(row.server_response_max_time_sec ?? 6)
     externalLimitSec.value = Number(row.external_urls_response_max_time_sec ?? 10)
     portLimitSec.value = Number(row.port_max_latency_seconds ?? 10)
+    cpuUsedPercent.value = Number(row.cpu_used_percent ?? 98)
+    diskUsedPercent.value = Number(row.disk_used_percent ?? 80)
+    ramUsedPercent.value = Number(row.ram_used_percent ?? 90)
 }
 
 async function applyServiceSettings() {
@@ -522,6 +543,9 @@ async function applyServiceSettings() {
                 server_response_max_time_sec: Number(serverLimitSec.value),
                 external_urls_response_max_time_sec: Number(externalLimitSec.value),
                 port_max_latency_seconds: Number(portLimitSec.value),
+                cpu_used_percent: Number(cpuUsedPercent.value),
+                disk_used_percent: Number(diskUsedPercent.value),
+                ram_used_percent: Number(ramUsedPercent.value),
             }),
         })
         const json = await response.json().catch(() => ({}))
@@ -529,11 +553,15 @@ async function applyServiceSettings() {
             serviceError.value = json?.error?.message || 'Could not apply service settings'
             return
         }
-        serviceNote.value = 'Applied. The next check and the next visit to Service use these values.'
+        serviceNote.value = 'Applied. The next check and the next visit to Health use these values.'
     } finally {
         serviceApplying.value = false
     }
 }
+
+watch(() => route.query.tab, (value) => {
+    tab.value = tabFromQuery(value)
+})
 
 watch(permissions, () => {
     if (can('user_cu')) {
@@ -542,9 +570,20 @@ watch(permissions, () => {
     }
 }, { immediate: true })
 
+function onSettingsKey(event: KeyboardEvent) {
+    if (event.key !== 'Escape') return
+    event.preventDefault()
+    navigateTo('/')
+}
+
 onMounted(() => {
     loadMachines()
     reload()
+    window.addEventListener('keydown', onSettingsKey)
+})
+
+onUnmounted(() => {
+    window.removeEventListener('keydown', onSettingsKey)
 })
 </script>
 
@@ -556,27 +595,27 @@ onMounted(() => {
 
         <div class="settings-shell">
             <nav class="settings-tabs" aria-label="Settings sections">
-                <button type="button" class="settings-tab" :class="{ 'settings-tab--current': tab === 'email' }" @click="tab = 'email'">
+                <button type="button" class="settings-tab" :class="{ 'settings-tab--current': tab === 'email' }" @click="openTab('email')">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M4 7l8 6 8-6"/></svg>
                     Email
                 </button>
-                <button type="button" class="settings-tab" :class="{ 'settings-tab--current': tab === 'telegram' }" @click="tab = 'telegram'">
+                <button type="button" class="settings-tab" :class="{ 'settings-tab--current': tab === 'telegram' }" @click="openTab('telegram')">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4L3 11l7 2 2 7 9-16z"/><path d="M10 13l11-9"/></svg>
                     Telegram
                 </button>
-                <button type="button" class="settings-tab" :class="{ 'settings-tab--current': tab === 'users' }" @click="tab = 'users'">
+                <button type="button" class="settings-tab" :class="{ 'settings-tab--current': tab === 'users' }" @click="openTab('users')">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9" r="2.2"/><path d="M16 19a4.5 4.5 0 0 1 4.5-4"/></svg>
                     Users
                 </button>
-                <button type="button" class="settings-tab" :class="{ 'settings-tab--current': tab === 'machines' }" @click="tab = 'machines'">
+                <button type="button" class="settings-tab" :class="{ 'settings-tab--current': tab === 'machines' }" @click="openTab('machines')">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg>
                     Machines
                 </button>
-                <button type="button" class="settings-tab" :class="{ 'settings-tab--current': tab === 'service' }" @click="tab = 'service'">
+                <button type="button" class="settings-tab" :class="{ 'settings-tab--current': tab === 'service' }" @click="openTab('service')">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13a8 8 0 1 0 16 0"/><path d="M12 13V7"/><path d="M12 13l4 2"/></svg>
-                    Service
+                    Health
                 </button>
-                <button type="button" class="settings-tab" :class="{ 'settings-tab--current': tab === 'appearance' }" @click="tab = 'appearance'">
+                <button type="button" class="settings-tab" :class="{ 'settings-tab--current': tab === 'appearance' }" @click="openTab('appearance')">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/></svg>
                     Appearance
                 </button>
@@ -818,7 +857,7 @@ onMounted(() => {
                 <div v-else-if="tab === 'service'" class="settings-stack">
                     <p v-if="!can('user_cu')" class="settings-note">You need permission to edit service checks.</p>
                     <form v-else class="settings-form" @submit.prevent="applyServiceSettings">
-                        <h2>Service</h2>
+                        <h2>Health</h2>
                         <p class="settings-note">These are the defaults. A service will be able to override the limits later.</p>
                         <h3>How often</h3>
                         <label>
@@ -827,10 +866,24 @@ onMounted(() => {
                         </label>
                         <p class="settings-note">How often each service is called and the result is stored.</p>
                         <label>
-                            Refresh the Service page every (seconds)
+                            Refresh the Health page every (seconds)
                             <input v-model.number="pageRefreshSec" type="number" min="5" max="3600" step="1" required>
                         </label>
-                        <p class="settings-note">How often the Service page asks for the latest stored checks.</p>
+                        <p class="settings-note">How often the Health page asks for the latest stored checks.</p>
+                        <h3>Machine load</h3>
+                        <p class="settings-note">A machine card turns red when use stays above these percents.</p>
+                        <label>
+                            CPU above (%)
+                            <input v-model.number="cpuUsedPercent" type="number" min="1" max="100" step="1" required>
+                        </label>
+                        <label>
+                            Disk above (%)
+                            <input v-model.number="diskUsedPercent" type="number" min="1" max="100" step="1" required>
+                        </label>
+                        <label>
+                            Memory above (%)
+                            <input v-model.number="ramUsedPercent" type="number" min="1" max="100" step="1" required>
+                        </label>
                         <h3>When something looks unhealthy</h3>
                         <label class="check">
                             <input v-model="ignoreDevDeploys" type="checkbox">

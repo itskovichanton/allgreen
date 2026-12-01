@@ -1,5 +1,5 @@
 <script setup lang="ts">
-useHead({ title: 'Service info' })
+useHead({ title: 'Services' })
 
 const headerChrome = useHeaderChrome()
 const { formatTimeAgo, startTickInterval } = useFormatTime()

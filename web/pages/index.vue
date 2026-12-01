@@ -5,7 +5,7 @@
 
 import type { ProjectId } from '~/types/project'
 
-useHead({ title: 'Service' })
+useHead({ title: 'Health' })
 
 const { isAuthenticated } = useAuth()
 const headerChrome = useHeaderChrome()

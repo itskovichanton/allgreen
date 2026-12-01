@@ -28,6 +28,11 @@ def _text(row, key: str) -> str:
     return "" if value is None else str(value)
 
 
+def _flag(row, key: str) -> bool:
+    value = row.get(key) if isinstance(row, dict) else getattr(row, key, None)
+    return value is True or value == 1 or value == "t"
+
+
 def _person(row) -> dict:
     return {
         "id": row.get("id") if isinstance(row, dict) else getattr(row, "id", None),
@@ -36,6 +41,7 @@ def _person(row) -> dict:
         "email": _text(row, "email"),
         "telegram_username": _text(row, "telegram_username"),
         "role": _text(row, "user_role"),
+        "has_avatar": _flag(row, "has_avatar"),
     }
 
 
