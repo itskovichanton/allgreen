@@ -43,15 +43,22 @@ const editTelegram = ref('')
 const editRole = ref('')
 
 const members = computed(() => users.value.filter((user) => roleOf(user)))
-const others = computed(() => users.value.filter((user) => !roleOf(user)))
+const selectedOnTeam = computed(() => {
+    const user = users.value.find((item) => String(item.id) === addUserId.value)
+    return Boolean(user && roleOf(user))
+})
+
+function sameService(serviceId: number | null): boolean {
+    return Number(serviceId) === Number(props.serviceId)
+}
 
 function roleOf(user: UserCard): string {
-    const found = user.service_roles.find((item) => item.service_id === props.serviceId)
+    const found = user.service_roles.find((item) => sameService(item.service_id))
     return found?.user_role?.trim() ?? ''
 }
 
 function withRole(user: UserCard, role: string): ServiceRole[] {
-    const rest = user.service_roles.filter((item) => item.service_id !== props.serviceId)
+    const rest = user.service_roles.filter((item) => !sameService(item.service_id))
     const next = role.trim()
     if (!next) return rest
     return [...rest, { service_id: props.serviceId, user_role: next }]
@@ -245,7 +252,7 @@ onMounted(loadUsers)
                 <button type="button" class="team-btn" :disabled="!!busy" @click="startEdit(user)">edit</button>
                 <button type="button" class="team-btn" :disabled="!!busy" @click="saveUser(user, withRole(user, ''), `remove-${user.id}`)">remove</button>
                 <button
-                    v-if="can('user_delete') && user.username !== 'admin'"
+                    v-if="(can('edit_service_teams') || can('user_delete')) && user.username !== 'admin'"
                     type="button"
                     class="team-btn team-btn--danger"
                     :disabled="!!busy"
@@ -259,17 +266,20 @@ onMounted(loadUsers)
     <label class="team-field">
         <span>Existing user</span>
         <select v-model="addUserId">
-            <option value="">Choose</option>
-            <option v-for="user in others" :key="user.id" :value="String(user.id)">
-                {{ user.name || user.username }} ({{ user.username }})
+            <option value="">{{ users.length ? 'Choose' : 'No users' }}</option>
+            <option v-for="user in users" :key="user.id" :value="String(user.id)">
+                {{ user.name || user.username }} ({{ user.username }}){{ roleOf(user) ? ` — ${roleOf(user)}` : '' }}
             </option>
         </select>
     </label>
+    <p v-if="!loading && !users.length" class="team-empty">No users in the directory.</p>
     <label class="team-field">
         <span>Role on this service</span>
         <input v-model="addRole" type="text">
     </label>
-    <button type="button" class="team-btn" :disabled="!!busy || !addUserId" @click="addExisting">add to team</button>
+    <button type="button" class="team-btn" :disabled="!!busy || !addUserId" @click="addExisting">
+        {{ selectedOnTeam ? 'update role' : 'add to team' }}
+    </button>
 
     <button type="button" class="team-btn team-btn--quiet team-new" @click="creating = !creating">
         {{ creating ? 'close new user' : 'new user' }}

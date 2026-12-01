@@ -24,6 +24,7 @@ const PERMISSIONS: { name: string; label: string }[] = [
     { name: 'read_health', label: 'Open Service health' },
     { name: 'links_health', label: 'Open Links' },
     { name: 'service_edit', label: 'Edit service pages' },
+    { name: 'edit_service_teams', label: 'Edit service teams' },
 ]
 
 const { fetchAdmin } = useAdminApi()

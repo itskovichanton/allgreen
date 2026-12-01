@@ -8,6 +8,7 @@ const headerChrome = useHeaderChrome()
 const { can } = useAccess()
 
 const editing = ref(false)
+const teamEditing = ref(false)
 const saving = ref(false)
 const draftTitle = ref('')
 const draftDescription = ref('')
@@ -369,15 +370,23 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
             </aside>
 
             <aside class="team">
-                <h2 class="side-title">Team</h2>
+                <h2 class="side-title team-heading">
+                    <span>Team</span>
+                    <button
+                        v-if="can('edit_service_teams') && detail.serviceId"
+                        type="button"
+                        class="team-edit"
+                        @click="teamEditing = !teamEditing"
+                    >{{ teamEditing ? 'done' : 'edit' }}</button>
+                </h2>
                 <div ref="teamScrollEl" class="team-scroll">
                 <ServiceTeamEditor
-                    v-if="can('user_cu') && detail.serviceId"
+                    v-if="teamEditing && can('edit_service_teams') && detail.serviceId"
                     :service-id="detail.serviceId"
                     @changed="load()"
                 />
                 <p v-else-if="detail.teamLoaded && !detail.team.length" class="team-empty">no members</p>
-                <template v-if="!(can('user_cu') && detail.serviceId)">
+                <template v-else>
                 <article
                     v-for="(member, index) in detail.team"
                     :key="`${member.name}-${index}`"
@@ -649,6 +658,23 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
 
 .side-title:first-child {
     margin-top: 0;
+}
+
+.team-heading {
+    justify-content: space-between;
+}
+
+.team-edit {
+    margin-left: auto;
+    padding: 0.15rem 0.55rem;
+    font-family: inherit;
+    font-size: 0.75rem;
+    font-weight: 300;
+    color: var(--dark);
+    background: #fff;
+    border: 1px solid rgba(0, 0, 0, 0.16);
+    border-radius: 8px;
+    cursor: pointer;
 }
 
 .action-buttons {

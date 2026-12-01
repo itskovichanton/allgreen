@@ -9,6 +9,7 @@ const EVERY_UI_PERMISSION = [
     'read_health',
     'links_health',
     'service_edit',
+    'edit_service_teams',
 ]
 
 export function useAccess() {

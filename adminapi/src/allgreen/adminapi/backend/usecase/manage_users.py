@@ -10,6 +10,7 @@ from src.mybootstrap_pyauth_itskovichanton.frontend.controller import GetUserAct
 
 from src.allgreen.adminapi.backend.entity.common import (
     MANAGED_USER_PERMISSIONS,
+    USER_PERMISSION_EDIT_SERVICE_TEAMS,
     USER_PERMISSION_USER_CU,
     USER_PERMISSION_USER_DELETE,
     USER_PERMISSION_USER_READ,
@@ -102,14 +103,14 @@ class ManageUsersUseCaseImpl(ManageUsersUseCase):
         return {"services": services, "permissions": list(MANAGED_USER_PERMISSIONS)}
 
     def list_users(self, session: Session) -> list:
-        self._require(session, USER_PERMISSION_USER_READ, USER_PERMISSION_USER_CU)
+        self._require(session, USER_PERMISSION_USER_READ, USER_PERMISSION_USER_CU, USER_PERMISSION_EDIT_SERVICE_TEAMS)
         rows = (UserM.select()
                 .where(UserM.deleted_at.is_null())
                 .order_by(UserM.username))
         return [self._card(row) for row in rows]
 
     def create_user(self, session: Session, body: dict) -> dict:
-        self._require(session, USER_PERMISSION_USER_CU)
+        self._require(session, USER_PERMISSION_USER_CU, USER_PERMISSION_EDIT_SERVICE_TEAMS)
         username = _require_text(body, "username")
         name = _clean(body.get("name")) or username
         email = _require_text(body, "email")
@@ -129,7 +130,7 @@ class ManageUsersUseCaseImpl(ManageUsersUseCase):
         return self._card(UserM.get_by_id(row.id))
 
     def update_user(self, session: Session, body: dict) -> dict:
-        self._require(session, USER_PERMISSION_USER_CU)
+        self._require(session, USER_PERMISSION_USER_CU, USER_PERMISSION_EDIT_SERVICE_TEAMS)
         row = self._live_user(body.get("id"))
         email = _require_text(body, "email")
         telegram = _telegram_name(_require_text(body, "telegram_username"))
@@ -146,7 +147,7 @@ class ManageUsersUseCaseImpl(ManageUsersUseCase):
         return self._card(UserM.get_by_id(row.id))
 
     def delete_user(self, session: Session, user_id: int) -> dict:
-        self._require(session, USER_PERMISSION_USER_DELETE)
+        self._require(session, USER_PERMISSION_USER_DELETE, USER_PERMISSION_EDIT_SERVICE_TEAMS)
         row = self._live_user(user_id)
         if row.username == "admin":
             raise CoreException(message="The admin account cannot be deleted")
