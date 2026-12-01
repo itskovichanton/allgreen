@@ -6,8 +6,9 @@ export type ServiceDetail = {
     title: string
     displayName: string
     description: string
+    group: string
     category: string
-    countryCode: string
+    categoryCode: string
     env: string
     serviceType: string
     author: string
@@ -128,8 +129,9 @@ function buildDetail(name: string, deploy: DeployInfo | null, service: DeploySer
         title,
         displayName: serviceName && serviceName !== title ? serviceName : '',
         description: text(merged?.description),
+        group: text(merged?.group?.name),
         category: text(merged?.category?.name),
-        countryCode: text(merged?.country?.strid).toLowerCase(),
+        categoryCode: text(merged?.category?.strid).toLowerCase(),
         env: text(deploy?.env),
         serviceType: text(deploy?.service_type),
         author: text(deploy?.author),
@@ -161,8 +163,9 @@ function detailFromCard(card: ServiceCardModel): ServiceDetail {
         title: card.title,
         displayName: card.name,
         description: card.description,
+        group: card.group,
         category: card.category,
-        countryCode: card.countryCode,
+        categoryCode: card.categoryCode,
         env: card.env,
         serviceType: card.serviceType,
         author: card.author,

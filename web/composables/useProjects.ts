@@ -29,7 +29,7 @@ function describeProjectChange(prev: Project | undefined, next: Project): string
         return message ? `${next.name}: ${message}` : `${next.name}: message changed`
     }
     if (prev.name !== next.name) return `${prev.name}: renamed to ${next.name}`
-    if (prev.country !== next.country) return `${next.name}: ${next.country}`
+    if (prev.category !== next.category) return `${next.name}: ${next.category}`
     return `${next.name}: data changed`
 }
 
@@ -68,7 +68,7 @@ function hasChanged(prev: Project | undefined, next: Project): boolean {
     if (!prev) return true
     return (
         prev.name !== next.name ||
-        prev.country !== next.country ||
+        prev.category !== next.category ||
         prev.message !== next.message ||
         prev.hasError !== next.hasError
     )

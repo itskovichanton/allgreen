@@ -8,13 +8,14 @@ from src.allgreen.db.peewee_log import install_peewee_sql_log
 from src.mybootstrap_core_itskovichanton.logger import LoggerService
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
 
+from src.allgreen.adminapi.backend.repo.machine_catalog import service_database
 from src.allgreen.adminapi.backend.repo.schema import (
     AuditMsgM,
-    CountryM,
+    CategoryM,
     DictUserPermissionM,
     DictUserStatusM,
     QuickAccessM,
-    ServiceCategoryM,
+    ServiceGroupM,
     ServiceM,
     UserM,
     UserPermissionM,
@@ -42,6 +43,7 @@ class _Config:
     host: str = "localhost"
     port: int = 5432
     database: str = "allgreen_admin"
+    service_database: str = "allgreen"
 
 
 @bean(cfg=("pgdb", _Config))
@@ -58,8 +60,16 @@ class DBImpl(DB):
         )
         install_peewee_sql_log(database, self.logger_service)
         _connect(database)
+        service_database.init(
+            self.cfg.service_database,
+            host=self.cfg.host,
+            port=self.cfg.port,
+            user=self.cfg.user,
+            password=self.cfg.password,
+        )
+        _connect(service_database)
         database.create_tables([
-            ServiceCategoryM, CountryM, DictUserPermissionM, DictUserStatusM, ServiceM, UserM,
+            ServiceGroupM, CategoryM, DictUserPermissionM, DictUserStatusM, ServiceM, UserM,
             UserPermissionM, UserServiceRolesM, AuditMsgM, QuickAccessM,
         ], safe=True)
 

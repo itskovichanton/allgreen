@@ -52,6 +52,10 @@ services:
           -f /opt/allgreen/deploy/postgres/migrations/003_allgreen_admin.sql
         psql -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER" -d allgreen_admin -v ON_ERROR_STOP=1 \
           -f /opt/allgreen/deploy/postgres/migrations/004_system_settings.sql
+        psql -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER" -d allgreen -v ON_ERROR_STOP=1 \
+          -f /opt/allgreen/deploy/postgres/migrations/005_allgreen.sql
+        psql -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER" -d allgreen_admin -v ON_ERROR_STOP=1 \
+          -f /opt/allgreen/deploy/postgres/migrations/005_allgreen_admin.sql
 
   serviceapi:
     image: monako9255/allgreen-serviceapi:${TAG:-latest}

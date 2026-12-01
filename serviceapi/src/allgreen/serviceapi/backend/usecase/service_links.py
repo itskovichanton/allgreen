@@ -44,7 +44,7 @@ class LinkNode:
     kind: str
     service_name: str = None
     author: str = None
-    country_code: str = None
+    category_code: str = None
     env: str = None
     description: str = None
     contact: LinkContact = None
@@ -214,10 +214,10 @@ def build_service_links(deploys: list[Deploy]) -> ServiceLinks:
             continue
         address = _endpoint(ip, port)
         machine = deploy.machine
-        country = ""
+        category = ""
         machine_env = ""
         if machine is not None and not isinstance(machine, str):
-            country = _text(getattr(machine, "country", None)).lower()
+            category = _text(getattr(machine, "category", None)).lower()
             machine_env = _text(getattr(machine, "env", None))
         by_address[address] = LinkNode(
             id=address,
@@ -226,7 +226,7 @@ def build_service_links(deploys: list[Deploy]) -> ServiceLinks:
             kind="service",
             service_name=_text(deploy.name) or None,
             author=_text(deploy.author) or None,
-            country_code=country or None,
+            category_code=category or None,
             env=_text(deploy.env) or machine_env or None,
         )
 

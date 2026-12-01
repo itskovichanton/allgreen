@@ -50,13 +50,14 @@ step "Teach the existing Compose file about the new migrations"
 cp docker-compose.yml docker-compose.yml.bak
 add_migration() {
   file=$1
+  db=${2:-allgreen_admin}
   if grep -q "$file" docker-compose.yml; then
     note "$file is already listed."
     return
   fi
-  awk -v file="$file" '
+  awk -v file="$file" -v db="$db" '
     $0 == "  serviceapi:" && !done {
-      print "        psql -h \"$$PGHOST\" -p \"$$PGPORT\" -U \"$$PGUSER\" -d allgreen_admin -v ON_ERROR_STOP=1 \\"
+      print "        psql -h \"$$PGHOST\" -p \"$$PGPORT\" -U \"$$PGUSER\" -d " db " -v ON_ERROR_STOP=1 \\"
       print "          -f /opt/allgreen/deploy/postgres/migrations/" file
       print ""
       done = 1
@@ -72,6 +73,8 @@ add_migration() {
 }
 add_migration 003_allgreen_admin.sql
 add_migration 004_system_settings.sql
+add_migration 005_allgreen.sql allgreen
+add_migration 005_allgreen_admin.sql
 if grep -q 'EMAIL_URL: consolemail://$' docker-compose.yml; then
   awk '{gsub(/EMAIL_URL: consolemail:\/\//, "EMAIL_URL: ${GLITCHTIP_EMAIL_URL:-consolemail://}")} {print}' \
     docker-compose.yml > docker-compose.yml.new

@@ -1,0 +1,124 @@
+from typing import Protocol
+
+from peewee import IntegrityError
+from src.mybootstrap_ioc_itskovichanton.ioc import bean
+from src.mybootstrap_mvc_itskovichanton.exceptions import CoreException
+from src.mybootstrap_pyauth_itskovichanton.entities import Session
+from src.mybootstrap_pyauth_itskovichanton.frontend.controller import GetUserAction
+
+from src.allgreen.adminapi.backend.entity.common import (
+    USER_PERMISSION_USER_CU,
+    USER_PERMISSION_USER_DELETE,
+    USER_PERMISSION_USER_READ,
+)
+from src.allgreen.adminapi.backend.repo.machine_catalog import MachineCatalogM, service_database
+from src.allgreen.adminapi.backend.repo.user import DBUserRepo
+from src.allgreen.adminapi.backend.usecase.check_account_permission import CheckAccountPermissionUseCase
+
+
+class ManageMachinesUseCase(Protocol):
+
+    def list_machines(self, session: Session) -> list:
+        ...
+
+    def save_machine(self, session: Session, body: dict) -> dict:
+        ...
+
+    def delete_machine(self, session: Session, ip: str) -> dict:
+        ...
+
+
+def _clean(value) -> str:
+    return str(value or "").strip()
+
+
+def _card(row: MachineCatalogM) -> dict:
+    return {
+        "ip": row.ip,
+        "name": row.name or "",
+        "description": row.description or "",
+        "env": row.env or "",
+        "category": row.category or "",
+        "agent_port": row.agent_port if row.agent_port is not None else 4001,
+    }
+
+
+def _port(value) -> int:
+    text = _clean(value) or "4001"
+    try:
+        port = int(text)
+    except ValueError:
+        raise CoreException(message="Agent port must be a number")
+    if port < 1 or port > 65535:
+        raise CoreException(message="Agent port must be from 1 to 65535")
+    return port
+
+
+@bean
+class ManageMachinesUseCaseImpl(ManageMachinesUseCase):
+    check_permissions_uc: CheckAccountPermissionUseCase
+    get_user_action: GetUserAction
+    user_repo: DBUserRepo
+
+    def list_machines(self, session: Session) -> list:
+        self._require(session, USER_PERMISSION_USER_READ, USER_PERMISSION_USER_CU)
+        rows = MachineCatalogM.select().order_by(MachineCatalogM.ip)
+        return [_card(row) for row in rows]
+
+    def save_machine(self, session: Session, body: dict) -> dict:
+        self._require(session, USER_PERMISSION_USER_CU)
+        ip = _clean(body.get("ip"))
+        if not ip:
+            raise CoreException(message="ip is required")
+        original = _clean(body.get("original_ip")) or ip
+        data = {
+            "ip": ip,
+            "name": _clean(body.get("name")) or None,
+            "description": _clean(body.get("description")) or None,
+            "env": _clean(body.get("env")) or None,
+            "category": _clean(body.get("category")) or None,
+            "agent_port": _port(body.get("agent_port")),
+        }
+        try:
+            with service_database.atomic():
+                current = MachineCatalogM.get_or_none(MachineCatalogM.ip == original)
+                if current is None:
+                    if MachineCatalogM.get_or_none(MachineCatalogM.ip == ip):
+                        raise CoreException(message="A machine with this IP already exists")
+                    current = MachineCatalogM.create(**data)
+                elif ip != original:
+                    if MachineCatalogM.get_or_none(MachineCatalogM.ip == ip):
+                        raise CoreException(message="A machine with this IP already exists")
+                    current.delete_instance()
+                    current = MachineCatalogM.create(**data)
+                else:
+                    for key, value in data.items():
+                        setattr(current, key, value)
+                    current.save()
+        except IntegrityError:
+            raise CoreException(message="A machine with this IP already exists")
+        return _card(current)
+
+    def delete_machine(self, session: Session, ip: str) -> dict:
+        self._require(session, USER_PERMISSION_USER_DELETE)
+        ip = _clean(ip)
+        if not ip:
+            raise CoreException(message="ip is required")
+        deleted = MachineCatalogM.delete().where(MachineCatalogM.ip == ip).execute()
+        if not deleted:
+            raise CoreException(message="Machine was not found")
+        return {"deleted": True}
+
+    def _require(self, session: Session, *permissions: str):
+        session = self.get_user_action.run(session)
+        account = session.account
+        if account and account.username in getattr(self.user_repo, "_service_users", {}):
+            return session
+        for permission in permissions:
+            try:
+                self.check_permissions_uc.check_permission(session, permission)
+                return session
+            except CoreException:
+                continue
+        self.check_permissions_uc.check_permission(session, permissions[0])
+        return session

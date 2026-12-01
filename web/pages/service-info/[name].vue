@@ -53,7 +53,7 @@ onUnmounted(() => {
     window.removeEventListener('resize', fitTeamScroll)
 })
 
-const flag = computed(() => flagEmoji(detail.value?.countryCode ?? ''))
+const flag = computed(() => flagEmoji(detail.value?.categoryCode ?? ''))
 const longreadHtml = computed(() => detail.value?.longread ? renderMarkdown(detail.value.longread) : '')
 const longreadEl = ref<HTMLElement | null>(null)
 let diagramSeq = 0
@@ -195,6 +195,10 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                 <p v-if="detail.author" class="line">
                     <MetaIcon name="user" />
                     <span>author: {{ detail.author }}</span>
+                </p>
+                <p v-if="detail.group" class="line">
+                    <MetaIcon name="tag" />
+                    <span>group: {{ detail.group }}</span>
                 </p>
                 <p v-if="detail.category" class="line">
                     <MetaIcon name="tag" />

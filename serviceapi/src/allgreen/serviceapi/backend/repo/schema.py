@@ -48,7 +48,7 @@ class MachineM(BaseModel):
     env = CharField(null=True)
     ip = CharField(max_length=255, primary_key=True)
     name = CharField(max_length=200, null=True)
-    country = CharField(null=True)
+    category = CharField(null=True)
     agent_port = IntegerField(default=4001)
 
     class Meta:

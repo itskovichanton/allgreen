@@ -5,7 +5,7 @@ from src.mybootstrap_core_itskovichanton.orm import entity
 from src.mybootstrap_core_itskovichanton.utils import hashed
 from src.mybootstrap_pyauth_itskovichanton.entities import User
 
-from src.allgreen.adminapi.backend.entity.common import UserStatus, UserPermission, Country, Service, ServiceCategory, AuditMsg, \
+from src.allgreen.adminapi.backend.entity.common import UserStatus, UserPermission, Category, Service, ServiceGroup, AuditMsg, \
     QuickAccess
 
 # DBImpl binds the connection from config.yml (pgdb) when the process starts.
@@ -21,23 +21,23 @@ class BaseModel(Model):
         database = database
 
 
-@entity(ServiceCategory)
-class ServiceCategoryM(BaseModel):
+@entity(ServiceGroup)
+class ServiceGroupM(BaseModel):
     id = BigAutoField()
     name = CharField(unique=True)
 
     class Meta:
-        table_name = 'category'
+        table_name = 'service_group'
 
 
-@entity(Country)
-class CountryM(BaseModel):
+@entity(Category)
+class CategoryM(BaseModel):
     id = BigAutoField()
     name = CharField(unique=True)
     strid = CharField(null=True, unique=True)
 
     class Meta:
-        table_name = 'country'
+        table_name = 'category'
 
 
 @entity(UserPermission)
@@ -61,9 +61,9 @@ class DictUserStatusM(BaseModel):
 @entity(Service)
 class ServiceM(BaseModel):
     id = BigAutoField()
-    category = ForeignKeyField(column_name='category_id', field='id', model=ServiceCategoryM)
+    group = ForeignKeyField(column_name='group_id', field='id', model=ServiceGroupM)
     deploy_name = CharField(null=True)
-    country = ForeignKeyField(column_name='country_id', field='id', model=CountryM, null=True)
+    category = ForeignKeyField(column_name='category_id', field='id', model=CategoryM, null=True)
     created_at = DateField()
     description = CharField(null=True)
     gitlab_project_id = IntegerField(unique=True)
@@ -75,7 +75,7 @@ class ServiceM(BaseModel):
 
     @staticmethod
     def get_short_fields():
-        return [ServiceM.id, ServiceM.category, ServiceM.deploy_name, ServiceM.country, ServiceM.created_at,
+        return [ServiceM.id, ServiceM.group, ServiceM.deploy_name, ServiceM.category, ServiceM.created_at,
                 ServiceM.description, ServiceM.title,
                 ServiceM.gitlab_url, ServiceM.gitlab_project_id, ServiceM.name, ServiceM.tags, ServiceM.tags]
 

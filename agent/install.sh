@@ -70,21 +70,82 @@ ask() {
   fi
 }
 
+ensure_pkg() {
+  if command -v "$1" >/dev/null 2>&1; then
+    return 0
+  fi
+  note "Installing $1."
+  if command -v apt-get >/dev/null 2>&1; then
+    apt-get update
+    apt-get install -y "$1"
+  elif command -v dnf >/dev/null 2>&1; then
+    dnf install -y "$1"
+  elif command -v yum >/dev/null 2>&1; then
+    yum install -y "$1"
+  else
+    return 1
+  fi
+}
+
 step "Install shell2http"
 note "The agent is a small HTTP wrapper around its shell scripts."
-note "shell2http is that wrapper. It is not included in this repository."
-while ! command -v shell2http >/dev/null 2>&1; do
-  printf '\n'
-  note "shell2http is not on PATH yet."
-  note "Download a release from https://github.com/msoap/shell2http/releases"
-  note "and install the binary, for example to /usr/local/bin/shell2http."
-  printf '  Press Enter after it is installed, or Ctrl-C to stop. '
-  read -r _
-done
-good "Found shell2http: $(command -v shell2http)"
+if command -v shell2http >/dev/null 2>&1; then
+  good "Found shell2http: $(command -v shell2http)"
+else
+  case "$(uname -m)" in
+    x86_64|amd64) arch=amd64 ;;
+    aarch64|arm64) arch=arm64 ;;
+    armv6l|armv7l) arch=armv6 ;;
+    i386|i686) arch=386 ;;
+    *)
+      note "No shell2http build for this CPU: $(uname -m)"
+      exit 1
+      ;;
+  esac
+  if ! ensure_pkg curl; then
+    note "curl is required to download shell2http, and this system has no apt, dnf, or yum."
+    exit 1
+  fi
+  note "Downloading the latest shell2http release for linux/$arch."
+  tag_url=$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/msoap/shell2http/releases/latest)
+  tag=${tag_url##*/}
+  ver=${tag#v}
+  name="shell2http_${ver}_linux_${arch}.tar.gz"
+  base="https://github.com/msoap/shell2http/releases/download/${tag}"
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  curl -fsSL "$base/$name" -o "$tmp/$name"
+  curl -fsSL "$base/checksums.txt" -o "$tmp/checksums.txt"
+  expected=$(awk -v n="$name" '$2 == n { print $1 }' "$tmp/checksums.txt")
+  if [ -z "$expected" ]; then
+    note "The release has no checksum for $name."
+    exit 1
+  fi
+  if command -v sha256sum >/dev/null 2>&1; then
+    actual=$(sha256sum "$tmp/$name" | awk '{ print $1 }')
+  elif command -v shasum >/dev/null 2>&1; then
+    actual=$(shasum -a 256 "$tmp/$name" | awk '{ print $1 }')
+  else
+    note "sha256sum is required to check the download."
+    exit 1
+  fi
+  if [ "$actual" != "$expected" ]; then
+    note "The download checksum did not match. shell2http was not installed."
+    exit 1
+  fi
+  tar -xzf "$tmp/$name" -C "$tmp"
+  install -m 755 "$tmp/shell2http" /usr/local/bin/shell2http
+  rm -rf "$tmp"
+  trap - EXIT
+  good "Installed /usr/local/bin/shell2http ($tag)."
+fi
 if ! command -v python3 >/dev/null 2>&1; then
-  note "python3 is not installed. Log analysis will fail until you install it."
-  note "The agent itself can still start."
+  if ! ensure_pkg python3; then
+    note "python3 is not installed. Log analysis will fail until it is."
+    note "The agent itself can still start."
+  else
+    good "python3 is installed, so log analysis can run."
+  fi
 else
   good "python3 is installed, so log analysis can run."
 fi
@@ -171,7 +232,11 @@ step "Install and start"
 note "Copying scripts to $prefix"
 mkdir -p "$prefix/scripts" /etc/allgreen
 cp "$SRC/start.sh" "$prefix/start.sh"
-cp "$SRC/scripts/." "$prefix/scripts/"
+for file in "$SRC/scripts/"*; do
+  if [ -f "$file" ]; then
+    cp "$file" "$prefix/scripts/"
+  fi
+done
 chmod 755 "$prefix/start.sh"
 chmod 755 "$prefix/scripts/"*.sh
 

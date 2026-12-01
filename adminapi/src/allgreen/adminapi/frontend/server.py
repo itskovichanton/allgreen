@@ -164,6 +164,21 @@ class Server:
             return self.presenter.present(
                 await self.controller.delete_user(get_caller_from_request(request), body.get("id")))
 
+        @self.fast_api.post("/machine/search")
+        async def machine_search(request: Request):
+            return self.presenter.present(
+                await self.controller.list_machines(get_caller_from_request(request)))
+
+        @self.fast_api.post("/machine/save")
+        async def machine_save(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.save_machine(get_caller_from_request(request), body))
+
+        @self.fast_api.post("/machine/delete")
+        async def machine_delete(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.delete_machine(get_caller_from_request(request), body.get("ip")))
+
         @self.fast_api.post("/telegram/verify")
         async def telegram_verify(request: Request, body: dict = Body(...)):
             return self.presenter.present(await self.controller.telegram_verify(

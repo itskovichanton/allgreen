@@ -8,7 +8,7 @@ export type ProjectId = number | string
 export interface Project {
     id: ProjectId
     name: string
-    country: string
+    category: string
     message: string
     hasError: boolean
     /** ISO datetime, e.g. 2026-02-22T05:59:05.268486 */

@@ -29,8 +29,8 @@ export type LinkNode = {
     service_name?: string
     author?: string
     description?: string
-    country_code?: string
-    country_name?: string
+    category_code?: string
+    category_name?: string
     env?: string
     contact?: LinkContact
     available?: boolean

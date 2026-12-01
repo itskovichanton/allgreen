@@ -44,9 +44,30 @@ const mailTestTo = ref('')
 const integrationNote = ref('')
 const noteTab = ref<'email' | 'telegram' | ''>('')
 const integrationSaving = ref(false)
-const tab = ref<'email' | 'telegram' | 'users'>('email')
+const tab = ref<'email' | 'telegram' | 'users' | 'machines'>('email')
+
+type MachineCard = {
+    ip: string
+    name: string
+    description: string
+    env: string
+    category: string
+    agent_port: number
+}
 
 const users = ref<UserCard[]>([])
+const machines = ref<MachineCard[]>([])
+const machinesLoading = ref(false)
+const machineEditing = ref(false)
+const machineOriginalIp = ref('')
+const machineIp = ref('')
+const machineName = ref('')
+const machineDescription = ref('')
+const machineEnv = ref('')
+const machineCategory = ref('')
+const machinePort = ref('4001')
+const machineSaving = ref(false)
+const machineError = ref('')
 const services = ref<{ id: number; name: string; title: string }[]>([])
 const loading = ref(true)
 const saving = ref(false)
@@ -159,6 +180,105 @@ async function remove(user: UserCard) {
     }
     if (userId.value === user.id) editing.value = false
     await reload()
+}
+
+function machineLabel(machine: { ip: string; name?: string }) {
+    const name = machine.name?.trim()
+    return name ? `${name} (${machine.ip})` : machine.ip
+}
+
+function machinesForRole(ip: string) {
+    if (!ip || machines.value.some((machine) => machine.ip === ip)) return machines.value
+    return [{ ip, name: '', description: '', env: '', category: '', agent_port: 4001 }, ...machines.value]
+}
+
+function blankMachine() {
+    machineEditing.value = true
+    machineOriginalIp.value = ''
+    machineIp.value = ''
+    machineName.value = ''
+    machineDescription.value = ''
+    machineEnv.value = ''
+    machineCategory.value = ''
+    machinePort.value = '4001'
+    machineError.value = ''
+}
+
+function editMachine(machine: MachineCard) {
+    machineEditing.value = true
+    machineOriginalIp.value = machine.ip
+    machineIp.value = machine.ip
+    machineName.value = machine.name
+    machineDescription.value = machine.description
+    machineEnv.value = machine.env
+    machineCategory.value = machine.category
+    machinePort.value = String(machine.agent_port || 4001)
+    machineError.value = ''
+}
+
+async function loadMachines() {
+    if (machines.value.length === 0) machinesLoading.value = true
+    machineError.value = ''
+    try {
+        const response = await fetchAdmin('/machine/search', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}',
+        })
+        const json = await response.json().catch(() => ({}))
+        if (!response.ok || json?.error) throw new Error(json?.error?.message || 'Could not load machines')
+        machines.value = Array.isArray(json?.result) ? json.result : []
+    } catch (err) {
+        machineError.value = err instanceof Error ? err.message : 'Could not load machines'
+    } finally {
+        machinesLoading.value = false
+    }
+}
+
+async function saveMachine() {
+    machineSaving.value = true
+    machineError.value = ''
+    try {
+        const response = await fetchAdmin('/machine/save', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                original_ip: machineOriginalIp.value,
+                ip: machineIp.value.trim(),
+                name: machineName.value.trim(),
+                description: machineDescription.value.trim(),
+                env: machineEnv.value.trim(),
+                category: machineCategory.value.trim(),
+                agent_port: Number(machinePort.value || 4001),
+            }),
+        })
+        const json = await response.json().catch(() => ({}))
+        if (!response.ok || json?.error) throw new Error(json?.error?.message || 'Could not save the machine')
+        const saved = json.result as MachineCard
+        const rest = machines.value.filter((item) => item.ip !== machineOriginalIp.value && item.ip !== saved.ip)
+        machines.value = [...rest, saved].sort((a, b) => a.ip.localeCompare(b.ip))
+        machineEditing.value = false
+    } catch (err) {
+        machineError.value = err instanceof Error ? err.message : 'Could not save the machine'
+    } finally {
+        machineSaving.value = false
+    }
+}
+
+async function removeMachine(machine: MachineCard) {
+    if (!confirm(`Delete ${machine.ip}?`)) return
+    const response = await fetchAdmin('/machine/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ip: machine.ip }),
+    })
+    const json = await response.json().catch(() => ({}))
+    if (!response.ok || json?.error) {
+        machineError.value = json?.error?.message || 'Could not delete the machine'
+        return
+    }
+    if (machineOriginalIp.value === machine.ip) machineEditing.value = false
+    machines.value = machines.value.filter((item) => item.ip !== machine.ip)
 }
 
 function togglePermission(name: string, checked: boolean) {
@@ -297,7 +417,10 @@ watch(permissions, () => {
     if (can('user_cu')) loadIntegrations()
 }, { immediate: true })
 
-onMounted(reload)
+onMounted(() => {
+    loadMachines()
+    reload()
+})
 </script>
 
 <template>
@@ -319,6 +442,10 @@ onMounted(reload)
                 <button type="button" class="settings-tab" :class="{ 'settings-tab--current': tab === 'users' }" @click="tab = 'users'">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9" r="2.2"/><path d="M16 19a4.5 4.5 0 0 1 4.5-4"/></svg>
                     Users
+                </button>
+                <button type="button" class="settings-tab" :class="{ 'settings-tab--current': tab === 'machines' }" @click="tab = 'machines'">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg>
+                    Machines
                 </button>
                 <button type="button" class="settings-close" @click="navigateTo('/')">Close</button>
             </nav>
@@ -394,7 +521,7 @@ onMounted(reload)
                     </form>
                 </div>
 
-                <div v-else>
+                <div v-else-if="tab === 'users'">
                     <p class="settings-note settings-lead">People sign in with a PIN. Email and Telegram are required. The bot sends the PIN after the person writes to it.</p>
                     <p v-if="errorText" class="settings-error">{{ errorText }}</p>
                     <p v-if="loading" class="settings-note">Loading users...</p>
@@ -472,7 +599,12 @@ onMounted(reload)
                 <fieldset>
                     <legend>Machine roles</legend>
                     <div v-for="(item, index) in machineRoles" :key="index" class="role-row">
-                        <input v-model="item.ip" placeholder="machine ip" />
+                        <select v-model="item.ip">
+                            <option value="">Machine</option>
+                            <option v-for="machine in machinesForRole(item.ip)" :key="machine.ip" :value="machine.ip">
+                                {{ machineLabel(machine) }}
+                            </option>
+                        </select>
                         <input v-model="item.user_role" placeholder="role" />
                         <button type="button" @click="machineRoles.splice(index, 1)">Remove</button>
                     </div>
@@ -494,6 +626,75 @@ onMounted(reload)
                     <button type="button" @click="editing = false">Close</button>
                 </div>
             </form>
+                    </div>
+                </div>
+
+                <div v-else-if="tab === 'machines'">
+                    <p class="settings-note settings-lead">Machines are the hosts the agent runs on.</p>
+                    <p v-if="machineError" class="settings-error">{{ machineError }}</p>
+                    <p v-if="machinesLoading" class="settings-note">Loading machines...</p>
+                    <div v-else class="settings-grid">
+                        <div class="settings-list">
+                            <div class="settings-list-head">
+                                <h2>Machines</h2>
+                                <button v-if="can('user_cu')" type="button" class="settings-button" @click="blankMachine">New machine</button>
+                            </div>
+                            <button
+                                v-for="machine in machines"
+                                :key="machine.ip"
+                                type="button"
+                                class="user-row machine-row"
+                                :class="{ 'user-row--current': machineOriginalIp === machine.ip && machineEditing }"
+                                @click="editMachine(machine)"
+                            >
+                                <strong>{{ machine.name || machine.ip }}</strong>
+                                <span>{{ machine.ip }}</span>
+                                <span v-if="machine.description" class="machine-desc">{{ machine.description }}</span>
+                            </button>
+                            <p v-if="machines.length === 0" class="settings-note">No machines yet.</p>
+                        </div>
+
+                        <form v-if="machineEditing" class="settings-form" @submit.prevent="saveMachine">
+                            <h2>{{ machineOriginalIp || 'New machine' }}</h2>
+                            <label>
+                                IP
+                                <input v-model="machineIp" required autocomplete="off" placeholder="192.168.0.10" />
+                            </label>
+                            <label>
+                                Name
+                                <input v-model="machineName" autocomplete="off" />
+                            </label>
+                            <label>
+                                Description
+                                <input v-model="machineDescription" autocomplete="off" />
+                            </label>
+                            <label>
+                                Environment
+                                <input v-model="machineEnv" autocomplete="off" placeholder="prod" />
+                            </label>
+                            <label>
+                                Category
+                                <input v-model="machineCategory" autocomplete="off" placeholder="kg" />
+                            </label>
+                            <label>
+                                Agent port
+                                <input v-model="machinePort" autocomplete="off" />
+                            </label>
+                            <div class="form-actions">
+                                <button v-if="can('user_cu')" type="submit" class="settings-button" :disabled="machineSaving">
+                                    {{ machineSaving ? 'Saving...' : 'Save' }}
+                                </button>
+                                <button
+                                    v-if="machineOriginalIp && can('user_delete')"
+                                    type="button"
+                                    class="settings-button settings-button--danger"
+                                    @click="removeMachine(machines.find((item) => item.ip === machineOriginalIp)!)"
+                                >
+                                    Delete
+                                </button>
+                                <button type="button" @click="machineEditing = false">Close</button>
+                            </div>
+                        </form>
                     </div>
                 </div>
             </div>
@@ -638,6 +839,12 @@ onMounted(reload)
 
 .user-row--current {
     border-color: #3d9a4a;
+}
+
+.machine-row .machine-desc {
+    grid-column: 1 / -1;
+    color: #1a1a1c;
+    font-size: 0.9rem;
 }
 
 .settings-form {

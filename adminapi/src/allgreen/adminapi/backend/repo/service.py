@@ -7,7 +7,7 @@ from src.mybootstrap_ioc_itskovichanton.ioc import bean
 
 from src.allgreen.adminapi.backend.entity.common import SearchServiceQuery, ServiceTeammate, Service
 from src.allgreen.adminapi.backend.repo.db import DB
-from src.allgreen.adminapi.backend.repo.schema import UserM, ServiceM, CountryM, ServiceCategoryM, \
+from src.allgreen.adminapi.backend.repo.schema import UserM, ServiceM, CategoryM, ServiceGroupM, \
     UserServiceRolesM
 
 
@@ -30,8 +30,8 @@ class ServiceRepo(Protocol):
 
 
 def _select_services(q: SearchServiceQuery):
-    return ServiceM.select(*ServiceM.get_short_fields(), ServiceCategoryM, CountryM) if q.short \
-        else ServiceM.select(ServiceM, ServiceCategoryM, CountryM)
+    return ServiceM.select(*ServiceM.get_short_fields(), ServiceGroupM, CategoryM) if q.short \
+        else ServiceM.select(ServiceM, ServiceGroupM, CategoryM)
 
 
 @bean
@@ -78,8 +78,8 @@ class ServiceRepoImpl(ServiceRepo):
     @to_real_entity
     def _search_services(self, q: SearchServiceQuery = None):
         r = _select_services(q)
-        r = (r.join(ServiceCategoryM, on=(ServiceCategoryM.id == ServiceM.category))
-             .join(CountryM, on=(CountryM.id == ServiceM.country)))
+        r = (r.join(ServiceGroupM, on=(ServiceGroupM.id == ServiceM.group))
+             .join(CategoryM, on=(CategoryM.id == ServiceM.category)))
 
         if not q:
             return r
@@ -93,18 +93,18 @@ class ServiceRepoImpl(ServiceRepo):
                     r = r.where(ServiceM.name << q.name)
                 else:
                     r = r.where(ServiceM.name == q.name)
-            if q.country_id:
-                r = r.where(CountryM.id == q.country_id)
             if q.category_id:
-                r = r.where(ServiceCategoryM.id == q.category_id)
+                r = r.where(CategoryM.id == q.category_id)
+            if q.group_id:
+                r = r.where(ServiceGroupM.id == q.group_id)
             if q.query:
                 query_upper = q.query.upper()
                 r = r.where(fn.Upper(ServiceM.name).contains(query_upper) |
                             fn.Upper(ServiceM.title).contains(query_upper) |
                             fn.Upper(ServiceM.description).contains(query_upper) |
-                            fn.Upper(CountryM.name).contains(query_upper) |
+                            fn.Upper(CategoryM.name).contains(query_upper) |
                             fn.Upper(ServiceM.tags).contains(query_upper) |
-                            fn.Upper(ServiceCategoryM.name).contains(query_upper))
+                            fn.Upper(ServiceGroupM.name).contains(query_upper))
 
         return r
 

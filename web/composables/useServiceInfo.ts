@@ -13,9 +13,10 @@ export type ServiceCardModel = {
     env: string
     serviceType: string
     author: string
+    group: string
     category: string
-    countryCode: string
-    countryName: string
+    categoryCode: string
+    categoryName: string
     port: string
     portStatus: string
     listening: boolean | null
@@ -63,8 +64,8 @@ export function toServiceCard(raw: DeployInfo, index: number): ServiceCardModel 
     const name = asText(raw.name) || asText(service?.name)
     const title = asText(service?.title) || name || 'Untitled'
     const description = asText(service?.description)
-    const countryCode = asText(service?.country?.strid).toLowerCase()
-    const countryName = asText(service?.country?.name)
+    const categoryCode = asText(service?.category?.strid).toLowerCase()
+    const categoryName = asText(service?.category?.name)
     const portStatus = asText(raw.port_status)
     const url = asText(raw.internal_url) || asText(raw.url)
     const texts: string[] = []
@@ -81,9 +82,10 @@ export function toServiceCard(raw: DeployInfo, index: number): ServiceCardModel 
         env: asText(raw.env),
         serviceType: asText(raw.service_type),
         author: asText(raw.author),
+        group: asText(service?.group?.name),
         category: asText(service?.category?.name),
-        countryCode,
-        countryName,
+        categoryCode,
+        categoryName,
         port: asText(raw.port),
         portStatus,
         listening: isPortListening(portStatus),

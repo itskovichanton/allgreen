@@ -19,8 +19,8 @@ class AuditMsg:
 @dataclass
 class SearchServiceQuery:
     query: str = None
+    group_id: int = None
     category_id: int = None
-    country_id: int = None
     name: str | list | set = None
     id: int = None
     limit: int = None
@@ -28,7 +28,7 @@ class SearchServiceQuery:
 
 
 @dataclass
-class ServiceCategory:
+class ServiceGroup:
     id: int = None
     name: str = None
 
@@ -46,7 +46,7 @@ class UserStatus:
 
 
 @dataclass
-class Country:
+class Category:
     id: int = None
     name: str = None
     strid: str = None
@@ -63,8 +63,8 @@ class Service:
     id: int = None
     name: str = None
     title: str = None
-    category: ServiceCategory = None
-    country: Country = None
+    group: ServiceGroup = None
+    category: Category = None
     created_at: datetime = None
     description: str = None
     gitlab_url: str = None
@@ -77,8 +77,8 @@ class Service:
 
 @dataclass
 class Commons:
-    service_categories: list[ServiceCategory] = None
-    countries: list[Country] = None
+    service_groups: list[ServiceGroup] = None
+    categories: list[Category] = None
     user_statuses: list[UserStatus] = None
     user_permissions: list[UserPermission] = None
 
@@ -136,7 +136,7 @@ class Machine:
     env: str = None
     description: str = None
     info: MachineInfo = None
-    country: str = None
+    category: str = None
 
 
 @dataclass
@@ -156,7 +156,7 @@ class Machine:
     env: str = None
     description: str = None
     info: MachineInfo = None
-    country: str = None
+    category: str = None
 
 
 @dataclass

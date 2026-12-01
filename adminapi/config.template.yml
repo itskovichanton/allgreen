@@ -18,6 +18,7 @@ pgdb:
   user: allgreen
   password: change-me
   database: allgreen_admin
+  service_database: allgreen
 
 redis:
   host: localhost

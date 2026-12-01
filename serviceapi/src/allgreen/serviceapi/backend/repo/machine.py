@@ -33,8 +33,8 @@ class MachineRepoImpl(MachineRepo):
         if filter:
             if filter.env:
                 m = m.where(MachineM.env == filter.env)
-            if filter.country:
-                m = m.where(MachineM.country == filter.country)
+            if filter.category:
+                m = m.where(MachineM.category == filter.category)
             if filter.ip:
                 ips = [filter.ip] if isinstance(filter.ip, str) else filter.ip
                 m = m.where(MachineM.ip << ips)

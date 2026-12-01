@@ -414,7 +414,7 @@ class HealthcheckUseCase:
 
             affected_urls = {_prepare_url(a, deploy.machine.ip) for a in _normalize_urls(affected_urls)}
             affected_machines = list(
-                self.list_machines_uc.find(use_cache=True, filter=Machine(country=deploy.machine.country)).keys())
+                self.list_machines_uc.find(use_cache=True, filter=Machine(category=deploy.machine.category)).keys())
             affected_urls = [a for a in affected_urls if _parse_host(a) in affected_machines]
 
             for url in affected_urls:

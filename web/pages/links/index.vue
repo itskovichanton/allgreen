@@ -18,7 +18,7 @@ const SHOW_REDIS_KEY = 'links-show-redis'
 
 const { graph, selectedIds, positions, isLoading, hasLoadError, load, setSelectedIds, setPositions } = useServiceLinks()
 const searchQuery = ref('')
-const selectedCountries = ref<string[]>([])
+const selectedCategories = ref<string[]>([])
 const layoutEpoch = ref(0)
 const arrangeEpoch = ref(0)
 const edgeStyle = ref<'angular' | 'straight'>('angular')
@@ -84,12 +84,12 @@ const deploys = computed(() => {
         .sort((a, b) => a.title.localeCompare(b.title, 'ru') || a.address.localeCompare(b.address))
 })
 
-const countries = computed(() => {
+const categories = computed(() => {
     const map = new Map<string, string>()
     for (const node of deploys.value) {
-        const code = node.country_code?.trim().toLowerCase() ?? ''
+        const code = node.category_code?.trim().toLowerCase() ?? ''
         if (!code || map.has(code)) continue
-        map.set(code, node.country_name || code)
+        map.set(code, node.category_name || code)
     }
     return [...map.entries()]
         .map(([code, name]) => ({ code, name, src: FLAG_SRC[code] ?? '' }))
@@ -101,19 +101,19 @@ function flagSrc(code: string | undefined): string {
     return FLAG_SRC[key] ?? ''
 }
 
-function toggleCountry(code: string) {
-    const selected = new Set(selectedCountries.value)
+function toggleCategory(code: string) {
+    const selected = new Set(selectedCategories.value)
     if (selected.has(code)) selected.delete(code)
     else selected.add(code)
-    selectedCountries.value = [...selected]
+    selectedCategories.value = [...selected]
 }
 
 const filteredDeploys = computed(() => {
     const query = searchQuery.value.trim().toLowerCase()
-    const countries = new Set(selectedCountries.value)
+    const categories = new Set(selectedCategories.value)
     return deploys.value.filter((node) => {
-        const code = node.country_code?.trim().toLowerCase() ?? ''
-        if (countries.size > 0 && !countries.has(code)) return false
+        const code = node.category_code?.trim().toLowerCase() ?? ''
+        if (categories.size > 0 && !categories.has(code)) return false
         if (!query) return true
         const haystack = `${node.title}\n${node.service_name ?? ''}\n${node.env ?? ''}\n${node.address}`.toLowerCase()
         return haystack.includes(query)
@@ -192,19 +192,19 @@ onUnmounted(() => {
                     </span>
                 </div>
                 <h2 class="section">Services</h2>
-                <div v-if="countries.length" class="countries" role="group" aria-label="Countries">
+                <div v-if="categories.length" class="categories" role="group" aria-label="Categories">
                     <button
-                        v-for="country in countries"
-                        :key="country.code"
+                        v-for="category in categories"
+                        :key="category.code"
                         type="button"
-                        class="country-btn"
-                        :class="{ 'country-btn--on': selectedCountries.includes(country.code) }"
-                        :aria-pressed="selectedCountries.includes(country.code)"
-                        :title="country.name"
-                        @click="toggleCountry(country.code)"
+                        class="category-btn"
+                        :class="{ 'category-btn--on': selectedCategories.includes(category.code) }"
+                        :aria-pressed="selectedCategories.includes(category.code)"
+                        :title="category.name"
+                        @click="toggleCategory(category.code)"
                     >
-                        <img v-if="country.src" :src="country.src" :alt="country.name" />
-                        <span v-else class="country-code">{{ country.code }}</span>
+                        <img v-if="category.src" :src="category.src" :alt="category.name" />
+                        <span v-else class="category-code">{{ category.code }}</span>
                     </button>
                 </div>
                 <input
@@ -227,10 +227,10 @@ onUnmounted(() => {
                                 @change="toggleDeploy(deploy.id, ($event.target as HTMLInputElement).checked)"
                             />
                             <img
-                                v-if="flagSrc(deploy.country_code)"
+                                v-if="flagSrc(deploy.category_code)"
                                 class="deploy-flag"
-                                :src="flagSrc(deploy.country_code)"
-                                :alt="deploy.country_name || deploy.country_code"
+                                :src="flagSrc(deploy.category_code)"
+                                :alt="deploy.category_name || deploy.category_code"
                             />
                             <span class="deploy-text">
                                 <span class="deploy-title">
@@ -510,14 +510,14 @@ onUnmounted(() => {
     color: var(--gray);
 }
 
-.countries {
+.categories {
     display: flex;
     flex-wrap: wrap;
     gap: 0.35rem;
     margin: 0 0.15rem 0.65rem;
 }
 
-.country-btn {
+.category-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -531,7 +531,7 @@ onUnmounted(() => {
     cursor: pointer;
 }
 
-.country-btn img {
+.category-btn img {
     width: 1.2rem;
     height: 0.85rem;
     object-fit: cover;
@@ -539,14 +539,14 @@ onUnmounted(() => {
     pointer-events: none;
 }
 
-.country-code {
+.category-code {
     font-size: 0.62rem;
     font-weight: 400;
     letter-spacing: 0.03em;
     text-transform: uppercase;
 }
 
-.country-btn--on {
+.category-btn--on {
     background: rgba(0, 0, 0, 0.06);
     box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.2);
     border-color: rgba(0, 0, 0, 0.22);

@@ -65,7 +65,7 @@ class ListDeploysUseCaseImpl(ListDeploysUseCase):
                 if machine:
                     machine = machine[machine_ip]
             if not machine:
-                machine = Machine(ip=machine_ip, name="Unknown machine", country="kg")
+                machine = Machine(ip=machine_ip, name="Unknown machine", category="kg")
             deploy = Deploy(systemd_name=systemd_unit, machine=machine)
             deploy.prepare()
 
@@ -85,7 +85,7 @@ class ListDeploysUseCaseImpl(ListDeploysUseCase):
                 #     return []
                 # if m.ip == '172.20.200.40':
                 #     return []
-                # if m.country == "kg":  # for local tests
+                # if m.category == "kg":  # for local tests
                 #     return []
                 # if m.ip != '10.60.0.49':
                 #     return []
@@ -101,7 +101,7 @@ class ListDeploysUseCaseImpl(ListDeploysUseCase):
 
         ips = [filter.machine.ip] if (filter.machine and filter.machine.ip) else None
         machines = self.machine_repo.list(Machine(env=filter.env, ip=ips,
-                                                  country=filter.machine.country if filter.machine else None))
+                                                  category=filter.machine.category if filter.machine else None))
         for machine, deploys in calc_parallel(machines, _get_deploys).items():
             if filter.systemd_name:
                 deploys = [d for d in deploys if d.systemd_name == filter.systemd_name]

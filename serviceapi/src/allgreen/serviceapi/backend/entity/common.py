@@ -130,7 +130,7 @@ class Machine:
     env: str = None
     description: str = None
     info: MachineInfo = None
-    country: str = None
+    category: str = None
     agent_port: int = 4001
 
 

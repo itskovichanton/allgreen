@@ -23,7 +23,7 @@ const PAGE_SIZE = 20
 
 const searchQuery = ref('')
 const debouncedSearchQuery = ref('')
-const selectedCountries = ref<string[]>([])
+const selectedCategories = ref<string[]>([])
 const page = ref(1)
 let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -34,38 +34,38 @@ watch(searchQuery, (value) => {
     }, 300)
 })
 
-const countries = computed(() => {
+const categories = computed(() => {
     const map = new Map<string, string>()
     for (const item of items.value) {
-        const code = item.countryCode.trim().toLowerCase()
+        const code = item.categoryCode.trim().toLowerCase()
         if (!code || map.has(code)) continue
-        map.set(code, item.countryName || code)
+        map.set(code, item.categoryName || code)
     }
     return [...map.entries()]
         .map(([code, name]) => ({ code, name, src: FLAG_SRC[code] ?? '' }))
         .sort((a, b) => a.name.localeCompare(b.name, 'ru'))
 })
 
-function toggleCountry(code: string) {
-    const selected = new Set(selectedCountries.value)
+function toggleCategory(code: string) {
+    const selected = new Set(selectedCategories.value)
     if (selected.has(code)) selected.delete(code)
     else selected.add(code)
-    selectedCountries.value = [...selected]
+    selectedCategories.value = [...selected]
 }
 
 const filteredItems = computed(() => {
-    const selected = new Set(selectedCountries.value)
+    const selected = new Set(selectedCategories.value)
     const query = debouncedSearchQuery.value.trim().toLowerCase()
     const words = query ? query.split(/\s+/).filter(Boolean) : []
     return items.value.filter((item) => {
-        if (selected.size > 0 && !selected.has(item.countryCode.trim().toLowerCase())) return false
+        if (selected.size > 0 && !selected.has(item.categoryCode.trim().toLowerCase())) return false
         return words.every((word) => item.searchText.includes(word))
     })
 })
 
 const pageCount = computed(() => Math.max(1, Math.ceil(filteredItems.value.length / PAGE_SIZE)))
 
-watch([debouncedSearchQuery, selectedCountries], () => {
+watch([debouncedSearchQuery, selectedCategories], () => {
     page.value = 1
 })
 
@@ -95,7 +95,7 @@ watchEffect(() => {
 
 const emptyText = computed(() => {
     if (items.value.length === 0 && (isLoading.value || isRefreshing.value)) return 'Loading...'
-    if (debouncedSearchQuery.value.trim() || selectedCountries.value.length > 0) return 'Nothing found'
+    if (debouncedSearchQuery.value.trim() || selectedCategories.value.length > 0) return 'Nothing found'
     return 'No services found'
 })
 
@@ -130,25 +130,25 @@ onUnmounted(() => {
                     v-model="searchQuery"
                     type="search"
                     class="search-input"
-                    placeholder="Search by name, description, country..."
+                    placeholder="Search by name, description, category..."
                     autocomplete="off"
                     aria-label="Search services"
                 />
             </div>
             <div class="search-tools">
-                <div v-if="countries.length" class="countries" role="group" aria-label="Countries">
+                <div v-if="categories.length" class="categories" role="group" aria-label="Categories">
                     <button
-                        v-for="country in countries"
-                        :key="country.code"
+                        v-for="category in categories"
+                        :key="category.code"
                         type="button"
-                        class="country-btn"
-                        :class="{ 'country-btn--on': selectedCountries.includes(country.code) }"
-                        :aria-pressed="selectedCountries.includes(country.code)"
-                        :title="country.name"
-                        @click="toggleCountry(country.code)"
+                        class="category-btn"
+                        :class="{ 'category-btn--on': selectedCategories.includes(category.code) }"
+                        :aria-pressed="selectedCategories.includes(category.code)"
+                        :title="category.name"
+                        @click="toggleCategory(category.code)"
                     >
-                        <img v-if="country.src" :src="country.src" :alt="country.name" />
-                        <span v-else class="country-code">{{ country.code }}</span>
+                        <img v-if="category.src" :src="category.src" :alt="category.name" />
+                        <span v-else class="category-code">{{ category.code }}</span>
                     </button>
                 </div>
                 <button
@@ -270,14 +270,14 @@ onUnmounted(() => {
     margin-left: auto;
 }
 
-.countries {
+.categories {
     display: flex;
     align-items: center;
     gap: 0.35rem;
     flex: 0 0 auto;
 }
 
-.country-btn {
+.category-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -291,7 +291,7 @@ onUnmounted(() => {
     cursor: pointer;
 }
 
-.country-btn img {
+.category-btn img {
     width: 1.35rem;
     height: 0.95rem;
     object-fit: cover;
@@ -299,7 +299,7 @@ onUnmounted(() => {
     pointer-events: none;
 }
 
-.country-code {
+.category-code {
     font-size: 0.65rem;
     font-weight: 400;
     letter-spacing: 0.03em;
@@ -307,7 +307,7 @@ onUnmounted(() => {
     color: var(--dark);
 }
 
-.country-btn--on {
+.category-btn--on {
     background: rgba(0, 0, 0, 0.06);
     box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.2);
     border-color: rgba(0, 0, 0, 0.22);

@@ -52,7 +52,7 @@ _checkers = {
 @dataclass
 class _Config:
     update_interval_min = 10
-    countries: list[str] = field(default_factory=lambda: ["kg", "ru", "az"])
+    categories: list[str] = field(default_factory=lambda: ["kg", "ru", "az"])
 
 
 def _calc_checkers(action):
@@ -87,7 +87,7 @@ class DeployControlPanel:
         args = value["args"]
         match action:
             case "refresh_menu":
-                await self._update_for_country(args["country"])
+                await self._update_for_category(args["category"])
             case "set_action":
                 self._set_current_action(args, update.effective_user.username,
                                          update.effective_message.message_thread_id)
@@ -101,31 +101,31 @@ class DeployControlPanel:
         # asyncio.set_event_loop(_event_loop)
         _event_loop.run_until_complete(self._update())
 
-    async def _update_for_country(self, country):
+    async def _update_for_category(self, category):
 
         try:
-            print(f"_update_for_country for {country}")
-            deploys = self.paas.find_deploys(Deploy(env="prod", machine=Machine(country=country)),
+            print(f"_update_for_category for {category}")
+            deploys = self.paas.find_deploys(Deploy(env="prod", machine=Machine(category=category)),
                                              with_machines=True).deploys
             deploys = [d for d in deploys if d.env == "prod" and (d.name not in _paas_services)]
-            print(f"_update_for_country for {country} = {len(deploys)}")
+            print(f"_update_for_category for {category} = {len(deploys)}")
 
             if deploys:
                 await self.tg.send_msg(
-                    thread=country,
-                    text=f"Service control in {country.upper()} (as of {datetime.datetime.now()})",
-                    reply_markup=self._create_deploys_keyboard(deploys, country),
-                    key=f"control-panel:{country}",
+                    thread=category,
+                    text=f"Service control in {category.upper()} (as of {datetime.datetime.now()})",
+                    reply_markup=self._create_deploys_keyboard(deploys, category),
+                    key=f"control-panel:{category}",
                     ttl_sec=30e6
                 )
 
         except BaseException as ex:
-            await self.tg.send_error(ex, country)
+            await self.tg.send_error(ex, category)
 
     async def _update(self):
         while True:
-            for country in self.cfg.countries:
-                await self._update_for_country(country)
+            for category in self.cfg.categories:
+                await self._update_for_category(category)
             await sleep(self.cfg.update_interval_min * 60)
 
     def _create_set_action_button(self, caption, action, **kwargs):
@@ -135,7 +135,7 @@ class DeployControlPanel:
         return InlineKeyboardButton(caption,
                                     callback_data=self.tg.register_callback_data(action=action, args=kwargs))
 
-    def _create_deploys_keyboard(self, deploys: list[Deploy], country):
+    def _create_deploys_keyboard(self, deploys: list[Deploy], category):
         keyboard = []
 
         # Main buttons
@@ -153,7 +153,7 @@ class DeployControlPanel:
         keyboard.append([
             self._create_set_action_button("⏹️ Stop", "stop"),
             self._create_set_action_button("♻️ Restart", "restart"),
-            self._create_exec_action_button("🔄 Refresh", "refresh_menu", country=country),
+            self._create_exec_action_button("🔄 Refresh", "refresh_menu", category=category),
         ])
         keyboard.append([
             self._create_set_action_button("🌿 Health", "health_all"),
@@ -198,7 +198,7 @@ class DeployControlPanel:
         if not s:
             return
 
-        category = s['country']['name'] if (s and s['country']) else "❔"
+        category = s['category']['name'] if (s and s['category']) else "❔"
         msg = f"""
 ℹ️ Service info: {s['title'] or s['name']}
 
@@ -272,7 +272,7 @@ class DeployControlPanel:
             return
 
         await self.tg.send_msg(_get_machine_msg(m), thread=thread_id,
-                               key=f"_send_machine_health:{m.ip}:{m.country}",
+                               key=f"_send_machine_health:{m.ip}:{m.category}",
                                ttl_sec=30)
 
     async def _send_deploy_problems_by_syslog(self, thread_id, m: Machine, d: Deploy):
@@ -284,5 +284,5 @@ class DeployControlPanel:
 """
 
         await self.tg.send_msg(msg, thread=thread_id,
-                               key=f"_send_deploy_problems_by_syslog:{m.ip}:{m.country}",
+                               key=f"_send_deploy_problems_by_syslog:{m.ip}:{m.category}",
                                ttl_sec=30)

@@ -28,5 +28,5 @@ class SearchServicesUseCaseImpl(SearchServicesUseCase):
         for service in services:
             if service.tags:
                 service.tags = [s.strip() for s in service.tags.split(",")]
-        services.sort(key=lambda s: s.country.name + s.title)
+        services.sort(key=lambda s: ((s.category.name if s.category else "") + (s.title or "")))
         return services

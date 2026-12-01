@@ -1,12 +1,12 @@
-export type DeployCountry = {
+export type DeployGroup = {
     id?: number
     name?: string
-    strid?: string
 }
 
 export type DeployCategory = {
     id?: number
     name?: string
+    strid?: string
 }
 
 export type ServiceTeamAccount = {
@@ -29,8 +29,8 @@ export type DeployService = {
     name?: string
     title?: string
     description?: string
+    group?: DeployGroup | null
     category?: DeployCategory | null
-    country?: DeployCountry | null
     gitlab_url?: string
     gitlab_project_id?: number
     created_at?: string

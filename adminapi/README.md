@@ -1,6 +1,6 @@
 # adminapi
 
-Catalog and entry API for the Allgreen web UI. Services, countries, users, permissions, and PIN login live in Postgres (`allgreen_admin`). Deploy search and restart/stop are checked here and executed by serviceapi.
+Catalog and entry API for the Allgreen web UI. Services, categories, users, permissions, and PIN login live in Postgres (`allgreen_admin`). Deploy search and restart/stop are checked here and executed by serviceapi.
 
 Author: [Anton Itskovich](https://github.com/itskovichanton/)
 
@@ -20,7 +20,7 @@ Default port is **8082**.
 | POST | `/service/search` | Catalog search |
 | GET | `/service/team` | People on a service |
 | GET | `/machine/team` | People on a machine |
-| GET | `/commons` | Categories, countries, permissions |
+| GET | `/commons` | Service groups, categories, permissions |
 | POST | `/deploy/search` | Deploys, via serviceapi |
 | GET | `/deploy/{action}` | Restart or stop, via serviceapi |
 | GET | `/user` | One user |

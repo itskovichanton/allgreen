@@ -156,7 +156,7 @@ class Alerts:
                                key=key,
                                level=level,
                                message=f"Report:\n{trim_string(message, limit=2000)}\n{machine_title}".strip(),
-                               thread=deploy.machine.country,
+                               thread=deploy.machine.category,
                                recipients=_get_recipients(teammates)),
                          )
         self._last_pushed_keys.set(key, datetime.datetime.now().isoformat())
@@ -197,7 +197,7 @@ class Alerts:
         if not self.enabled:
             return
         self.send_to_machine_team(subject=f"Machine {machine.ip} healthcheck reported poor health",
-                                  thread=machine.country,
+                                  thread=machine.category,
                                   message=f"Symptoms: {symptoms}\n"
                                           f"{_get_machine_msg(machine)}\n"
                                           f"{_get_cpu_recommendations(machine.info.cpu.full_info if machine.info.cpu else None)}\n\n"
@@ -207,7 +207,7 @@ class Alerts:
 
     def _on_machine_healthcheck_fixed(self, machine: Machine):
         self.send_to_machine_team(subject=f"Machine {machine.ip} healthcheck returned to normal",
-                                  thread=machine.country,
+                                  thread=machine.category,
                                   message=_get_machine_msg(machine),
                                   ip=machine.ip,
                                   level=1)

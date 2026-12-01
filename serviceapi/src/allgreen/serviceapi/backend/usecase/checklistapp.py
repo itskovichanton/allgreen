@@ -78,7 +78,7 @@ class Item:
     id: int | str
     name: str
     message: str
-    country: str
+    category: str
     hasError: bool = False
     ttl: datetime.timedelta = None
     updatedAt: datetime.datetime = None
@@ -105,7 +105,7 @@ checker_desc = {
     "_cert_expiration": "Certificate expiration",
 }
 
-countries = {
+categories = {
     "ru": "RU",
     "kg": "KG",
     "kz": "KZ",
@@ -121,8 +121,8 @@ def _get_checker_desc(checker):
     return checker_desc.get(checker) or checker
 
 
-def _get_country(country):
-    return countries.get(country) or country
+def _get_category(category):
+    return categories.get(category) or category
 
 
 @bean(paas_host="paas.url")
@@ -174,7 +174,7 @@ class CheckListAppBackendUseCase:
 
     def _on_deploy_healthcheck_bad(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
         self._push(
-            Item(country=deploy.machine.country, name=f"⚙️ {deploy.name}",
+            Item(category=deploy.machine.category, name=f"⚙️ {deploy.name}",
                  hasError=True,
                  message=f"{json.dumps(healthcheck_result.result)}\n\nMachine: {deploy.machine.ip} ({deploy.machine.name})",
                  id=f"deploy-healthcheck:{deploy.systemd_name}-hc"),
@@ -182,20 +182,20 @@ class CheckListAppBackendUseCase:
 
     def _on_deploy_healthcheck_fixed(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
         self._push(
-            Item(country=deploy.machine.country, name=f"⚙️ {deploy.name}",
+            Item(category=deploy.machine.category, name=f"⚙️ {deploy.name}",
                  hasError=False,
                  message=f"{json.dumps(healthcheck_result)}\n\nMachine: {deploy.machine.ip} ({deploy.machine.name})",
                  id=f"deploy-healthcheck:{deploy.systemd_name}-hc"),
         )
 
     def _push_machine_info(self, machine: Machine, message, has_error):
-        self._push(Item(country=machine.country, name=f"🖥  Machine {machine.ip} - [{machine.name}]",
+        self._push(Item(category=machine.category, name=f"🖥  Machine {machine.ip} - [{machine.name}]",
                         hasError=has_error, message=message, id=f"machine-healthcheck:{machine.ip}"))
 
     def _push_deploy_info(self, deploy: Deploy, message, has_error, checker=""):
         self._push(
-            Item(country=deploy.machine.country,
-                 name=f"⚙️ {deploy.name}-{deploy.machine.country} - [{_get_checker_desc(checker)}]",
+            Item(category=deploy.machine.category,
+                 name=f"⚙️ {deploy.name}-{deploy.machine.category} - [{_get_checker_desc(checker)}]",
                  hasError=has_error,
                  message=f"{message}\n\nMachine: {deploy.machine.ip} ({deploy.machine.name})",
                  id=f"deploy-healthcheck:{deploy.systemd_name}-{checker}"),

@@ -256,21 +256,21 @@ export function useServiceLinks() {
 
     function applyCatalog(services: unknown) {
         if (!Array.isArray(services)) return
-        const byName = new Map<string, { title: string; description: string; countryCode: string; countryName: string }>()
+        const byName = new Map<string, { title: string; description: string; categoryCode: string; categoryName: string }>()
         for (const item of services) {
             if (!item || typeof item !== 'object') continue
             const record = item as Record<string, unknown>
             const name = typeof record.name === 'string' ? record.name.trim() : ''
             const alias = typeof record.deploy_name === 'string' ? record.deploy_name.trim() : ''
             if (!name && !alias) continue
-            const country = record.country && typeof record.country === 'object'
-                ? record.country as Record<string, unknown>
+            const category = record.category && typeof record.category === 'object'
+                ? record.category as Record<string, unknown>
                 : {}
             const info = {
                 title: typeof record.title === 'string' ? record.title.trim() : '',
                 description: typeof record.description === 'string' ? record.description.trim() : '',
-                countryCode: typeof country.strid === 'string' ? country.strid.trim().toLowerCase() : '',
-                countryName: typeof country.name === 'string' ? country.name.trim() : '',
+                categoryCode: typeof category.strid === 'string' ? category.strid.trim().toLowerCase() : '',
+                categoryName: typeof category.name === 'string' ? category.name.trim() : '',
             }
             for (const key of [name, alias]) {
                 if (key) byName.set(key.toLowerCase(), info)
@@ -286,8 +286,8 @@ export function useServiceLinks() {
                     ...node,
                     title: info.title || node.title,
                     description: info.description || node.description,
-                    country_code: info.countryCode || node.country_code,
-                    country_name: info.countryName || node.country_name,
+                    category_code: info.categoryCode || node.category_code,
+                    category_name: info.categoryName || node.category_name,
                 }
             }),
         }

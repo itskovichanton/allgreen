@@ -106,24 +106,12 @@ Do this on every Linux machine with systemd that will run deploys. The control-p
 The agent files are not inside the Docker images. On that machine:
 
 ```bash
-apt-get update
-apt-get install -y curl git python3
-```
-
-Install [shell2http](https://github.com/msoap/shell2http/releases): download the binary for this architecture, put it on `PATH`, and mark it executable. For example:
-
-```bash
-install -m 755 shell2http /usr/local/bin/shell2http
-shell2http -version
-```
-
-Then:
-
-```bash
 git clone --depth 1 https://github.com/itskovichanton/allgreen.git
 cd allgreen/agent
 sudo ./install.sh
 ```
+
+The installer downloads [shell2http](https://github.com/msoap/shell2http/releases) for this machine and puts it in `/usr/local/bin`. It also installs `curl` and `python3` when they are missing and apt, dnf, or yum is available.
 
 The installer asks four things. Press Enter to accept the suggestion.
 

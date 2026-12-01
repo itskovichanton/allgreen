@@ -17,7 +17,7 @@ sudo ./install.sh
 The installer walks through these steps:
 
 1. Checks that you are root and that systemd is available.
-2. Waits until `shell2http` is on `PATH`. Install a release from https://github.com/msoap/shell2http/releases if it is missing, then press Enter.
+2. Downloads [shell2http](https://github.com/msoap/shell2http/releases) for this CPU and installs it to `/usr/local/bin` when it is not already on `PATH`. Checks the published SHA-256 first. Installs `curl` and `python3` with apt, dnf, or yum when they are missing.
 3. Asks where to copy the files. Press Enter for `/opt/allgreen-agent`.
 4. Asks for the HTTP port. Press Enter for `4001`. If that port is already taken, it says so and asks for another.
 5. Asks for the basic-auth username (`agent`) and password. The password must be the control plane `ALLGREEN_PASSWORD`. Leave the password empty to generate one; the installer prints it.

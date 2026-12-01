@@ -5,11 +5,12 @@ const props = defineProps<{
     item: ServiceCardModel
 }>()
 
-const flag = computed(() => flagEmoji(props.item.countryCode))
+const flag = computed(() => flagEmoji(props.item.categoryCode))
 
 const authorLine = computed(() => {
     const parts: string[] = []
     if (props.item.author) parts.push(`author: ${props.item.author}`)
+    if (props.item.group) parts.push(`group: ${props.item.group}`)
     if (props.item.category) parts.push(`category: ${props.item.category}`)
     return parts.join(', ')
 })
@@ -85,7 +86,11 @@ function flagEmoji(code: string): string {
                 </svg>
                 <span>{{ authorLine }}</span>
             </p>
-            <p v-else-if="item.category" class="card-meta">category: {{ item.category }}</p>
+            <p v-else-if="item.group || item.category" class="card-meta">
+                <span v-if="item.group">group: {{ item.group }}</span>
+                <span v-if="item.group && item.category">, </span>
+                <span v-if="item.category">category: {{ item.category }}</span>
+            </p>
         </div>
 
         <div class="card-port">
