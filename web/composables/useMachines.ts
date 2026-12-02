@@ -167,6 +167,46 @@ export function formatLoad(load: MachineLoad | undefined): string {
     return parts.join('  ')
 }
 
+const MACHINES_CACHE_KEY = 'allgreen-machines-list'
+
+function readMachinesCache(): MachineCard[] {
+    if (!import.meta.client) return []
+    try {
+        const raw = sessionStorage.getItem(MACHINES_CACHE_KEY)
+        if (!raw) return []
+        const parsed = JSON.parse(raw) as unknown
+        if (!Array.isArray(parsed)) return []
+        return parsed.map(toMachineCard).filter((item): item is MachineCard => !!item)
+    } catch {
+        return []
+    }
+}
+
+function writeMachinesCache(items: MachineCard[]) {
+    if (!import.meta.client) return
+    try {
+        sessionStorage.setItem(MACHINES_CACHE_KEY, JSON.stringify(items))
+    } catch {
+        /* quota or private mode — the list stays in memory */
+    }
+}
+
+const machines = ref<MachineCard[]>(readMachinesCache())
+
+function storeMachines(next: MachineCard[]) {
+    machines.value = next
+    writeMachinesCache(next)
+}
+
+/** Keep the last server picture, replacing one row when its address changes. */
+export function rememberMachine(card: MachineCard, previousIp = card.ip) {
+    const list = machines.value.slice()
+    const index = list.findIndex((item) => item.ip === previousIp || item.ip === card.ip)
+    if (index >= 0) list[index] = card
+    else list.push(card)
+    storeMachines(list)
+}
+
 export function useMachines() {
     const { fetchAdmin } = useAdminApi()
     const { logout } = useAuth()
@@ -197,8 +237,15 @@ export function useMachines() {
             body: JSON.stringify(ip ? { ip } : {}),
         })
         const payload = await readPayload(response)
-        const rows = Array.isArray(payload) ? payload : []
-        return rows.map(toMachineCard).filter((item): item is MachineCard => !!item)
+        const rows = (Array.isArray(payload) ? payload : [])
+            .map(toMachineCard)
+            .filter((item): item is MachineCard => !!item)
+        if (ip) {
+            if (rows[0]) rememberMachine(rows[0], ip)
+        } else {
+            storeMachines(rows)
+        }
+        return rows
     }
 
     async function reboot(ip: string): Promise<string> {
@@ -232,5 +279,5 @@ export function useMachines() {
         await readPayload(response)
     }
 
-    return { loadMachines, reboot, saveMachine, showRequestFailed }
+    return { machines, loadMachines, reboot, saveMachine, showRequestFailed }
 }

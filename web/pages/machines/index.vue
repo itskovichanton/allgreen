@@ -10,11 +10,10 @@ const FLAG_SRC: Record<string, string> = {
     ru: '/flags/ru.png',
 }
 
-const { loadMachines, showRequestFailed } = useMachines()
+const { machines: items, loadMachines, showRequestFailed } = useMachines()
 const { canSettings } = useAccess()
 
-const items = ref<MachineCard[]>([])
-const isLoading = ref(true)
+const isLoading = ref(items.value.length === 0)
 const isRefreshing = ref(false)
 const hasLoadError = ref(false)
 const searchQuery = ref('')
@@ -86,8 +85,8 @@ onBeforeUnmount(() => {
         <p class="lead">Hosts the agent can see: who runs them, how full they are, and whether the agent answers.</p>
         <input v-model="searchQuery" class="search" type="search" placeholder="Search name, address, team, or description">
 
-        <p v-if="isLoading" class="note">Loading machines…</p>
-        <p v-else-if="hasLoadError" class="note">Machine list did not load.</p>
+        <p v-if="isLoading && !items.length" class="note">Loading machines…</p>
+        <p v-else-if="hasLoadError && !items.length" class="note">Machine list did not load.</p>
         <p v-else-if="!visible.length" class="note">No machines match.</p>
 
         <div v-else class="grid">

@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { formatKb, formatLoad, formatUptime, usedPercent, type MachineCard } from '~/composables/useMachines'
+import { formatKb, formatLoad, formatUptime, rememberMachine, usedPercent, type MachineCard } from '~/composables/useMachines'
 
 const route = useRoute()
 const router = useRouter()
 const { can } = useAccess()
-const { loadMachines, reboot, saveMachine, showRequestFailed } = useMachines()
+const { machines, loadMachines, reboot, saveMachine, showRequestFailed } = useMachines()
 
 const FLAG_SRC: Record<string, string> = {
     az: '/flags/az.svg',
@@ -13,8 +13,12 @@ const FLAG_SRC: Record<string, string> = {
     ru: '/flags/ru.png',
 }
 
-const machine = ref<MachineCard | null>(null)
-const isLoading = ref(true)
+function machineFromCache(address: string): MachineCard | null {
+    return machines.value.find((item) => item.ip === address) ?? null
+}
+
+const machine = ref<MachineCard | null>(machineFromCache(decodeURIComponent(String(route.params.ip || ''))))
+const isLoading = ref(!machine.value)
 const hasLoadError = ref(false)
 const rebooting = ref(false)
 const actionNote = ref('')
@@ -65,13 +69,16 @@ function middleEllipsis(text: string, max = 200): string {
 }
 
 async function load() {
-    hasLoadError.value = false
     try {
         const rows = await loadMachines(ip.value)
-        machine.value = rows[0] ?? null
-        if (!machine.value) hasLoadError.value = true
+        if (rows[0]) {
+            machine.value = rows[0]
+            hasLoadError.value = false
+        } else if (!machine.value) {
+            hasLoadError.value = true
+        }
     } catch {
-        hasLoadError.value = true
+        if (!machine.value) hasLoadError.value = true
     } finally {
         isLoading.value = false
     }
@@ -134,6 +141,19 @@ async function commitSave() {
     const current = machine.value
     if (!current || saving.value) return
     const nextIp = draftIp.value.trim()
+    const port = Number(draftPort.value.trim())
+    const previous = { ...current }
+    const optimistic: MachineCard = {
+        ...current,
+        ip: nextIp,
+        name: draftName.value.trim(),
+        description: draftDescription.value.trim(),
+        env: draftEnv.value.trim(),
+        category: draftCategory.value.trim(),
+        agent_port: Number.isFinite(port) ? port : null,
+    }
+    rememberMachine(optimistic, current.ip)
+    machine.value = optimistic
     saving.value = true
     if (dialog.value) dialog.value.busy = true
     try {
@@ -148,12 +168,14 @@ async function commitSave() {
         })
         editing.value = false
         dialog.value = null
-        if (nextIp !== current.ip) {
+        if (nextIp !== previous.ip) {
             await router.push(`/machines/${encodeURIComponent(nextIp)}`)
             return
         }
         await load()
     } catch (error) {
+        rememberMachine(previous, optimistic.ip)
+        machine.value = previous
         dialog.value = null
         if (!(error instanceof Error) || !error.message) showRequestFailed('Failed to save machine', error)
     } finally {
@@ -185,7 +207,10 @@ watch(ip, () => {
     editing.value = false
     processesOpen.value = false
     dialog.value = null
-    isLoading.value = true
+    const known = machineFromCache(ip.value)
+    machine.value = known
+    isLoading.value = !known
+    hasLoadError.value = false
     load()
 })
 
@@ -206,7 +231,7 @@ onBeforeUnmount(() => {
                 <MetaIcon name="arrow-left" />
                 All machines
             </NuxtLink>
-            <div v-if="machine && !isLoading" class="toolbar-actions">
+            <div v-if="machine" class="toolbar-actions">
                 <template v-if="editing">
                     <button type="button" class="tool-btn tool-btn--save" :disabled="saving" @click="requestSave">
                         <MetaIcon name="check" />
@@ -223,7 +248,7 @@ onBeforeUnmount(() => {
                 </button>
             </div>
         </div>
-        <p v-if="isLoading" class="note">Loading machine…</p>
+        <p v-if="isLoading && !machine" class="note">Loading machine…</p>
         <p v-else-if="hasLoadError || !machine" class="note">This machine is not in the catalog.</p>
         <div v-else class="layout">
             <section class="main">
