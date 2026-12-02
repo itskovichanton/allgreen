@@ -2,16 +2,20 @@ PYTHON ?= /Library/Frameworks/Python.framework/Versions/3.12/bin/python3
 FW ?= /Library/Frameworks/Python.framework/Versions/3.12/lib/python3.12/site-packages/src
 PACKAGES := mybootstrap_core_itskovichanton mybootstrap_ioc_itskovichanton mybootstrap_mvc_itskovichanton mybootstrap_mvc_fastapi_itskovichanton mybootstrap_pyauth_itskovichanton
 
-.PHONY: help config framework images up down logs ps dev-db web
+.PHONY: help config framework images up down logs ps dev-db web test test-unit test-integration test-ui
 
 help:
-	@echo "make config    write local config.yml files (localhost, demo password allgreen)"
-	@echo "make dev-db    start Postgres, Redis, and GlitchTip"
-	@echo "make web       Nuxt dev server on :3000"
-	@echo "make images    build Docker images (needs the local framework checkout)"
-	@echo "make up        build and start the full stack"
-	@echo "make down      stop the stack"
-	@echo "make logs      follow stack logs"
+	@echo "make config             write local config.yml files (localhost, demo password allgreen)"
+	@echo "make dev-db             start Postgres, Redis, and GlitchTip"
+	@echo "make web                Nuxt dev server on :3000"
+	@echo "make images             build Docker images (needs the local framework checkout)"
+	@echo "make up                 build and start the full stack"
+	@echo "make down               stop the stack"
+	@echo "make logs               follow stack logs"
+	@echo "make test-unit          unit tests, no network"
+	@echo "make test-integration   API tests against the running stack"
+	@echo "make test-ui            Selenium tests in Chrome"
+	@echo "make test               all three"
 
 config:
 	PGHOST=localhost PGPASSWORD=allgreen $(PYTHON) deploy/render_config.py serviceapi serviceapi/config.yml
@@ -60,3 +64,14 @@ dev-db:
 
 web:
 	cd web && npm install && npm run dev
+
+test-unit:
+	$(PYTHON) -m pytest tests/unit -m unit
+
+test-integration:
+	$(PYTHON) -m pytest tests/integration -m integration
+
+test-ui:
+	$(PYTHON) -m pytest tests/ui -m ui
+
+test: test-unit test-integration test-ui
