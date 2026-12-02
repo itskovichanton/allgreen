@@ -7,57 +7,13 @@ as well as through the screen, so a failed click still leaves the catalog as it 
 import uuid
 
 import pytest
-from selenium import webdriver
-from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
-from selenium.webdriver.support.ui import WebDriverWait
 
-from tests.conftest import WEB, Api, _claims, _pin_from_database
+from tests.conftest import WEB
+from tests.ui.conftest import wait as _wait
 
 pytestmark = pytest.mark.ui
-
-
-@pytest.fixture
-def browser():
-    options = Options()
-    options.add_argument("--headless=new")
-    options.add_argument("--window-size=1400,1000")
-    options.add_argument("--no-sandbox")
-    options.add_argument("--disable-dev-shm-usage")
-    driver = webdriver.Chrome(options=options)
-    driver.execute_cdp_cmd(
-        "Page.addScriptToEvaluateOnNewDocument",
-        {"source": "window.confirm = () => true;"},
-    )
-    try:
-        yield driver
-    finally:
-        driver.quit()
-
-
-def _wait(driver):
-    return WebDriverWait(driver, 20)
-
-
-def sign_in(driver, pin: str):
-    driver.get(WEB)
-    username = _wait(driver).until(EC.presence_of_element_located((By.CSS_SELECTOR, "input[name='username'], input[autocomplete='username']")))
-    username.clear()
-    username.send_keys("admin")
-    for digit in pin:
-        _wait(driver).until(EC.element_to_be_clickable((By.XPATH, f"//button[normalize-space()='{digit}']"))).click()
-    _wait(driver).until(EC.element_to_be_clickable((By.CSS_SELECTOR, "button.login-submit"))).click()
-    _wait(driver).until(lambda d: "Sign in" not in d.find_element(By.TAG_NAME, "body").text or "Health" in d.title)
-
-
-@pytest.fixture
-def signed_in(browser):
-    """One sign-in. Later API calls use this page's session, which replaced any earlier one."""
-    sign_in(browser, _pin_from_database("admin"))
-    token = browser.execute_script("return localStorage.getItem('jwtToken')")
-    client = Api(token, _claims(token)["sessionToken"])
-    return browser, client
 
 
 def test_health_limit_dialog_saves_and_returns_to_defaults(signed_in, cleanup):

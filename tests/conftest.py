@@ -53,6 +53,70 @@ def _claims(token: str) -> dict:
     return json.loads(base64.urlsafe_b64decode(part))
 
 
+def _postgres_container() -> str:
+    listed = subprocess.run(
+        ["docker", "ps", "--format", "{{.Names}}"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    names = [
+        line.strip() for line in listed.stdout.splitlines()
+        if "postgres" in line and "glitchtip" not in line
+    ]
+    if not names:
+        raise RuntimeError("postgres container is not running")
+    return names[0]
+
+
+def psql(sql: str) -> str:
+    """Run one statement on the admin database. Callers must not log the SQL when it contains a PIN."""
+    read = subprocess.run(
+        ["docker", "exec", _postgres_container(), "psql", "-U", "allgreen", "-d", "allgreen_admin",
+         "-v", "ON_ERROR_STOP=1", "-tAc", sql],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return read.stdout.strip()
+
+
+def grant_console_login(user_id: int, pin: str) -> None:
+    """A created user has no PIN. Sign-in also requires the console permission, which the user form does not store."""
+    if not pin.isdigit() or len(pin) != 6:
+        raise RuntimeError("PIN must be 6 digits")
+    uid = int(user_id)
+    psql(f"DELETE FROM quick_access WHERE user_id = {uid}")
+    psql(f"INSERT INTO quick_access (pin, updated_at, user_id) VALUES ('{pin}', now(), {uid})")
+    psql(
+        "INSERT INTO user_permission (user_id, permission_id) "
+        f"SELECT {uid}, id FROM dict_user_permission WHERE name = 'service_adminui' "
+        "AND NOT EXISTS (SELECT 1 FROM user_permission up "
+        "JOIN dict_user_permission d ON d.id = up.permission_id "
+        f"WHERE up.user_id = {uid} AND d.name = 'service_adminui')"
+    )
+
+
+def open_session(username: str, pin: str) -> "Api":
+    response = requests.post(
+        f"{SERVICE}/user/auth_with_pin",
+        json={"username": username, "pin": pin},
+        timeout=20,
+    )
+    body = response.json()
+    if response.status_code >= 400 or body.get("error"):
+        raise RuntimeError("sign-in failed")
+    token = body.get("result")
+    if isinstance(token, dict):
+        token = token.get("jwtToken") or token.get("token") or ""
+    if not isinstance(token, str) or token.count(".") != 2:
+        raise RuntimeError("sign-in did not return a token")
+    session_token = _claims(token).get("sessionToken") or ""
+    if not session_token:
+        raise RuntimeError("token has no session")
+    return Api(token, session_token)
+
+
 class Api:
     def __init__(self, jwt: str, session_token: str):
         self.jwt = jwt
@@ -81,6 +145,11 @@ class Api:
             raise AssertionError(message or f"HTTP {response.status_code}")
         return data.get("result", data) if isinstance(data, dict) else data
 
+    def adopt(self, other: "Api") -> None:
+        """Point this client at a newly opened session. A later sign-in replaces the previous one in memory."""
+        self.jwt = other.jwt
+        self.session_token = other.session_token
+
 
 class Cleanup:
     def __init__(self):
@@ -103,24 +172,7 @@ class Cleanup:
 
 @pytest.fixture(scope="session")
 def api():
-    pin = _pin_from_database(USERNAME)
-    response = requests.post(
-        f"{SERVICE}/user/auth_with_pin",
-        json={"username": USERNAME, "pin": pin},
-        timeout=20,
-    )
-    body = response.json()
-    if response.status_code >= 400 or body.get("error"):
-        raise RuntimeError("sign-in failed")
-    token = body.get("result")
-    if isinstance(token, dict):
-        token = token.get("jwtToken") or token.get("token") or ""
-    if not isinstance(token, str) or token.count(".") != 2:
-        raise RuntimeError("sign-in did not return a token")
-    session_token = _claims(token).get("sessionToken") or ""
-    if not session_token:
-        raise RuntimeError("token has no session")
-    client = Api(token, session_token)
+    client = open_session(USERNAME, _pin_from_database(USERNAME))
     yield client
     client.http.close()
 

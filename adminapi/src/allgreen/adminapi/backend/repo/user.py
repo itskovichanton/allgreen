@@ -21,8 +21,13 @@ class DBUserRepoImpl(DBUserRepo):
         self._service_users: dict[str, User] = {}
 
     def put(self, a: User):
-        if a.username:
-            self._service_users[a.username] = a
+        # Sign-in calls put() for every account. Only accounts that are not in the
+        # catalog belong here: permission checks treat this map as a service account.
+        if not a.username:
+            return
+        if UserM.select(UserM.id).where(UserM.username == a.username).first():
+            return
+        self._service_users[a.username] = a
 
     @to_real_entity
     def find(self, criteria: User) -> User:
