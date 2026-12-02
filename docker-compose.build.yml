@@ -8,6 +8,7 @@ services:
       dockerfile: deploy/python.Dockerfile
       args:
         SERVICE: serviceapi
+        SOURCE: serviceapi
         SOURCE_REV: ${SOURCE_REV:-dev}
   adminapi:
     build:
@@ -15,6 +16,7 @@ services:
       dockerfile: deploy/python.Dockerfile
       args:
         SERVICE: adminapi
+        SOURCE: adminapi
         SOURCE_REV: ${SOURCE_REV:-dev}
   alerts:
     build:
@@ -22,6 +24,7 @@ services:
       dockerfile: deploy/python.Dockerfile
       args:
         SERVICE: alerts
+        SOURCE: alerts
         SOURCE_REV: ${SOURCE_REV:-dev}
   example:
     build:
@@ -29,6 +32,7 @@ services:
       dockerfile: deploy/python.Dockerfile
       args:
         SERVICE: example
+        SOURCE: examples/example-fastapi-beans
         SOURCE_REV: ${SOURCE_REV:-dev}
   web:
     build:

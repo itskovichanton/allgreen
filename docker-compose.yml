@@ -120,6 +120,8 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      minio:
+        condition: service_started
 
   adminapi:
     image: monako9255/allgreen-adminapi:${TAG:-latest}

@@ -78,7 +78,7 @@ class Controller:
                                             call={"session": caller.session, "service": service}, unbox_call=True)
 
     async def download_service_file(self, caller: Caller, service: str, name: str):
-        return await self.action_runner.run(self.service_files_uc.file_path,
+        return await self.action_runner.run(self.service_files_uc.download,
                                             call={"session": caller.session, "service": service, "name": name},
                                             unbox_call=True)
 

@@ -26,6 +26,6 @@ Default port is **8082**.
 | GET | `/user` | One user |
 | POST | `/login/pin` | PIN login, returns a JWT |
 | POST | `/login/validate` | Check that JWT |
-| GET | `/service/files` | Files published by a service under `materials/paas` |
+| GET | `/service/files` | Files serviceapi copied from a service's `materials/paas` into S3 |
 
 `auth.username` and `auth.password` are the account serviceapi uses. `serviceapi.s2s` is the account this process uses when it calls serviceapi. The passwords have to match on both sides.

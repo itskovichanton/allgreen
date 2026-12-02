@@ -11,6 +11,7 @@ from src.allgreen.serviceapi.backend.repo.db import DB
 from src.allgreen.serviceapi.backend.usecase.alerts import Alerts
 from src.allgreen.serviceapi.backend.usecase.deploy_reanimator import DeployReanimatorUseCase
 from src.allgreen.serviceapi.backend.usecase.healthcheck import HealthcheckUseCase
+from src.allgreen.serviceapi.backend.usecase.service_materials import ServiceMaterialsSyncImpl
 from src.allgreen.serviceapi.frontend.server import Server
 
 
@@ -25,6 +26,7 @@ class ServiceApiApp(Application):
     server: Server
     db: DB
     healthcheck: HealthcheckUseCase
+    service_materials: ServiceMaterialsSyncImpl
     deploy_reanimator_uc: DeployReanimatorUseCase
     alerts: Alerts
     auther: Authentificator

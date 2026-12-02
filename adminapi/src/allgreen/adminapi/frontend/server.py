@@ -1,4 +1,6 @@
 import os.path
+from dataclasses import dataclass
+from typing import Any
 
 import uvicorn
 from fastapi import FastAPI, Body, File, Form, UploadFile
@@ -8,7 +10,8 @@ from src.mybootstrap_ioc_itskovichanton.config import ConfigService
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
 from src.mybootstrap_ioc_itskovichanton.utils import default_dataclass_field
 from src.mybootstrap_mvc_fastapi_itskovichanton.error_handler import ErrorHandlerFastAPISupport
-from src.mybootstrap_mvc_fastapi_itskovichanton.presenters import AnyResultPresenterImpl, JSONResultPresenterImpl
+from src.mybootstrap_mvc_fastapi_itskovichanton.presenters import JSONResultPresenterImpl
+from src.mybootstrap_mvc_itskovichanton.pipeline import Result
 from src.mybootstrap_mvc_itskovichanton.result_presenter import ResultPresenter
 from src.mybootstrap_pyauth_itskovichanton.frontend.support import AuthFastAPISupport
 from src.mybootstrap_pyauth_itskovichanton.frontend.utils import get_caller_from_request
@@ -17,7 +20,27 @@ from starlette.responses import FileResponse, Response
 from starlette.staticfiles import StaticFiles
 
 from src.allgreen.adminapi.backend.entity.common import SearchServiceQuery
+from src.allgreen.adminapi.backend.usecase.service_files import StoredFile
 from src.allgreen.adminapi.frontend.controller import Controller
+
+
+@dataclass
+class StoredFilePresenter(ResultPresenter):
+    """Download body comes from S3, so there is no path on disk."""
+
+    error_presenter: ResultPresenter = default_dataclass_field(JSONResultPresenterImpl())
+
+    def present(self, r: Result) -> Any:
+        r = self.preprocess_result(r)
+        if r.error:
+            return self.error_presenter.present(r)
+        body: StoredFile = r.result
+        filename = (body.filename or "file").replace('"', "")
+        return Response(
+            content=body.data,
+            media_type=body.content_type or "application/octet-stream",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
 
 
 @bean(port=("server.port", int, 8082), host=("server.host", str, "0.0.0.0"))
@@ -26,7 +49,7 @@ class Server:
     error_handler_fast_api_support: ErrorHandlerFastAPISupport
     auth_support: AuthFastAPISupport
     presenter: ResultPresenter = default_dataclass_field(JSONResultPresenterImpl(exclude_unset=True))
-    file_presenter: ResultPresenter = default_dataclass_field(AnyResultPresenterImpl())
+    file_presenter: ResultPresenter = default_dataclass_field(StoredFilePresenter())
     controller: Controller
     logger_service: LoggerService
     infra_support: InfraFastAPISupport

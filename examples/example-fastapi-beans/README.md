@@ -1,6 +1,6 @@
-# Example service
+# Example service (FastAPI, `@bean`)
 
-A small Python service that shows how an Allgreen service is put together. It lives in this repository and uses the SDK in `sdk/`.
+A small Python service that shows how an Allgreen service is put together. The directory is `examples/example-fastapi-beans`. The catalog name is still `example`. It uses the SDK in `sdk/`.
 
 ## What to look at
 
@@ -10,6 +10,7 @@ A small Python service that shows how an Allgreen service is put together. It li
 - `frontend/home.py` is the product body of that admin. It is a `MainContent` bean registered after `adminui` bootstrap, so the home page shows Start and Stop instead of the default gallery. The buttons call the same `Counter` the HTTP routes use.
 - `backend/counter.py` is a `@threaded` loop. While the counter is started it moves from 1 to 100 and back to 1, once every 10 seconds, and records a moment. Moments live in Redis. `/healthcheck` warns when the moment is older than 10 seconds. The warning text is `Counter has not been updated for 10 seconds`.
 - `backend/pulse.py` registers its own check, `example_pulse`, on the same health object. For five minutes the output starts with `warning:` and the check still passes. The next five minutes the output is a plain healthy message. Then it repeats. The clock starts when the process starts. `POST /killme` stops that cycle: the check returns false and the message you sent, so the service is asking to be restarted. Restart the process to clear it.
+- `materials/paas/` is the published file set. `InfraFastAPISupport` mounts `PaasFastAPISupport`, which serves that directory at `GET /paas/files` and `GET /paas/files/{path}` with no sign-in. serviceapi copies those bytes into S3 about once a minute. The service page then lists them under Files. `overview.txt` and `notes/counter.txt` are the sample.
 
 ## HTTP
 
@@ -20,6 +21,8 @@ A small Python service that shows how an Allgreen service is put together. It li
 | GET | `/healthcheck` | Readiness, overdue moments, and `example_pulse` (5 minutes warning, 5 minutes healthy) |
 | POST | `/killme` | Optional JSON `{"msg": "..."}`. `example_pulse` then fails with that phrase until the process restarts |
 | GET | `/` | Admin UI. Sign in with an Allgreen username and PIN (permission `service_adminui`), or with a local account added on the Users page. Home has Start and Stop for the counter |
+| GET | `/paas/files` | JSON list of `materials/paas`: name, size, sha256 |
+| GET | `/paas/files/{path}` | One file from that directory |
 
 ## Run
 

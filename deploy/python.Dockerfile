@@ -18,6 +18,7 @@ COPY deploy /opt/allgreen/deploy
 # GitHub during the image build, which fails when the builder cannot resolve it.
 COPY .build/docker-cli/ /tmp/docker-cli/
 ARG SERVICE
+ARG SOURCE
 RUN if [ "$SERVICE" = "adminapi" ]; then \
       arch="$(dpkg --print-architecture)" \
       && case "$arch" in \
@@ -35,7 +36,7 @@ RUN if [ "$SERVICE" = "adminapi" ]; then \
       && chmod +x /usr/local/bin/docker /usr/local/lib/docker/cli-plugins/docker-compose; \
     fi \
     && rm -rf /tmp/docker-cli
-COPY ${SERVICE} /opt/allgreen/${SERVICE}
+COPY ${SOURCE} /opt/allgreen/${SERVICE}
 RUN if [ "$SERVICE" = "example" ]; then pip install --no-cache-dir "flet==0.84.0" "flet-web==0.84.0"; fi
 
 ENV PYTHONPATH=/opt/fw:/opt/allgreen/sdk:/opt/allgreen/adminui:/opt/allgreen/${SERVICE}

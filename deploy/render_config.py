@@ -93,6 +93,13 @@ def serviceapi() -> dict:
             "auth": {"username": env("HEALTHCHECK_USER", ""), "password": env("HEALTHCHECK_PASSWORD", "")},
         },
         "jwt-generator": {"secret": env("JWT_SECRET", "allgreen")},
+        "s3": {
+            "endpoint": env("S3_ENDPOINT", ""),
+            "access_key": env("S3_ACCESS_KEY", ""),
+            "secret_key": env("S3_SECRET_KEY", ""),
+            "bucket": env("S3_BUCKET", "allgreen"),
+            "region": env("S3_REGION", "us-east-1"),
+        },
         "sentry": {"host": env("SENTRY_HOST", "")},
         "err_hook": rabbit()[1],
         "infra": infra(),

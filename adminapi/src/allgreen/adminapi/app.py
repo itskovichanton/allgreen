@@ -8,7 +8,6 @@ from src.mybootstrap_pyauth_itskovichanton.entities import User
 
 from src.allgreen.adminapi.backend.repo.db import DB
 from src.allgreen.adminapi.backend.repo.user import DBUserRepoImpl
-from src.allgreen.adminapi.backend.usecase.service_files import ServiceFilesUseCaseImpl
 from src.allgreen.adminapi.frontend.server import Server
 
 
@@ -21,7 +20,6 @@ class _Auth:
 @bean(auth=("auth", _Auth, _Auth()))
 class AdminApiApp(Application):
     server: Server
-    service_files: ServiceFilesUseCaseImpl
     db: DB
     user_repo: DBUserRepoImpl
     auther: Authentificator

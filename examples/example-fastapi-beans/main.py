@@ -5,7 +5,7 @@ from pathlib import Path
 def _bootstrap() -> None:
     """Put this service and the Allgreen SDK on the import path."""
     here = Path(__file__).resolve().parent
-    repo = here.parent
+    repo = here.parents[1]
     for path in (here, repo / "sdk"):
         entry = str(path)
         if entry not in sys.path:
