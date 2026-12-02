@@ -75,7 +75,10 @@ class TelegramBotClient(Protocol):
     async def send_error(self, text: str | BaseException, thread=None):
         ...
 
-    def add_command_handler(self, command, handler):
+    def add_command_handler(self, command, handler, filters=None):
+        ...
+
+    def has_work_group(self) -> bool:
         ...
 
     def add_message_handler(self, handler):
@@ -289,9 +292,12 @@ class TelegramBotClientImpl(TelegramBotClient):
         if self._application is not None:
             adder(self._application)
 
-    def add_command_handler(self, command, handler):
-        def adder(app, command=command, handler=handler):
-            app.add_handler(CommandHandler(command, handler))
+    def has_work_group(self) -> bool:
+        return bool(self.cfg.work_group_chat_id)
+
+    def add_command_handler(self, command, handler, filters=None):
+        def adder(app, command=command, handler=handler, filters=filters):
+            app.add_handler(CommandHandler(command, handler, filters=filters))
 
         self._remember(adder)
 
@@ -330,7 +336,7 @@ class TelegramBotClientImpl(TelegramBotClient):
 
     async def send_msg(self, text: str, reply_markup=None, thread=None, is_error=False, key=None,
                        ttl_sec=None, parse_mode=ParseMode.MARKDOWN_V2):
-        if self._bot is None:
+        if self._bot is None or not self.cfg.work_group_chat_id:
             return None
 
         chat_id = self.cfg.work_group_chat_id

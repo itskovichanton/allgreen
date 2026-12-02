@@ -8,7 +8,7 @@ from fastcore.parallel import threaded
 from src.mybootstrap_core_itskovichanton.utils import to_dict_deep
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.ext import ContextTypes
+from telegram.ext import ContextTypes, filters
 
 from src.allgreen.alerts.backend.apis.paas import PaaS
 from src.allgreen.alerts.backend.usecase.format_utils import format_dict
@@ -76,11 +76,14 @@ class DeployControlPanel:
     def init(self, **kwargs):
         self._current_actions = {}
         self.tg.add_callback(self._on_button_callback)
-        self.tg.add_command_handler("start", self.start)
+        self.tg.add_command_handler("start", self.start, filters.ChatType.GROUPS)
         self._start_auto_updates()
 
     async def start(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        await self._update()
+        if not self.tg.has_work_group():
+            return
+        for category in self.cfg.categories:
+            await self._update_for_category(category)
 
     async def _on_button_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE, value: dict):
         action = value["action"]
@@ -124,8 +127,9 @@ class DeployControlPanel:
 
     async def _update(self):
         while True:
-            for category in self.cfg.categories:
-                await self._update_for_category(category)
+            if self.tg.has_work_group():
+                for category in self.cfg.categories:
+                    await self._update_for_category(category)
             await sleep(self.cfg.update_interval_min * 60)
 
     def _create_set_action_button(self, caption, action, **kwargs):

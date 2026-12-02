@@ -46,7 +46,7 @@ if ! command -v docker >/dev/null 2>&1; then
 fi
 good "Docker is installed."
 if docker compose version >/dev/null 2>&1; then
-  compose() { docker compose "$@"; }
+  compose() { docker compose --profile example "$@"; }
   good "Docker Compose is installed."
 elif command -v docker-compose >/dev/null 2>&1; then
   note "Found the old docker-compose command. It tries to build the UI from source"
@@ -120,6 +120,18 @@ fill_empty() {
 
 env_get() {
   awk -F= -v k="$1" '$1==k {print substr($0, index($0,"=")+1); exit}' .env
+}
+
+env_drop() {
+  key=$1
+  tmp=$(mktemp)
+  while IFS= read -r line || [ -n "$line" ]; do
+    case $line in
+      "$key"=*) ;;
+      *) printf '%s\n' "$line" ;;
+    esac
+  done < .env > "$tmp"
+  mv "$tmp" .env
 }
 
 ask_yes() {
@@ -303,8 +315,14 @@ use_pg=$(env_get USE_BUNDLED_POSTGRES)
 use_redis=$(env_get USE_BUNDLED_REDIS)
 use_glitchtip=$(env_get USE_BUNDLED_GLITCHTIP)
 use_rabbit=$(env_get USE_BUNDLED_RABBIT)
-services="migrate serviceapi adminapi alerts web"
+services="migrate serviceapi adminapi alerts web example"
 if [ "$use_pg" = 1 ]; then
+  # A leftover PGPASSWORD from an earlier choice is sent instead of
+  # ALLGREEN_PASSWORD, and the bundled database then rejects the login.
+  env_drop PGHOST
+  env_drop PGPORT
+  env_drop PGUSER
+  env_drop PGPASSWORD
   services="$services postgres"
 fi
 if [ "$use_redis" = 1 ]; then

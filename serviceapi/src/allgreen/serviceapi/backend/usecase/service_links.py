@@ -531,7 +531,7 @@ class ServiceLinksUseCaseImpl(ServiceLinksUseCase):
     def _fill_catalog(self, links: ServiceLinks):
         try:
             services = self.paas.list_services() or []
-        except Exception:
+        except BaseException:
             return
         by_name: dict[str, tuple] = {}
         for service in services:
@@ -557,13 +557,13 @@ class ServiceLinksUseCaseImpl(ServiceLinksUseCase):
         try:
             cursor = self.db.get().execute_sql("select place, author, title, env from public.nodes")
             return cursor.fetchall()
-        except Exception:
+        except BaseException:
             return []
 
     def _user(self, user_id: int) -> LinkContact | None:
         try:
             return _contact_from_user(self.paas.get_user(int(user_id)))
-        except Exception:
+        except BaseException:
             return None
 
     def _fill_manual_nodes(self, links: ServiceLinks):

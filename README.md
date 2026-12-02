@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">Allgreen</h1>
-
+xx
 <p align="center">
   A small control panel for services that run on your own machines.<br>
   Author: <a href="https://github.com/itskovichanton/">Anton Itskovich</a><br>
@@ -81,9 +81,10 @@ export GLITCHTIP_DOMAIN=http://SERVER:8000
 | 8081 | serviceapi, deploys and health |
 | 8082 | adminapi, catalog, users, PIN login |
 | 8084 | alerts |
+| 8090 | example service, the demo deploy on the board |
 | 8000 | GlitchTip, unless the installer moved it |
 
-Postgres and the GlitchTip database stay on the Compose network. They are not published on the host.
+Postgres and the GlitchTip database stay on the Compose network. They are not published on the host. The installer also starts the example deploy `allgreen__name_example__env_prod__author_itskovich__version_1.service` so the board has a service to show.
 
 `.env` in `./allgreen` holds the secrets. Compose will not start when `ALLGREEN_PASSWORD`, `ALLGREEN_ADMIN_PIN`, `JWT_SECRET`, or `GLITCHTIP_SECRET_KEY` is empty. The same `ALLGREEN_PASSWORD` is the Postgres password, the GlitchTip database password, the service-to-service password, and the agent password. Copy it from `.env` for step 4. The script does not print it.
 
@@ -117,7 +118,7 @@ The installer asks four things. Press Enter to accept the suggestion.
 
 1. Directory for the files. The default is `/opt/allgreen-agent`.
 2. HTTP port. The default is `4001`. If the port is taken, it says so.
-3. Username (`agent`) and password. Paste `ALLGREEN_PASSWORD` from the control plane `.env`. Leave the password empty only when you want a new one; you must then put that generated value into the control plane `.env` as well.
+3. The login is not a new password. serviceapi signs in as user `agent` with `ALLGREEN_PASSWORD`. On the control plane machine the installer reads that value from `/root/allgreen/.env`. On another machine pass the same value: `sudo ALLGREEN_PASSWORD=... ./install.sh`. An empty password stops the installer. A password invented here would make every agent call return 401.
 4. A yes/no summary. Nothing is written before you confirm.
 
 It copies the scripts, writes `/etc/allgreen/agent.env` (mode 600), installs the systemd unit, and starts `allgreen-agent`. The unit runs as root because it restarts units and containers.

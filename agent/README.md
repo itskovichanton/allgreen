@@ -20,7 +20,7 @@ The installer walks through these steps:
 2. Downloads [shell2http](https://github.com/msoap/shell2http/releases) for this CPU and installs it to `/usr/local/bin` when it is not already on `PATH`. Checks the published SHA-256 first. Installs `curl` and `python3` with apt, dnf, or yum when they are missing.
 3. Asks where to copy the files. Press Enter for `/opt/allgreen-agent`.
 4. Asks for the HTTP port. Press Enter for `4001`. If that port is already taken, it says so and asks for another.
-5. Asks for the basic-auth username (`agent`) and password. The password must be the control plane `ALLGREEN_PASSWORD`. Leave the password empty to generate one; the installer prints it.
+5. Sets the login to user `agent` and the control plane `ALLGREEN_PASSWORD`. serviceapi already signs in with that pair (`AGENT_USER` and `AGENT_PASSWORD` in Compose). On the control plane machine the password is read from `/root/allgreen/.env`. On another machine pass it as `sudo ALLGREEN_PASSWORD=... ./install.sh`, or type it when asked. The installer does not invent a password and does not print it.
 6. Copies `start.sh` and `scripts/`, writes `/etc/allgreen/agent.env` (mode 600), writes the systemd unit with the directory you chose, and starts `allgreen-agent`.
 
 The unit runs as root. The scripts stop and restart systemd units and Docker containers, and they read other processes' ports. A normal user cannot do that.
