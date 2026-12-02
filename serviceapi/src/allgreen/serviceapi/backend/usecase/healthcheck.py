@@ -48,19 +48,8 @@ class _Config:
     url: str = ""
     ignore_dev_deploys: bool = True
     ignore_dev_machines: bool = True
-    db_response_max_time_sec: dict = None
     server_response_max_time_sec: dict = None
     external_urls_response_max_time_sec: dict = None
-    port_max_latency_seconds = 10
-
-    def get_db_response_max_time_sec(self, project):
-        return _get_by_proj(project, self.db_response_max_time_sec, None)
-
-    def get_server_response_max_time_sec(self, project):
-        return _get_by_proj(project, self.server_response_max_time_sec, None)
-
-    def get_external_urls_response_max_time_sec(self, project):
-        return _get_by_proj(project, self.external_urls_response_max_time_sec, None)
 
 
 def _rollback_db():
@@ -167,7 +156,7 @@ class HealthcheckUseCase:
         override = _get_by_proj(project, mapping, None)
         if override:
             return override
-        return self.settings.snapshot()[key]
+        return self.settings.limit(project, key)
 
     @threaded
     def _start_check_machines_hc(self):
@@ -316,7 +305,6 @@ class HealthcheckUseCase:
 
     def _process_specific_health_checks(self, deploy: Deploy, results: list[dict]):
         self._process_outcoming_requests_stats(deploy, results)
-        self._process_db_stats(deploy, results)
         self._process_server_stats(deploy, results)
 
     def _process_server_stats(self, deploy, results):
@@ -476,8 +464,8 @@ class HealthcheckUseCase:
                     url_str = url
                     url = urlparse(url)
                     port_health = self.agent.get_port_health(url.hostname, url.port)
-                    if port_health.latency_seconds > self.settings.snapshot()["port_max_latency_seconds"]:
-                        limit = self.settings.snapshot()["port_max_latency_seconds"]
+                    limit = self._limit(deploy.name, None, "port_max_latency_seconds")
+                    if port_health.latency_seconds > limit:
                         problems[f"availability:{url_str}"] = (f"[Port status {url.hostname}:{url.port}]:\n"
                                                                f"latency={port_health.latency_seconds} sec > {limit} sec, consider putting a load balancer on this port, details: {asdict(port_health)}")
                 except:
@@ -506,32 +494,6 @@ class HealthcheckUseCase:
 
         self._preprocess_warning_check(deploy, results, "_outcoming_requests_stats", has_problem, get_problem_desc)
 
-    def _process_db_stats(self, deploy, results):
-
-        def calc_response_avg_time_sec(data):
-            return int(data["avg"]) / 1000.0
-
-        def has_problem(data):
-            data = data["stats"]
-            return calc_response_avg_time_sec(data) >= self._limit(deploy.name, self.config.db_response_max_time_sec, "db_response_max_time_sec")
-
-        def get_problem_desc(data):
-            data = data["stats"]
-            most_long_requests = data.pop('most_long_requests', None)
-            time_problem = ""
-            if calc_response_avg_time_sec(data) > self._limit(deploy.name, self.config.db_response_max_time_sec, "db_response_max_time_sec"):
-                time_problem += (f"DB query processing time = {calc_response_avg_time_sec(data)} sec > "
-                                 f"{self._limit(deploy.name, self.config.db_response_max_time_sec, 'db_response_max_time_sec')} sec, details: {data}")
-
-            if most_long_requests:
-                time_problem += ("\n\nSlowest queries:\n" +
-                                 "\n".join(
-                                     [f'{r["name"]}: elapsed={r["duration"]}ms' for r in most_long_requests]).strip())
-
-            return ("\n\n".join([time_problem])).strip()
-
-        self._preprocess_warning_check(deploy, results, "_db_stats", has_problem, get_problem_desc)
-
     def _preprocess_warning_check(self, deploy: Deploy, results: list[dict],
                                   check_name, has_problem_checker, get_problem_desc):
         try:
@@ -541,19 +503,18 @@ class HealthcheckUseCase:
             key = f"warning:{deploy.machine.ip}:{deploy.systemd_name}:{check_name}"
             data = json.loads(data)
             has_problem = has_problem_checker(data)
-            if has_problem and (key not in self._check_statuses):
+            checker = f"{check_name}_warning"
+            if has_problem:
                 self._check_statuses[key] = datetime.now()
                 results.append({
-                    "checker": f"{check_name}_warning",
+                    "checker": checker,
                     "passed": False,
                     "output": f"warning:{get_problem_desc(data)}",
                 })
-            elif (not has_problem) and (key in self._check_statuses):
-                self._check_statuses.pop(key, None)
-                event_bus.emit(EVENT_DEPLOY_HEALTHCHECK_WARNING_FIXED, deploy, data)
             else:
+                self._check_statuses.pop(key, None)
                 results.append({
-                    "checker": check_name,
+                    "checker": checker,
                     "passed": True,
                     "output": str(get_problem_desc(data)),
                 })

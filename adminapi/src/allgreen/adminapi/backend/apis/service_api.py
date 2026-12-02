@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from typing import Protocol
+from urllib.parse import quote
 
 from src.mybootstrap_core_itskovichanton.logger import LoggerService
 from src.mybootstrap_core_itskovichanton.utils import to_dict_deep
@@ -28,6 +29,12 @@ class ServiceApi(Protocol):
         ...
 
     def apply_health_settings(self, body: dict) -> dict:
+        ...
+
+    def service_health_settings(self, service: str) -> dict:
+        ...
+
+    def apply_service_health_settings(self, service: str, body: dict) -> dict:
         ...
 
 
@@ -86,6 +93,16 @@ class ServiceApiImpl(ServiceApi):
         return parse_response(self._session.post(url=self._get_endpoint_url("healthcheck/settings"),
                                                   json=body or {},
                                                   timeout=15))
+
+    def service_health_settings(self, service: str) -> dict:
+        return parse_response(self._session.get(
+            url=self._get_endpoint_url(f"healthcheck/settings/{quote(service, safe='')}"), timeout=10)) or {}
+
+    def apply_service_health_settings(self, service: str, body: dict) -> dict:
+        return parse_response(self._session.post(
+            url=self._get_endpoint_url(f"healthcheck/settings/{quote(service, safe='')}"),
+            json=body or {},
+            timeout=15))
 
     def _get_endpoint_url(self, endpoint):
         return f"{self.config.url}/{endpoint}"

@@ -132,6 +132,91 @@ function onBrowserNotificationsToggle(event: Event) {
     void setBrowserNotificationsEnabled(want)
 }
 
+const { fetchAdmin } = useAdminApi()
+const { can } = useAccess()
+
+const limitsService = ref('')
+const limitsLoading = ref(false)
+const limitsSaving = ref(false)
+const limitsError = ref('')
+const limitsNote = ref('')
+const serviceResponseSec = ref(6)
+const outboundSec = ref(10)
+const portSec = ref(10)
+
+function onSelectProject(projectId: ProjectId) {
+    const project = projects.value.find((item) => item.id === projectId)
+    if (project?.service) {
+        void openLimits(project.service)
+        return
+    }
+    openHistory(projectId)
+}
+
+async function openLimits(service: string) {
+    limitsService.value = service
+    limitsError.value = ''
+    limitsNote.value = ''
+    limitsLoading.value = true
+    try {
+        const response = await fetchAdmin(`/settings/service/${encodeURIComponent(service)}`)
+        const json = await response.json().catch(() => ({}))
+        if (!response.ok || json?.error) {
+            limitsError.value = json?.error?.message || 'Could not load limits for this service'
+            return
+        }
+        const limits = json?.result?.limits ?? {}
+        serviceResponseSec.value = Number(limits.server_response_max_time_sec ?? 6)
+        outboundSec.value = Number(limits.external_urls_response_max_time_sec ?? 10)
+        portSec.value = Number(limits.port_max_latency_seconds ?? 10)
+    } catch (err) {
+        limitsError.value = err instanceof Error ? err.message : 'Could not load limits for this service'
+    } finally {
+        limitsLoading.value = false
+    }
+}
+
+function closeLimits() {
+    limitsService.value = ''
+}
+
+async function saveLimits(reset: boolean) {
+    if (!limitsService.value) return
+    limitsSaving.value = true
+    limitsError.value = ''
+    limitsNote.value = ''
+    try {
+        const response = await fetchAdmin(`/settings/service/${encodeURIComponent(limitsService.value)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(reset
+                ? { reset: true }
+                : {
+                    server_response_max_time_sec: Number(serviceResponseSec.value),
+                    external_urls_response_max_time_sec: Number(outboundSec.value),
+                    port_max_latency_seconds: Number(portSec.value),
+                }),
+        })
+        const json = await response.json().catch(() => ({}))
+        if (!response.ok || json?.error) {
+            limitsError.value = json?.error?.message || 'Could not save limits'
+            return
+        }
+        const limits = json?.result?.limits ?? {}
+        serviceResponseSec.value = Number(limits.server_response_max_time_sec ?? serviceResponseSec.value)
+        outboundSec.value = Number(limits.external_urls_response_max_time_sec ?? outboundSec.value)
+        portSec.value = Number(limits.port_max_latency_seconds ?? portSec.value)
+        limitsNote.value = reset
+            ? 'This service uses the defaults again. The card updates on the next check.'
+            : 'Saved. The card updates on the next check.'
+        await fetchProjects()
+    } catch (err) {
+        limitsError.value = err instanceof Error ? err.message : 'Could not save limits'
+    } finally {
+        limitsSaving.value = false
+    }
+}
+
 function openHistory(projectId: ProjectId) {
     selectedProjectId.value = projectId
 }
@@ -148,6 +233,14 @@ const selectedProjectName = computed(() => {
 const selectedProjectHistory = computed(() => {
     if (selectedProjectId.value === null) return []
     return getHistory(selectedProjectId.value)
+})
+
+watch(limitsService, (service) => {
+    const handler = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') closeLimits()
+    }
+    if (service) window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
 })
 
 watch(selectedProjectId, (id) => {
@@ -271,7 +364,7 @@ onUnmounted(() => {
             <ProjectList
                 :projects="filteredProjects"
                 :updated-ids="updatedIds"
-                @select="openHistory"
+                @select="onSelectProject"
             />
             </main>
 
@@ -284,6 +377,46 @@ onUnmounted(() => {
                     :format-date-time="formatDateTime"
                     @close="closeHistory"
                 />
+            </Teleport>
+            <Teleport to="body">
+                <div v-if="limitsService" class="limits-overlay" @click.self="closeLimits">
+                    <form class="limits-modal" @submit.prevent="saveLimits(false)">
+                        <div class="limits-header">
+                            <h2 class="limits-title">Limits for {{ limitsService }}</h2>
+                            <button type="button" class="limits-close" aria-label="Close" @click="closeLimits">
+                                <MetaIcon name="x" />
+                            </button>
+                        </div>
+                        <div class="limits-body">
+                            <p class="limits-note">These replace the defaults for this service only. A red card turns back when the next check is inside the new limit.</p>
+                            <p v-if="limitsLoading" class="limits-note">Loading…</p>
+                            <label>
+                                The service responds slowly after (seconds)
+                                <input v-model.number="serviceResponseSec" type="number" min="0.1" max="600" step="0.1" :disabled="limitsLoading || !can('user_cu')" required>
+                            </label>
+                            <label>
+                                Calls to other systems are slow after (seconds)
+                                <input v-model.number="outboundSec" type="number" min="0.1" max="600" step="0.1" :disabled="limitsLoading || !can('user_cu')" required>
+                            </label>
+                            <label>
+                                A port answers slowly after (seconds)
+                                <input v-model.number="portSec" type="number" min="0.1" max="600" step="0.1" :disabled="limitsLoading || !can('user_cu')" required>
+                            </label>
+                            <p v-if="limitsError" class="limits-note">{{ limitsError }}</p>
+                            <p v-if="limitsNote" class="limits-note">{{ limitsNote }}</p>
+                            <div class="limits-actions">
+                                <button type="submit" class="limits-btn limits-btn--save" :disabled="limitsSaving || limitsLoading || !can('user_cu')">
+                                    <MetaIcon name="check" />
+                                    {{ limitsSaving ? 'Saving…' : 'Save' }}
+                                </button>
+                                <button type="button" class="limits-btn" :disabled="limitsSaving || limitsLoading || !can('user_cu')" @click="saveLimits(true)">
+                                    <MetaIcon name="restart" />
+                                    Use defaults
+                                </button>
+                            </div>
+                        </div>
+                    </form>
+                </div>
             </Teleport>
 </template>
 
@@ -439,5 +572,130 @@ onUnmounted(() => {
 
 .search-dropdown-item:last-child {
     border-radius: 0 0 9px 9px;
+}
+
+.limits-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.4);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+    padding: 2rem;
+}
+
+.limits-modal {
+    font-family: 'Sora', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: #fff;
+    border-radius: 16px;
+    max-width: 480px;
+    width: 100%;
+    max-height: 80vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+}
+
+.limits-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1.25rem 1.5rem 0;
+}
+
+.limits-title {
+    font-size: 1rem;
+    font-weight: 300;
+    color: var(--dark);
+    margin: 0;
+}
+
+.limits-close {
+    background: rgba(0, 0, 0, 0.06);
+    border: none;
+    color: var(--gray);
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s;
+}
+
+.limits-close:hover {
+    background: rgba(0, 0, 0, 0.1);
+    color: var(--dark);
+}
+
+.limits-body {
+    padding: 1rem 1.5rem 1.5rem;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.limits-body label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    font-size: 0.8125rem;
+    font-weight: 300;
+    color: var(--gray);
+}
+
+.limits-body input {
+    padding: 0.55rem 0.7rem;
+    border: 1px solid #e8e8ea;
+    border-radius: 10px;
+    font: inherit;
+    font-weight: 300;
+    color: var(--dark);
+}
+
+.limits-note {
+    margin: 0;
+    font-size: 0.8125rem;
+    font-weight: 200;
+    color: var(--gray);
+    line-height: 1.45;
+}
+
+.limits-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.45rem;
+    margin-top: 0.25rem;
+}
+
+.limits-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.4rem 0.75rem;
+    font-family: inherit;
+    font-size: 0.8125rem;
+    font-weight: 300;
+    color: var(--dark);
+    background: #fff;
+    border: 1px solid rgba(0, 0, 0, 0.16);
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.limits-btn:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.limits-btn--save {
+    color: #fff;
+    background: #3cae3a;
+    border-color: #3cae3a;
 }
 </style>

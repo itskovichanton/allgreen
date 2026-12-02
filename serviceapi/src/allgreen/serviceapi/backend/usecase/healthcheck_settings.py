@@ -14,7 +14,6 @@ _KEY = "healthcheck"
 _DEFAULTS = {
     "ignore_dev_deploys": True,
     "ignore_dev_machines": True,
-    "db_response_max_time_sec": 1.0,
     "server_response_max_time_sec": 6.0,
     "external_urls_response_max_time_sec": 10.0,
     "port_max_latency_seconds": 10.0,
@@ -23,6 +22,13 @@ _DEFAULTS = {
     "cpu_used_percent": 98.0,
     "disk_used_percent": 80.0,
     "ram_used_percent": 90.0,
+}
+
+# Limits a single service may replace. Machine load and schedules stay global.
+_SERVICE_LIMITS = {
+    "server_response_max_time_sec": ("Service response limit", 0.1, 600),
+    "external_urls_response_max_time_sec": ("Outbound call limit", 0.1, 600),
+    "port_max_latency_seconds": ("Port response limit", 0.1, 600),
 }
 
 
@@ -58,7 +64,6 @@ def public_view(values: dict) -> dict:
         "page_refresh_sec": int(values["page_refresh_sec"]),
         "ignore_dev_deploys": bool(values["ignore_dev_deploys"]),
         "ignore_dev_machines": bool(values["ignore_dev_machines"]),
-        "db_response_max_time_sec": values["db_response_max_time_sec"],
         "server_response_max_time_sec": values["server_response_max_time_sec"],
         "external_urls_response_max_time_sec": values["external_urls_response_max_time_sec"],
         "port_max_latency_seconds": values["port_max_latency_seconds"],
@@ -78,8 +83,6 @@ def normalize(body: dict, fallback: dict) -> dict:
                                         fallback["page_refresh_sec"], 5, 3600, "Service page refresh")),
         "ignore_dev_deploys": _bool(body.get("ignore_dev_deploys"), fallback["ignore_dev_deploys"]),
         "ignore_dev_machines": _bool(body.get("ignore_dev_machines"), fallback["ignore_dev_machines"]),
-        "db_response_max_time_sec": _number(body.get("db_response_max_time_sec", fallback["db_response_max_time_sec"]),
-                                            fallback["db_response_max_time_sec"], 0.1, 600, "Database response limit"),
         "server_response_max_time_sec": _number(
             body.get("server_response_max_time_sec", fallback["server_response_max_time_sec"]),
             fallback["server_response_max_time_sec"], 0.1, 600, "Service response limit"),
@@ -98,9 +101,16 @@ def normalize(body: dict, fallback: dict) -> dict:
     }
 
 
+def _service_name(name: str) -> str:
+    cleaned = (name or "").strip().lower()
+    if not cleaned or any(char in cleaned for char in "/\\\x00") or cleaned in {".", ".."}:
+        raise CoreException(message="Unknown service")
+    return cleaned
+
+
 @bean(config=("healthcheck", _Config, _Config()))
 class HealthcheckSettings:
-    """Live health defaults. A later per-service override can sit on top of these."""
+    """Live health defaults, plus a limit override for one service."""
 
     db: DB
 
@@ -111,11 +121,20 @@ class HealthcheckSettings:
         self.values = dict(_DEFAULTS)
         self.values["ignore_dev_deploys"] = bool(self.config.ignore_dev_deploys)
         self.values["ignore_dev_machines"] = bool(self.config.ignore_dev_machines)
+        self.services: dict[str, dict] = {}
         self._load()
 
     def snapshot(self) -> dict:
         with self._lock:
             return dict(self.values)
+
+    def limit(self, service: str, key: str) -> float:
+        name = (service or "").strip().lower()
+        with self._lock:
+            override = (self.services.get(name) or {}).get(key)
+            if override is not None:
+                return float(override)
+            return float(self.values[key])
 
     def view(self, _arg=None) -> dict:
         return public_view(self.snapshot())
@@ -125,10 +144,46 @@ class HealthcheckSettings:
         applied = normalize(body, current)
         with self._lock:
             self.values = applied
-            self._save(applied)
+            self._save()
         self.wake.set()
         self.wake_machines.set()
         return public_view(applied)
+
+    def view_service(self, name: str) -> dict:
+        service = _service_name(name)
+        base = self.snapshot()
+        with self._lock:
+            override = dict(self.services.get(service) or {})
+        limits = {}
+        for key in _SERVICE_LIMITS:
+            limits[key] = float(override[key]) if key in override else float(base[key])
+        return {
+            "service": service,
+            "limits": limits,
+            "overrides": sorted(override.keys()),
+            "defaults": {key: base[key] for key in _SERVICE_LIMITS},
+        }
+
+    def apply_service(self, name: str, body: dict) -> dict:
+        service = _service_name(name)
+        body = body or {}
+        base = self.snapshot()
+        with self._lock:
+            current = dict(self.services.get(service) or {})
+            if body.get("reset"):
+                self.services.pop(service, None)
+            else:
+                for key, (label, low, high) in _SERVICE_LIMITS.items():
+                    if key not in body:
+                        continue
+                    current[key] = _number(body.get(key), base[key], low, high, label)
+                if current:
+                    self.services[service] = current
+                else:
+                    self.services.pop(service, None)
+            self._save()
+        self.wake.set()
+        return self.view_service(service)
 
     def _load(self):
         row = RuntimeSettingM.get_or_none(RuntimeSettingM.key == _KEY)
@@ -140,16 +195,24 @@ class HealthcheckSettings:
             return
         if not isinstance(stored, dict):
             return
-        # Stored shape is the worker shape (seconds), not the form shape.
         merged = dict(self.values)
         for key in _DEFAULTS:
             if key in stored:
                 merged[key] = stored[key]
+        services = stored.get("services") if isinstance(stored.get("services"), dict) else {}
+        clean = {}
+        for name, limits in services.items():
+            if not isinstance(name, str) or not isinstance(limits, dict):
+                continue
+            kept = {key: limits[key] for key in _SERVICE_LIMITS if key in limits}
+            if kept:
+                clean[name.strip().lower()] = kept
         with self._lock:
             self.values = merged
+            self.services = clean
 
-    def _save(self, values: dict):
-        payload = json.dumps(values)
+    def _save(self):
+        payload = json.dumps({**self.values, "services": self.services})
         row = RuntimeSettingM.get_or_none(RuntimeSettingM.key == _KEY)
         if row is None:
             RuntimeSettingM.create(key=_KEY, value=payload)

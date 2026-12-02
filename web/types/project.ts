@@ -11,6 +11,8 @@ export interface Project {
     category: string
     message: string
     hasError: boolean
+    /** Catalog name when the card belongs to one service. */
+    service?: string
     /** ISO datetime, e.g. 2026-02-22T05:59:05.268486 */
     createdAt?: string
     updatedAt?: string

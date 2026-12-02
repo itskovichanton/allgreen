@@ -128,6 +128,15 @@ class Controller:
         return await self.action_runner.run(self.service_health_settings_uc.apply,
                                             call={"session": caller.session, "body": body}, unbox_call=True)
 
+    async def get_one_service_health_settings(self, caller: Caller, service: str):
+        return await self.action_runner.run(self.service_health_settings_uc.get_service,
+                                            call={"session": caller.session, "service": service}, unbox_call=True)
+
+    async def apply_one_service_health_settings(self, caller: Caller, service: str, body: dict):
+        return await self.action_runner.run(self.service_health_settings_uc.apply_service,
+                                            call={"session": caller.session, "service": service, "body": body},
+                                            unbox_call=True)
+
     async def me(self, caller: Caller):
         return await self.action_runner.run(self.manage_users_uc.me,
                                             call={"session": caller.session}, unbox_call=True)

@@ -17,6 +17,12 @@ class ServiceHealthSettingsUseCase(Protocol):
     def apply(self, session: Session, body: dict) -> dict:
         ...
 
+    def get_service(self, session: Session, service: str) -> dict:
+        ...
+
+    def apply_service(self, session: Session, service: str, body: dict) -> dict:
+        ...
+
 
 @bean
 class ServiceHealthSettingsUseCaseImpl(ServiceHealthSettingsUseCase):
@@ -33,3 +39,13 @@ class ServiceHealthSettingsUseCaseImpl(ServiceHealthSettingsUseCase):
         session = self.get_user_action.run(session)
         self.check_permissions_uc.check_permission(session, USER_PERMISSION_USER_CU)
         return self.service_api.apply_health_settings(body or {})
+
+    def get_service(self, session: Session, service: str) -> dict:
+        session = self.get_user_action.run(session)
+        self.check_permissions_uc.check_permission(session, USER_PERMISSION_USER_CU)
+        return self.service_api.service_health_settings(service)
+
+    def apply_service(self, session: Session, service: str, body: dict) -> dict:
+        session = self.get_user_action.run(session)
+        self.check_permissions_uc.check_permission(session, USER_PERMISSION_USER_CU)
+        return self.service_api.apply_service_health_settings(service, body or {})

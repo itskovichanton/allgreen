@@ -52,7 +52,6 @@ const checkIntervalMin = ref(5)
 const pageRefreshSec = ref(10)
 const ignoreDevDeploys = ref(true)
 const ignoreDevMachines = ref(true)
-const dbLimitSec = ref(1)
 const serverLimitSec = ref(6)
 const externalLimitSec = ref(10)
 const portLimitSec = ref(10)
@@ -517,7 +516,6 @@ async function loadServiceSettings() {
     pageRefreshSec.value = Number(row.page_refresh_sec ?? 10)
     ignoreDevDeploys.value = row.ignore_dev_deploys !== false
     ignoreDevMachines.value = row.ignore_dev_machines !== false
-    dbLimitSec.value = Number(row.db_response_max_time_sec ?? 1)
     serverLimitSec.value = Number(row.server_response_max_time_sec ?? 6)
     externalLimitSec.value = Number(row.external_urls_response_max_time_sec ?? 10)
     portLimitSec.value = Number(row.port_max_latency_seconds ?? 10)
@@ -539,7 +537,6 @@ async function applyServiceSettings() {
                 page_refresh_sec: Number(pageRefreshSec.value),
                 ignore_dev_deploys: ignoreDevDeploys.value,
                 ignore_dev_machines: ignoreDevMachines.value,
-                db_response_max_time_sec: Number(dbLimitSec.value),
                 server_response_max_time_sec: Number(serverLimitSec.value),
                 external_urls_response_max_time_sec: Number(externalLimitSec.value),
                 port_max_latency_seconds: Number(portLimitSec.value),
@@ -858,7 +855,7 @@ onUnmounted(() => {
                     <p v-if="!can('user_cu')" class="settings-note">You need permission to edit service checks.</p>
                     <form v-else class="settings-form" @submit.prevent="applyServiceSettings">
                         <h2>Health</h2>
-                        <p class="settings-note">These are the defaults. A service will be able to override the limits later.</p>
+                        <p class="settings-note">These are the defaults. Open a service card on Health to set different limits for that service.</p>
                         <h3>How often</h3>
                         <label>
                             Check services every (minutes)
@@ -892,10 +889,6 @@ onUnmounted(() => {
                         <label class="check">
                             <input v-model="ignoreDevMachines" type="checkbox">
                             Skip machines that are not in production
-                        </label>
-                        <label>
-                            Database queries are slow after (seconds)
-                            <input v-model.number="dbLimitSec" type="number" min="0.1" max="600" step="0.1" required>
                         </label>
                         <label>
                             The service responds slowly after (seconds)

@@ -80,6 +80,7 @@ class Item:
     message: str
     category: str
     hasError: bool = False
+    service: str = ""
     ttl: datetime.timedelta = None
     updatedAt: datetime.datetime = None
     createdAt: datetime.datetime = None
@@ -97,7 +98,6 @@ checker_desc = {
     "_server_stats_warning": "HTTP responses",
     "_outcoming_requests_stats_warning": "Outgoing HTTP requests",
     "_check_db": "DB",
-    "_db_stats": "DB",
     "_outcoming_requests_stats": "Outgoing HTTP requests",
     "_check_redis": "redis",
     "_server_stats": "HTTP responses",
@@ -179,6 +179,7 @@ class CheckListAppBackendUseCase:
     def _on_deploy_healthcheck_bad(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
         self._push(
             Item(category=deploy.machine.category, name=f"⚙️ {deploy.name}",
+                 service=deploy.name or "",
                  hasError=True,
                  message=f"{json.dumps(healthcheck_result.result)}\n\nMachine: {deploy.machine.ip} ({deploy.machine.name})",
                  id=f"deploy-healthcheck:{deploy.systemd_name}-hc"),
@@ -187,6 +188,7 @@ class CheckListAppBackendUseCase:
     def _on_deploy_healthcheck_fixed(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
         self._push(
             Item(category=deploy.machine.category, name=f"⚙️ {deploy.name}",
+                 service=deploy.name or "",
                  hasError=False,
                  message=f"{json.dumps(healthcheck_result)}\n\nMachine: {deploy.machine.ip} ({deploy.machine.name})",
                  id=f"deploy-healthcheck:{deploy.systemd_name}-hc"),
@@ -200,6 +202,7 @@ class CheckListAppBackendUseCase:
         self._push(
             Item(category=deploy.machine.category,
                  name=f"⚙️ {deploy.name}-{deploy.machine.category} - [{_get_checker_desc(checker)}]",
+                 service=deploy.name or "",
                  hasError=has_error,
                  message=f"{message}\n\nMachine: {deploy.machine.ip} ({deploy.machine.name})",
                  id=f"deploy-healthcheck:{deploy.systemd_name}-{checker}"),

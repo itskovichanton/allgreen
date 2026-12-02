@@ -73,3 +73,12 @@ class Controller:
 
     async def apply_health_settings(self, body: dict):
         return await self.action_runner.run(self.healthcheck_settings.apply, call=body)
+
+    async def service_health_settings(self, service: str):
+        return await self.action_runner.run(self.healthcheck_settings.view_service, call=service)
+
+    async def apply_service_health_settings(self, service: str, body: dict):
+        return await self.action_runner.run(
+            lambda payload: self.healthcheck_settings.apply_service(service, payload),
+            call=body,
+        )

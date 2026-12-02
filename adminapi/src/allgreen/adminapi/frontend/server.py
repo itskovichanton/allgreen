@@ -176,6 +176,17 @@ class Server:
             return self.presenter.present(
                 await self.controller.apply_service_health_settings(get_caller_from_request(request), body))
 
+        @self.fast_api.get("/settings/service/{service}")
+        async def get_one_service_health_settings(request: Request, service: str):
+            return self.presenter.present(
+                await self.controller.get_one_service_health_settings(get_caller_from_request(request), service))
+
+        @self.fast_api.post("/settings/service/{service}")
+        async def apply_one_service_health_settings(request: Request, service: str, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.apply_one_service_health_settings(
+                    get_caller_from_request(request), service, body))
+
         @self.fast_api.get("/user/me")
         async def user_me(request: Request):
             return self.presenter.present(await self.controller.me(get_caller_from_request(request)))
