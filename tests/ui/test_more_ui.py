@@ -156,9 +156,10 @@ def test_health_search_errors_only_and_the_two_dialogs(signed_in):
     driver.find_element(By.CSS_SELECTOR, ".limits-close").click()
     wait(driver).until(EC.invisibility_of_element_located((By.CSS_SELECTOR, ".limits-modal")))
     cards = driver.find_elements(By.CSS_SELECTOR, "h3.item-title")
-    machine = next((card for card in cards if "·" not in card.text), None)
+    machine = next((card for card in cards if "Machine " in card.text), None)
     if machine is None:
         return
+    driver.execute_script("arguments[0].scrollIntoView({block:'center'})", machine)
     machine.click()
     wait(driver).until(EC.visibility_of_element_located((By.CSS_SELECTOR, ".modal-title")))
     assert not driver.find_elements(By.CSS_SELECTOR, ".limits-modal")
