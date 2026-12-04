@@ -111,15 +111,61 @@ function loadPreference(service: ApiService) {
         }
         const parsed = parseInt(v ?? '', 10)
         if (Number.isFinite(parsed)) state.preferenceIndex.value = clampIndex(parsed, urls.length)
-        state.customBaseUrl.value = (localStorage.getItem(CUSTOM_URL_KEYS[service]) ?? '').trim()
+        adoptStoredCustom(service)
     } catch {}
 }
 
-export function normalizeServerUrl(raw: string): string {
+function apiPort(service: ApiService): string {
+    return service === 'admin' ? '8082' : '8081'
+}
+
+/** Same machine as the open page, on the API port. Empty on localhost. */
+function browserApiUrl(service: ApiService): string {
+    if (!import.meta.client) return ''
+    const host = window.location.hostname
+    if (!host || host === 'localhost' || host === '127.0.0.1' || host === '::1') return ''
+    const proto = window.location.protocol === 'https:' ? 'https' : 'http'
+    return `${proto}://${host}:${apiPort(service)}`
+}
+
+export function normalizeServerUrl(raw: string, service: ApiService = 'checklist'): string {
     let url = raw.trim()
     if (!url) return ''
     if (!/^https?:\/\//i.test(url)) url = `http://${url}`
-    return url.replace(/\/$/, '')
+    url = url.replace(/\/$/, '')
+    try {
+        const parsed = new URL(url)
+        const uiPort = import.meta.client ? window.location.port : ''
+        const uiHost = import.meta.client ? window.location.hostname : ''
+        const sameHost = Boolean(uiHost) && parsed.hostname === uiHost
+        const pointsAtUi = parsed.port === '3000' || (sameHost && uiPort !== '' && parsed.port === uiPort && parsed.port !== apiPort(service))
+        if (pointsAtUi) parsed.port = apiPort(service)
+        return parsed.toString().replace(/\/$/, '')
+    } catch {
+        return url
+    }
+}
+
+/** A saved site address (port 3000) is the UI, not the API. Point it at the API. */
+function adoptStoredCustom(service: ApiService) {
+    const state = stateFor(service)
+    const urls = SERVICE_CONFIG[service].urls
+    const storedRaw = (localStorage.getItem(CUSTOM_URL_KEYS[service]) ?? '').trim()
+    const stored = normalizeServerUrl(storedRaw, service)
+    if (!stored) {
+        state.customBaseUrl.value = ''
+        return
+    }
+    const idx = urls.indexOf(stored)
+    if (idx >= 0) {
+        state.customBaseUrl.value = ''
+        state.preferenceIndex.value = idx
+        localStorage.setItem(SERVICE_CONFIG[service].storageKey, String(idx))
+        localStorage.removeItem(CUSTOM_URL_KEYS[service])
+        return
+    }
+    state.customBaseUrl.value = stored
+    if (stored !== storedRaw.replace(/\/$/, '')) localStorage.setItem(CUSTOM_URL_KEYS[service], stored)
 }
 
 /** The sign-in field is the service API. The catalog API is the same host on 8082. */
@@ -219,7 +265,9 @@ function applyRuntimeUrls(service: ApiService) {
         ? String(runtime.public.serviceApiUrl || '')
         : String(runtime.public.adminApiUrl || '')
     const parsed = raw.split(',').map((item) => item.trim().replace(/\/$/, '')).filter(Boolean)
-    if (parsed.length) SERVICE_CONFIG[service].urls = parsed
+    const page = browserApiUrl(service)
+    const urls = page ? [page, ...parsed.filter((item) => item !== page)] : parsed
+    if (urls.length) SERVICE_CONFIG[service].urls = urls
 }
 
 export function useApiBaseUrl(service: ApiService = 'checklist') {
@@ -230,16 +278,12 @@ export function useApiBaseUrl(service: ApiService = 'checklist') {
 
     const serverUrls = computed(() => [...urls])
 
-    const activeBaseUrl = computed(() => {
-        const custom = state.customBaseUrl.value.trim()
-        if (custom) return custom
-        return urls[clampIndex(state.preferenceIndex.value, urls.length)]
-    })
+    const activeBaseUrl = computed(() => normalizeServerUrl(selectedBaseUrl(), service))
 
     function selectedBaseUrl(): string {
         const custom = state.customBaseUrl.value.trim()
-        if (custom) return custom
-        return urls[clampIndex(state.preferenceIndex.value, urls.length)]
+        const raw = custom || urls[clampIndex(state.preferenceIndex.value, urls.length)] || ''
+        return normalizeServerUrl(raw, service)
     }
 
     /**

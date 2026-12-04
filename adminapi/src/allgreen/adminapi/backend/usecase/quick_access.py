@@ -12,7 +12,7 @@ from src.mybootstrap_pyauth_itskovichanton.backend.auth import Authentificator
 from src.mybootstrap_pyauth_itskovichanton.backend.user_repo import UserRepo
 from src.allgreen.apis.alerts.alerts import Alerts, Alert
 
-from src.allgreen.adminapi.backend.entity.common import USER_PERMISSION_SERVICE_ADMINUI, QuickAccess
+from src.allgreen.adminapi.backend.entity.common import QuickAccess
 from src.allgreen.adminapi.backend.repo.quick_access import QuickAccessRepo
 from src.allgreen.adminapi.backend.repo.user_permission import UserPermissionRepo
 
@@ -54,9 +54,7 @@ class QuickAccessUseCaseImpl(QuickAccessUseCase):
         q = self.qa_repo.get_by_username(username)
         if not q or (q.pin != pin):
             _raise_access_denied()
-        user_id = q.user.id
-        if not self.user_permission_repo.has_permission(user_id, USER_PERMISSION_SERVICE_ADMINUI):
-            _raise_access_denied()
+        user_id = q.user.id if not isinstance(q.user, int) else q.user
         # Sign-in is the PIN. The account has no password column; the session
         # registrar still refuses an empty password, so fill it in memory only.
         if not getattr(q.user, "password", None):

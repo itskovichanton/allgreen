@@ -196,7 +196,7 @@ function cachedDetail(name: string): ServiceDetail | null {
 
 export function useServiceDetail(serviceName: Ref<string>) {
     const { fetchAdmin } = useAdminApi()
-    const { logout } = useAuth()
+    const { sessionRejected } = useAuth()
     const { showServerError, showRequestFailed } = useToast()
 
     const detail = ref<ServiceDetail | null>(null)
@@ -216,7 +216,7 @@ export function useServiceDetail(serviceName: Ref<string>) {
             const msg = json?.error?.message ?? 'Access denied'
             const reason = json?.error?.reason
             showServerError(msg, reason ? `Code: ${reason}` : undefined)
-            logout()
+            sessionRejected(response, json)
             throw new Error('access-denied')
         }
         if (!response.ok || json?.error) {

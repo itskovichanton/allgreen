@@ -182,6 +182,8 @@ services:
     environment:
       NUXT_PUBLIC_SERVICE_API_URL: ${PUBLIC_SERVICE_API_URL:-http://localhost:8081}
       NUXT_PUBLIC_ADMIN_API_URL: ${PUBLIC_ADMIN_API_URL:-http://localhost:8082}
+      SERVICEAPI_INTERNAL_URL: http://serviceapi:8081
+      ADMINAPI_INTERNAL_URL: http://adminapi:8082
       NUXT_PUBLIC_SENTRY_URL: ${PUBLIC_SENTRY_URL:-http://localhost:8000}
     ports:
       - "3000:3000"

@@ -88,7 +88,7 @@ function resetProjectsState() {
 
 export function useProjects() {
     const { fetchWithFailover } = useApiBaseUrl()
-    const { token, logout } = useAuth()
+    const { token, sessionRejected } = useAuth()
     const { showServerError, showRequestFailed } = useToast()
     const {
         notifyServiceHealthChange,
@@ -166,7 +166,7 @@ export function useProjects() {
                     const msg = json?.error?.message ?? 'Access denied'
                     const reason = json?.error?.reason
                     showServerError(msg, reason ? `Code: ${reason}` : undefined)
-                    logout()
+                    sessionRejected(response, json)
                     if (isFirstLoad) isLoading.value = false
                     return
                 }

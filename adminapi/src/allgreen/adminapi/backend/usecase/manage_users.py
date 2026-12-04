@@ -10,8 +10,11 @@ from src.mybootstrap_pyauth_itskovichanton.frontend.controller import GetUserAct
 
 from src.allgreen.adminapi.backend.apis.object_storage import ObjectStorage
 from src.allgreen.adminapi.backend.entity.common import (
+    LEGACY_ACTION_PERMISSIONS,
+    LEGACY_APP_PERMISSIONS,
     MANAGED_USER_PERMISSIONS,
     USER_PERMISSION_AVATAR_SET_OTHERS,
+    USER_PERMISSION_SERVICE_ACTIONS,
     USER_PERMISSION_EDIT_SERVICE_TEAMS,
     USER_PERMISSION_USER_CU,
     USER_PERMISSION_USER_DELETE,
@@ -313,6 +316,25 @@ class ManageUsersUseCaseImpl(ManageUsersUseCase):
             UserPermissionM.insert_many([
                 {"user_id": user_id, "permission_id": permission_id} for permission_id in ids
             ]).execute()
+
+        implied = list(LEGACY_APP_PERMISSIONS) if wanted else []
+        if USER_PERMISSION_SERVICE_ACTIONS in wanted:
+            implied.extend(LEGACY_ACTION_PERMISSIONS)
+        legacy_ids = [
+            row.id for row in DictUserPermissionM.select().where(
+                DictUserPermissionM.name << (LEGACY_APP_PERMISSIONS + LEGACY_ACTION_PERMISSIONS)
+            )
+        ]
+        if legacy_ids:
+            UserPermissionM.delete().where(
+                (UserPermissionM.user_id == user_id) & (UserPermissionM.permission_id << legacy_ids)
+            ).execute()
+        if implied:
+            implied_ids = [row.id for row in DictUserPermissionM.select().where(DictUserPermissionM.name << implied)]
+            if implied_ids:
+                UserPermissionM.insert_many([
+                    {"user_id": user_id, "permission_id": permission_id} for permission_id in implied_ids
+                ]).execute()
 
         UserServiceRolesM.delete().where(UserServiceRolesM.user_id == user_id).execute()
         service_rows = []

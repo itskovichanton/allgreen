@@ -13,6 +13,9 @@ class CheckAccountPermissionUseCase(Protocol):
     def check_permission(self, account: int | Session | User, action, *arg):
         ...
 
+    def check_any(self, account: int | Session | User, *names):
+        ...
+
 
 @bean
 class CheckAccountPermissionUseCaseImpl(CheckAccountPermissionUseCase):
@@ -29,6 +32,17 @@ class CheckAccountPermissionUseCaseImpl(CheckAccountPermissionUseCase):
         names = (action, *arg)
         if not self.user_permission_repo.has_permission(self.get_account_id(auth_arg, action), *names):
             self._fail(action)
+
+    def check_any(self, auth_arg: int | Session | User, *names):
+        """Pass when the account holds at least one of the named permissions."""
+        if not names:
+            self._fail("permission")
+        if self._is_service_account(auth_arg):
+            return
+        account_id = self.get_account_id(auth_arg, names[0])
+        if any(self.user_permission_repo.has_permission(account_id, name) for name in names):
+            return
+        self._fail(names[0])
 
     def _is_service_account(self, auth_arg) -> bool:
         account = auth_arg.account if isinstance(auth_arg, Session) else auth_arg

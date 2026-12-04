@@ -1,4 +1,4 @@
-from src.mybootstrap_core_itskovichanton.orm import to_real_entity
+from src.mybootstrap_core_itskovichanton.orm import convert_to_real_entity
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
 from src.mybootstrap_pyauth_itskovichanton.backend.user_repo import UserRepo
 from src.mybootstrap_pyauth_itskovichanton.entities import User
@@ -29,7 +29,6 @@ class DBUserRepoImpl(DBUserRepo):
             return
         self._service_users[a.username] = a
 
-    @to_real_entity
     def find(self, criteria: User) -> User:
         if not criteria.username:
             return None
@@ -39,7 +38,10 @@ class DBUserRepoImpl(DBUserRepo):
                .first())
         if row:
             row.permissions = self._get_user_permissions(row.id)
-            return row
+            # Only a catalog row is a peewee model. The decorator would also
+            # rewrite the in-memory service account into an empty model, and
+            # the next password check then crashes.
+            return convert_to_real_entity(row)
         return self._service_users.get(criteria.username)
 
     def find_public(self, user_id: int) -> UserProfile | None:

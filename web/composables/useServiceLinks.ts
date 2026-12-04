@@ -251,7 +251,7 @@ function rememberLinks() {
 export function useServiceLinks() {
     const { fetchWithFailover } = useApiBaseUrl()
     const { fetchAdmin } = useAdminApi()
-    const { token, logout } = useAuth()
+    const { token, sessionRejected } = useAuth()
     const { showServerError, showRequestFailed } = useToast()
 
     function applyCatalog(services: unknown) {
@@ -314,7 +314,7 @@ export function useServiceLinks() {
             const linksJson = await linksResponse.json().catch(() => ({}))
             if (linksResponse.status === 403 || linksJson?.error?.reason === 'ERRCODE_ACCESS_DENIED') {
                 showServerError(linksJson?.error?.message ?? 'Access denied')
-                logout()
+                sessionRejected(linksResponse, linksJson)
                 return
             }
             if (!linksResponse.ok || linksJson?.error) {

@@ -209,7 +209,7 @@ export function rememberMachine(card: MachineCard, previousIp = card.ip) {
 
 export function useMachines() {
     const { fetchAdmin } = useAdminApi()
-    const { logout } = useAuth()
+    const { sessionRejected } = useAuth()
     const { showServerError, showRequestFailed } = useToast()
 
     async function readPayload(response: Response): Promise<unknown> {
@@ -218,7 +218,7 @@ export function useMachines() {
             const msg = json?.error?.message ?? 'Access denied'
             const reason = json?.error?.reason
             showServerError(msg, reason ? `Code: ${reason}` : undefined)
-            if (json?.error?.message === 'Пользователь не существует' || response.status === 401) logout()
+            sessionRejected(response, json)
             throw new Error(msg)
         }
         if (!response.ok || json?.error) {
