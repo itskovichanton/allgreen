@@ -5,12 +5,11 @@ from pathlib import Path
 
 
 def _bootstrap() -> None:
+    """The admin UI package lives in the SDK."""
     here = Path(__file__).resolve().parent
-    repo = here.parent
-    for path in (here, repo / "sdk"):
-        entry = str(path)
-        if entry not in sys.path:
-            sys.path.insert(0, entry)
+    entry = str(here.parents[1] / "sdk")
+    if entry not in sys.path:
+        sys.path.insert(0, entry)
 
 
 _bootstrap()

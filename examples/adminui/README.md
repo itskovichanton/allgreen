@@ -4,9 +4,11 @@ Flet admin shell for a Python service: login, logs, files, and users. Accounts a
 
 Author: [Anton Itskovich](https://github.com/itskovichanton/)
 
-This package is part of Allgreen. It does not depend on any company UI library. Import `src.allgreen.adminui.bootstrap`, then mount `AdminUiApiSupport`.
+The library is `sdk/src/allgreen/adminui`. This directory is only the demo process: it puts `sdk/` on `sys.path` and opens the shell on port 8550. Import `src.allgreen.adminui.bootstrap`, then mount `AdminUiApiSupport`.
 
 ## Run the demo
+
+From `examples/adminui`:
 
 ```bash
 cp config.template.yml config.yml

@@ -5,3 +5,4 @@ Each directory is a service you can run next to the control plane. The catalog n
 | Directory | Catalog name | What it shows |
 | --- | --- | --- |
 | [example-fastapi-beans](example-fastapi-beans/README.md) | `example` | FastAPI service on `@bean`: counter, healthcheck, and files from `materials/paas` |
+| [adminui](adminui/README.md) | — | Demo of the Flet admin shell from `sdk/src/allgreen/adminui` |

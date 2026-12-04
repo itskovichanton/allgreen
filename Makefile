@@ -21,7 +21,7 @@ config:
 	PGHOST=localhost PGPASSWORD=allgreen $(PYTHON) deploy/render_config.py serviceapi serviceapi/config.yml
 	PGHOST=localhost PGPASSWORD=allgreen $(PYTHON) deploy/render_config.py adminapi adminapi/config.yml
 	PGHOST=localhost REDIS_HOST=localhost $(PYTHON) deploy/render_config.py alerts alerts/config.yml
-	$(PYTHON) deploy/render_config.py adminui adminui/config.yml
+	$(PYTHON) deploy/render_config.py adminui examples/adminui/config.yml
 
 framework:
 	rm -rf .build/framework

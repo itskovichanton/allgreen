@@ -151,8 +151,8 @@ Postgres, Redis, RabbitMQ, and GlitchTip are upstream images and are not pushed.
 | `alerts/` | `POST /telegram/post`. Message state is in Redis. |
 | `web/` | Nuxt UI. |
 | `agent/` | shell2http plus bash, installed on each machine. |
-| `adminui/` | Flet admin shell a Python service can mount: login, logs, files, users. |
-| `sdk/` | Shared library: health endpoint, JWT, SQL log, alert client. |
+| `examples/adminui/` | Demo process for the admin shell. The library itself is `sdk/src/allgreen/adminui`. |
+| `sdk/` | Shared library: health endpoint, JWT, SQL log, alert client, and the Flet admin shell. |
 
 ## Run it on the host
 
@@ -170,7 +170,7 @@ IDEA run configurations live in `.idea/runConfigurations/`. They use `/Library/F
 cd serviceapi && python main.py
 cd adminapi && python main.py
 cd alerts && python main.py
-cd adminui && python main.py
+cd examples/adminui && python main.py
 ```
 
 `config.yml` is gitignored. `config.template.yml` in each service lists every setting. `make config` writes a local `config.yml` with host `localhost` and password `allgreen`.

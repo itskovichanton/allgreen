@@ -4,8 +4,8 @@
     <option name="INTERPRETER_OPTIONS" value="" />
     <option name="PARENT_ENVS" value="true" />
     <option name="SDK_HOME" value="/Library/Frameworks/Python.framework/Versions/3.12/bin/python3" />
-    <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$/adminui" />
-    <option name="SCRIPT_NAME" value="$PROJECT_DIR$/adminui/main.py" />
+    <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$/examples/adminui" />
+    <option name="SCRIPT_NAME" value="$PROJECT_DIR$/examples/adminui/main.py" />
     <option name="PARAMETERS" value="" />
     <option name="SHOW_COMMAND_LINE" value="false" />
     <option name="EMULATE_TERMINAL" value="false" />

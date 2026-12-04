@@ -1,1 +1,1 @@
-"""Webui package: shared Flet admin UI and login API via the allgreen-adminui library."""
+"""Webui package: shared Flet admin UI and login API from src.allgreen.adminui."""
