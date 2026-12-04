@@ -26,14 +26,6 @@ services:
         SERVICE: alerts
         SOURCE: alerts
         SOURCE_REV: ${SOURCE_REV:-dev}
-  example:
-    build:
-      context: .
-      dockerfile: deploy/python.Dockerfile
-      args:
-        SERVICE: example
-        SOURCE: examples/example-fastapi-beans
-        SOURCE_REV: ${SOURCE_REV:-dev}
   web:
     build:
       context: ./web

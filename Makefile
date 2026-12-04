@@ -2,13 +2,13 @@ PYTHON ?= /Library/Frameworks/Python.framework/Versions/3.12/bin/python3
 FW ?= /Library/Frameworks/Python.framework/Versions/3.12/lib/python3.12/site-packages/src
 PACKAGES := mybootstrap_core_itskovichanton mybootstrap_ioc_itskovichanton mybootstrap_mvc_itskovichanton mybootstrap_mvc_fastapi_itskovichanton mybootstrap_pyauth_itskovichanton
 
-.PHONY: help config framework images up down logs ps dev-db web test test-unit test-integration test-ui
+.PHONY: help config framework sdk-wheel images up down logs ps dev-db web test test-unit test-integration test-ui
 
 help:
 	@echo "make config             write local config.yml files (localhost, demo password allgreen)"
 	@echo "make dev-db             start Postgres, Redis, and GlitchTip"
 	@echo "make web                Nuxt dev server on :3000"
-	@echo "make images             build Docker images (needs the local framework checkout)"
+	@echo "make images             build Docker images (needs the framework checkout and ../allgreen-sdk)"
 	@echo "make up                 build and start the full stack"
 	@echo "make down               stop the stack"
 	@echo "make logs               follow stack logs"
@@ -21,7 +21,6 @@ config:
 	PGHOST=localhost PGPASSWORD=allgreen $(PYTHON) deploy/render_config.py serviceapi serviceapi/config.yml
 	PGHOST=localhost PGPASSWORD=allgreen $(PYTHON) deploy/render_config.py adminapi adminapi/config.yml
 	PGHOST=localhost REDIS_HOST=localhost $(PYTHON) deploy/render_config.py alerts alerts/config.yml
-	$(PYTHON) deploy/render_config.py adminui examples/adminui/config.yml
 
 framework:
 	rm -rf .build/framework
@@ -44,8 +43,16 @@ framework:
 		fi; \
 	done
 
-images: framework
+SDK ?= ../allgreen-sdk
+
+images: framework sdk-wheel
 	docker compose -f docker-compose.yml -f docker-compose.build.yml build
+
+sdk-wheel:
+	@test -f "$(SDK)/pyproject.toml" || { echo "SDK checkout is missing: $(SDK)"; exit 1; }
+	rm -rf .build/allgreen-sdk
+	mkdir -p .build/allgreen-sdk
+	$(PYTHON) -m build --wheel --outdir .build/allgreen-sdk "$(SDK)"
 
 up: images
 	docker compose up -d

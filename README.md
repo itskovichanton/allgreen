@@ -151,12 +151,10 @@ Postgres, Redis, RabbitMQ, and GlitchTip are upstream images and are not pushed.
 | `alerts/` | `POST /telegram/post`. Message state is in Redis. |
 | `web/` | Nuxt UI. |
 | `agent/` | shell2http plus bash, installed on each machine. |
-| `examples/adminui/` | Demo process for the admin shell. The library itself is `sdk/src/allgreen/adminui`. |
-| `sdk/` | Shared library: health endpoint, JWT, SQL log, alert client, and the Flet admin shell. |
 
 ## Run it on the host
 
-Python 3.12 and the five `mybootstrap_*` packages are required to run the services from source. They are imported, not copied into this repository. The Docker images built by `make images` contain them, so `docker compose up` does not need them on the target machine.
+Python 3.12, the five `mybootstrap_*` packages, and `allgreen-sdk-beans` are required to run the services from source. The SDK and its examples live in the sibling project `allgreen-sdk`. Install it with `python3.12 -m pip install -e ../allgreen-sdk`. The Docker images built by `make images` contain the framework and that package, so `docker compose up` does not need them on the target machine.
 
 ```bash
 make dev-db
@@ -164,13 +162,12 @@ make config
 make web
 ```
 
-IDEA run configurations live in `.idea/runConfigurations/`. They use `/Library/Frameworks/Python.framework/Versions/3.12/bin/python3`. Point the SDK at your own interpreter if that path is not yours. Each `main.py` adds the service directory and `sdk` to `sys.path`, so `src.allgreen` resolves.
+IDEA run configurations live in `.idea/runConfigurations/`. They use `/Library/Frameworks/Python.framework/Versions/3.12/bin/python3`. Point the SDK at your own interpreter if that path is not yours. Each `main.py` adds the service directory to `sys.path`. `src.allgreen` comes from the installed `allgreen-sdk-beans` package.
 
 ```bash
 cd serviceapi && python main.py
 cd adminapi && python main.py
 cd alerts && python main.py
-cd examples/adminui && python main.py
 ```
 
 `config.yml` is gitignored. `config.template.yml` in each service lists every setting. `make config` writes a local `config.yml` with host `localhost` and password `allgreen`.

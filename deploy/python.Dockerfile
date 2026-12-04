@@ -10,7 +10,8 @@ RUN pip install --no-cache-dir -r /tmp/requirements.txt
 
 ARG SOURCE_REV=dev
 COPY .build/framework/src /opt/fw/src
-COPY sdk /opt/allgreen/sdk
+COPY .build/allgreen-sdk /tmp/allgreen-sdk
+RUN pip install --no-cache-dir /tmp/allgreen-sdk/*.whl && rm -rf /tmp/allgreen-sdk
 COPY deploy /opt/allgreen/deploy
 
 # Staged by `make framework` into .build/docker-cli (gitignored). Avoids fetching
@@ -36,9 +37,8 @@ RUN if [ "$SERVICE" = "adminapi" ]; then \
     fi \
     && rm -rf /tmp/docker-cli
 COPY ${SOURCE} /opt/allgreen/${SERVICE}
-RUN if [ "$SERVICE" = "example" ]; then pip install --no-cache-dir "flet==0.84.0" "flet-web==0.84.0"; fi
 
-ENV PYTHONPATH=/opt/fw:/opt/allgreen/sdk:/opt/allgreen/${SERVICE}
+ENV PYTHONPATH=/opt/fw:/opt/allgreen/${SERVICE}
 ENV PYTHONUNBUFFERED=1
 ENV SERVICE=${SERVICE}
 
