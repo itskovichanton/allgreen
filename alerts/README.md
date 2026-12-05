@@ -11,7 +11,7 @@ cp config.template.yml config.yml
 python main.py
 ```
 
-Default port is **8084**. With an empty `telegram.token` the process starts and ignores sends. Set `telegram.token` and `telegram.work_group_chat_id` to deliver.
+Default port is **8084**. With an empty `telegram.token` the process starts and ignores sends. Save the token in Settings. The group and its topics are claimed from the web and from the forum, as described in the repository README. A topic is used only when its title equals a category code exactly.
 
 ## HTTP
 

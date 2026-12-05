@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">Allgreen</h1>
-
+xx
 <p align="center">
   A small control panel for services that run on your own machines.<br>
   Author: <a href="https://github.com/itskovichanton/">Anton Itskovich</a><br>
@@ -81,13 +81,14 @@ export GLITCHTIP_DOMAIN=http://SERVER:8000
 | 8081 | serviceapi, deploys and health |
 | 8082 | adminapi, catalog, users, PIN login |
 | 8084 | alerts |
+| 8090 | example service, the demo deploy on the board |
 | 8000 | GlitchTip, unless the installer moved it |
 
-Postgres and the GlitchTip database stay on the Compose network. They are not published on the host.
+Postgres and the GlitchTip database stay on the Compose network. They are not published on the host. The installer also starts the example deploy `allgreen__name_example__env_prod__author_itskovich__version_1.service` so the board has a service to show.
 
 `.env` in `./allgreen` holds the secrets. Compose will not start when `ALLGREEN_PASSWORD`, `ALLGREEN_ADMIN_PIN`, `JWT_SECRET`, or `GLITCHTIP_SECRET_KEY` is empty. The same `ALLGREEN_PASSWORD` is the Postgres password, the GlitchTip database password, the service-to-service password, and the agent password. Copy it from `.env` for step 4. The script does not print it.
 
-GlitchTip is the error tracker. Open http://localhost:8000 (or the port the script named) and create the first organization. Mail is printed to the GlitchTip logs. Telegram stays quiet until `TELEGRAM_TOKEN` and `TELEGRAM_CHAT_ID` are set in `.env`.
+GlitchTip is the error tracker. Open http://localhost:8000 (or the port the script named) and create the first organization. Mail is printed to the GlitchTip logs. Telegram stays quiet until a bot token is saved under Settings → Telegram. The group is not a setting in `.env`.
 
 ### 3. Stop and start it again
 
@@ -103,26 +104,14 @@ To be asked about existing containers again, delete the line `INSTALL_CHOICES_DO
 
 Do this on every Linux machine with systemd that will run deploys. The control-plane machine does not get an agent unless you also want to manage units there. macOS is not supported.
 
-The agent files are not inside the Docker images. On that machine:
+The agent files are not inside the Docker images. Download the installer and run it; it fetches only the agent, not this repository. Pass the control plane `ALLGREEN_PASSWORD`. The full question-by-question walkthrough is in [agent/README.md](agent/README.md).
 
 ```bash
-git clone --depth 1 https://github.com/itskovichanton/allgreen.git
-cd allgreen/agent
-sudo ./install.sh
+sudo ALLGREEN_PASSWORD='the control plane password' ALLGREEN_AGENT_REF=release_0.0.1 \
+  bash -c "$(curl -fsSL https://raw.githubusercontent.com/itskovichanton/allgreen/release_0.0.1/agent/install-agent.sh)"
 ```
 
-The installer downloads [shell2http](https://github.com/msoap/shell2http/releases) for this machine and puts it in `/usr/local/bin`. It also installs `curl` and `python3` when they are missing and apt, dnf, or yum is available.
-
-The installer asks four things. Press Enter to accept the suggestion.
-
-1. Directory for the files. The default is `/opt/allgreen-agent`.
-2. HTTP port. The default is `4001`. If the port is taken, it says so.
-3. Username (`agent`) and password. Paste `ALLGREEN_PASSWORD` from the control plane `.env`. Leave the password empty only when you want a new one; you must then put that generated value into the control plane `.env` as well.
-4. A yes/no summary. Nothing is written before you confirm.
-
-It copies the scripts, writes `/etc/allgreen/agent.env` (mode 600), installs the systemd unit, and starts `allgreen-agent`. The unit runs as root because it restarts units and containers.
-
-If the port is not 4001, run the SQL the installer prints against the `allgreen` database. The control plane calls `http://<machine ip>:<agent_port>/`. Port 4001 is already the default, so a machine that kept 4001 needs no SQL. Check the unit with `systemctl status allgreen-agent`.
+Use `master` in both places once this installer is on `master`. Press Enter to accept a suggestion. Nothing is written until the final confirmation. The installer downloads [shell2http](https://github.com/msoap/shell2http/releases), writes `/etc/allgreen/agent.env` (mode 600), and starts `allgreen-agent` as root. Port `4001` is the default. A different port must be saved on that machine in Settings.
 
 Reported units and containers are those whose names start with `allgreen__`.
 
@@ -141,6 +130,18 @@ Postgres, Redis, RabbitMQ, and GlitchTip are upstream images and are not pushed.
 ./dockerhub.publish.sh
 ```
 
+## Telegram group
+
+The control panel is posted into a forum group. Nothing about that group is fixed in config.
+
+1. Settings → Telegram: save the bot token from BotFather. Within half a minute the bot starts polling.
+2. Add the bot to the forum group and make it an admin so it can post in topics and delete the claim message. Turn on topics.
+3. Each person who should press the buttons needs a Telegram username on their Allgreen user. They open a private chat with the bot and send any message. The bot answers with a PIN.
+4. In Settings → Telegram, generate a pairing code. It is shown once, works once, and expires in 10 minutes. The page shows the exact line to send, including this bot’s @username. In the group, a group admin who has already done step 3 sends that line, for example `/claim@mbulakpaasbot ab12cd34ef`. A bare `/claim` is not enough when several Allgreen bots share the group: each install only accepts `/claim@ItsOwnBot`.
+5. Create a topic, or rename one, so its title is exactly the category code. That is the same text stored on the machine (`kg`, not a longer name and not a prefix). The bot binds the topic when Telegram reports the new title and posts the service buttons there. A title that is not exactly a category code is ignored. Renaming the topic away from the code removes the binding. If two topics are given the same code, the latest create or rename is the one that receives the panel.
+
+One group may hold several Allgreen bots (for example one stack per country). Each stack binds with its own `/claim@bot`. Unbind from Settings → Telegram on that stack. Buttons work only for the bot that claimed, only in the topic bound to that category, and only for a user who has written to that bot in private. A topic that already existed before the claim does not announce its name again: rename it once after the claim.
+
 ## Layout
 
 | Path | What it is |
@@ -150,12 +151,10 @@ Postgres, Redis, RabbitMQ, and GlitchTip are upstream images and are not pushed.
 | `alerts/` | `POST /telegram/post`. Message state is in Redis. |
 | `web/` | Nuxt UI. |
 | `agent/` | shell2http plus bash, installed on each machine. |
-| `adminui/` | Flet admin shell a Python service can mount: login, logs, files, users. |
-| `sdk/` | Shared library: health endpoint, JWT, SQL log, alert client. |
 
 ## Run it on the host
 
-Python 3.12 and the five `mybootstrap_*` packages are required to run the services from source. They are imported, not copied into this repository. The Docker images built by `make images` contain them, so `docker compose up` does not need them on the target machine.
+Python 3.12, the five `mybootstrap_*` packages, and `allgreen-sdk-beans` are required to run the services from source. The SDK and its examples live in the sibling project `allgreen-sdk`. Install it with `python3.12 -m pip install -e ../allgreen-sdk`. The Docker images built by `make images` contain the framework and that package, so `docker compose up` does not need them on the target machine.
 
 ```bash
 make dev-db
@@ -163,13 +162,12 @@ make config
 make web
 ```
 
-IDEA run configurations live in `.idea/runConfigurations/`. They use `/Library/Frameworks/Python.framework/Versions/3.12/bin/python3`. Point the SDK at your own interpreter if that path is not yours. Each `main.py` adds the service directory and `sdk` to `sys.path`, so `src.allgreen` resolves.
+IDEA run configurations live in `.idea/runConfigurations/`. They use `/Library/Frameworks/Python.framework/Versions/3.12/bin/python3`. Point the SDK at your own interpreter if that path is not yours. Each `main.py` adds the service directory to `sys.path`. `src.allgreen` comes from the installed `allgreen-sdk-beans` package.
 
 ```bash
 cd serviceapi && python main.py
 cd adminapi && python main.py
 cd alerts && python main.py
-cd adminui && python main.py
 ```
 
 `config.yml` is gitignored. `config.template.yml` in each service lists every setting. `make config` writes a local `config.yml` with host `localhost` and password `allgreen`.

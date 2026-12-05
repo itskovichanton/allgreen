@@ -14,7 +14,7 @@ const props = withDefaults(defineProps<{
 })
 
 const { logout } = useAuth()
-const { can, canSettings, accountId, hasAvatar } = useAccess()
+const { can, accountId, hasAvatar } = useAccess()
 const route = useRoute()
 const infoSectionActive = computed(() => route.path === '/service-info' || route.path.startsWith('/service-info/'))
 const machinesSectionActive = computed(() => route.path === '/machines' || route.path.startsWith('/machines/'))
@@ -82,8 +82,8 @@ onUnmounted(() => {
                     </div>
                     <div v-show="userMenuOpen" class="user-dropdown">
                         <NuxtLink
-                            v-if="canSettings && !onSettings"
-                            to="/settings"
+                            v-if="!onSettings"
+                            to="/settings?tab=appearance"
                             class="user-dropdown-item"
                             @click="closeUserMenu"
                         >
@@ -119,6 +119,10 @@ onUnmounted(() => {
                 <NuxtLink v-if="can('read_health')" to="/" class="app-nav-link">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13a8 8 0 1 0 16 0"/><path d="M12 13V7"/><path d="M12 13l4 2"/></svg>
                     Health
+                </NuxtLink>
+                <NuxtLink v-if="can('read_health')" to="/checklists" class="app-nav-link">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11"/><path d="M9 12h11"/><path d="M9 18h11"/><path d="M4 6l1 1 2-2"/><path d="M4 12l1 1 2-2"/><path d="M4 18l1 1 2-2"/></svg>
+                    Checklists
                 </NuxtLink>
                 <NuxtLink to="/service-info" class="app-nav-link" :class="{ 'app-nav-link--current': infoSectionActive }">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>

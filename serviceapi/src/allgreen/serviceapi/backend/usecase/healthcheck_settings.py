@@ -6,6 +6,7 @@ from src.mybootstrap_ioc_itskovichanton.ioc import bean
 from src.mybootstrap_mvc_itskovichanton.exceptions import CoreException
 
 from src.allgreen.serviceapi.backend.repo.db import DB
+from src.allgreen.serviceapi.backend.repo.healthcheck import HealthcheckRepo
 from src.allgreen.serviceapi.backend.repo.schema import RuntimeSettingM
 
 _KEY = "healthcheck"
@@ -219,3 +220,24 @@ class HealthcheckSettings:
             return
         row.value = payload
         row.save()
+
+
+def _unit_name(name: str) -> str:
+    cleaned = (name or "").strip()
+    if not cleaned or len(cleaned) > 300 or any(char in cleaned for char in "/\\\x00"):
+        raise CoreException(message="Unknown service")
+    return cleaned
+
+
+@bean
+class ServiceHealthcheckSwitch:
+    """Turns the periodic healthcheck of one service on or off."""
+
+    healthcheck_repo: HealthcheckRepo
+    settings: HealthcheckSettings
+
+    def set_enabled(self, service: str, enabled: bool) -> dict:
+        unit = _unit_name(service)
+        disabled = self.healthcheck_repo.set_disabled(unit, not bool(enabled))
+        self.settings.wake.set()
+        return {"service": unit, "healthcheck_enabled": not disabled}

@@ -30,7 +30,7 @@ fi
 echo "Publishing Allgreen images as ${user}."
 echo "Building serviceapi, adminapi, alerts, and web for linux/amd64 and linux/arm64."
 echo "Postgres, Redis, and GlitchTip are not pushed."
-make framework
+make framework sdk-wheel
 if ! docker buildx inspect allgreen-builder >/dev/null 2>&1; then
   docker buildx create --name allgreen-builder --driver docker-container --use
 fi

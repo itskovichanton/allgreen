@@ -4,7 +4,7 @@ from src.mybootstrap_ioc_itskovichanton.ioc import bean
 from src.mybootstrap_pyauth_itskovichanton.entities import Session
 from src.mybootstrap_pyauth_itskovichanton.frontend.controller import GetUserAction
 
-from src.allgreen.adminapi.backend.entity.common import USER_PERMISSION_READ_SERVICE
+from src.allgreen.adminapi.backend.entity.common import CATALOG_READ_PERMISSIONS
 from src.allgreen.adminapi.backend.repo.service import ServiceRepo
 from src.allgreen.adminapi.backend.usecase.check_account_permission import CheckAccountPermissionUseCase
 
@@ -23,6 +23,6 @@ class GetServiceTeamUseCaseImpl(GetServiceTeamUseCase):
 
     def get(self, session: Session, service):
         session = self.get_user_action.run(session)
-        self.check_permissions_uc.check_permission(session, USER_PERMISSION_READ_SERVICE)
+        self.check_permissions_uc.check_any(session, *CATALOG_READ_PERMISSIONS)
         return self.service_repo.get_team(service) or []
 

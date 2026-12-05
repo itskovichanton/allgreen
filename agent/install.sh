@@ -35,8 +35,13 @@ printf 'The agent is how the control plane sees this server. It can list,\n'
 printf 'stop, and restart units and containers whose names start with allgreen__.\n'
 printf 'The control plane itself is a separate install and is not started here.\n'
 printf '\n'
-printf 'Four questions follow. Press Enter to accept a suggestion in brackets.\n'
+printf 'Press Enter to accept a suggestion in brackets.\n'
 printf 'Nothing is written until you confirm the summary.\n'
+
+# curl | sh leaves stdin at EOF. Questions still come from the keyboard.
+if [ ! -t 0 ] && [ -r /dev/tty ]; then
+  exec < /dev/tty
+fi
 
 step "Check this machine"
 if [ "$(id -u)" -ne 0 ]; then
@@ -68,6 +73,30 @@ ask() {
   else
     printf '%s' "$answer"
   fi
+}
+
+env_password() {
+  file=$1
+  [ -f "$file" ] || return 1
+  awk -F= '$1=="ALLGREEN_PASSWORD" && length($2)>0 { print substr($0, index($0, "=")+1); found=1; exit } END { exit !found }' "$file"
+}
+
+# serviceapi's AGENT_PASSWORD is ALLGREEN_PASSWORD. A password invented here
+# is unknown to the control plane, and the agent then answers 401.
+control_plane_password() {
+  if [ -n "${ALLGREEN_PASSWORD:-}" ]; then
+    printf '%s' "$ALLGREEN_PASSWORD"
+    return 0
+  fi
+  file=""
+  for file in ${ALLGREEN_ENV:+"$ALLGREEN_ENV"} ${ALLGREEN_DIR:+"$ALLGREEN_DIR/.env"} \
+    /root/allgreen/.env /opt/allgreen/.env "$PWD/allgreen/.env" "$PWD/.env"; do
+    if env_password "$file" >/dev/null; then
+      env_password "$file"
+      return 0
+    fi
+  done
+  return 1
 }
 
 ensure_pkg() {
@@ -177,6 +206,12 @@ while [ -z "$port" ]; do
     continue
   fi
   if command -v ss >/dev/null 2>&1 && ss -lnt | awk '{print $4}' | grep -Eq "(^|:)${candidate}$"; then
+    if [ "$(systemctl is-active allgreen-agent 2>/dev/null || true)" = "active" ] \
+      && [ -f /etc/allgreen/agent.env ] \
+      && awk -F= -v p="$candidate" '$1=="ALLGREEN_AGENT_PORT" && $2==p { found=1 } END { exit !found }' /etc/allgreen/agent.env; then
+      port=$candidate
+      break
+    fi
     note "Port $candidate is already in use."
     printf '  Pick a different port? [Y/n] '
     read -r again
@@ -192,23 +227,26 @@ while [ -z "$port" ]; do
 done
 good "The agent will listen on port $port."
 
-step "Choose a login"
-note "The control plane signs in with this username and password."
-note "The password must be the same value as ALLGREEN_PASSWORD on the control plane."
-user=$(ask "Username" "agent")
-printf '  Password. Leave empty to generate one: ' >&2
-read -r password
-generated=0
-if [ -z "$password" ]; then
-  if ! command -v openssl >/dev/null 2>&1; then
-    note "openssl is required to generate a password. Type one instead."
+step "Use the control plane login"
+note "serviceapi signs in as user agent with ALLGREEN_PASSWORD."
+note "The agent must use that same password, or every call ends with 401."
+user=agent
+password=$(control_plane_password || true)
+if [ -n "$password" ]; then
+  good "Found ALLGREEN_PASSWORD. serviceapi already signs in with it."
+else
+  note "This machine has no control plane .env."
+  note "Paste ALLGREEN_PASSWORD from the control plane. A new password would not match."
+  printf '  Control plane password: ' >&2
+  read -r password || password=""
+  if [ -z "$password" ]; then
+    note "No password entered. Nothing was written."
+    note "On the control plane machine, rerun this installer: it reads /root/allgreen/.env."
+    note "On another machine, pass it without printing it:"
+    note "  sudo ALLGREEN_PASSWORD=... ./install.sh"
     exit 1
   fi
-  password=$(openssl rand -hex 24)
-  generated=1
-  good "A password was generated. It is shown once after installation."
-else
-  good "Using the password you typed."
+  good "Using the control plane password you typed."
 fi
 
 step "Confirm"
@@ -216,7 +254,7 @@ printf '\n'
 printf '  Directory  %s\n' "$prefix"
 printf '  Port       %s\n' "$port"
 printf '  Username   %s\n' "$user"
-printf '  Password   %s\n' "$([ "$generated" -eq 1 ] && printf 'generated' || printf 'the one you typed')"
+printf '  Password   the control plane ALLGREEN_PASSWORD\n'
 printf '\n'
 printf '  Install the files and start the agent? [Y/n] '
 read -r go
@@ -273,12 +311,7 @@ host_ip=$(hostname -I 2>/dev/null | awk '{print $1}')
 
 printf '\n%sThe agent is running%s\n' "$bold" "$reset"
 printf '\n'
-if [ "$generated" -eq 1 ]; then
-  printf '  Password  %s%s%s\n' "$bold" "$password" "$reset"
-  note "Put this same value in ALLGREEN_PASSWORD on the control plane."
-  note "Or edit /etc/allgreen/agent.env and run: systemctl restart allgreen-agent"
-  printf '\n'
-fi
+note "serviceapi signs in with this password. It is not printed."
 note "Next, tell the control plane which port this machine uses."
 note "In the allgreen database:"
 printf '\n'

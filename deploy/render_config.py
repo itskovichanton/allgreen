@@ -141,14 +141,11 @@ def adminapi() -> dict:
 
 
 def alerts() -> dict:
-    chat = env("TELEGRAM_CHAT_ID", "")
     return {
         "app": {"version": env("APP_VERSION", "1.0.0"), "name": "allgreen-alerts"},
         "server": {"host": "0.0.0.0", "port": int(env("ALERTS_PORT", "8084"))},
         "telegram": {
             "token": env("TELEGRAM_TOKEN", ""),
-            "work_group_chat_id": int(chat) if chat else None,
-            "work_group_threads": {},
             "polling": True,
         },
         "redis": redis(),
@@ -157,6 +154,13 @@ def alerts() -> dict:
             "s2s": {
                 "username": env("ADMINAPI_AUTH_USER", "adminapi"),
                 "password": env("ADMINAPI_AUTH_PASSWORD", "allgreen"),
+            },
+        },
+        "paas": {
+            "url": env("SERVICEAPI_URL", "http://serviceapi:8081"),
+            "s2s": {
+                "username": env("SERVICEAPI_AUTH_USER", "serviceapi"),
+                "password": env("SERVICEAPI_AUTH_PASSWORD", "allgreen"),
             },
         },
         "infra": infra(),

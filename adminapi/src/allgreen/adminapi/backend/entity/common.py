@@ -19,6 +19,36 @@ USER_PERMISSION_EDIT_SERVICE_TEAMS = "edit_service_teams"
 USER_PERMISSION_AVATAR_SET_OTHERS = "avatar_set_others"
 USER_PERMISSION_MACHINE_OPERATOR = "machine_operator"
 
+# The services and links pages are in the nav for every signed-in account.
+# read_deploys and read_service were only ever granted to admin, so a normal
+# account was refused and the UI treated that refusal as a signed-out session.
+CATALOG_READ_PERMISSIONS = (
+    USER_PERMISSION_READ_DEPLOYS,
+    USER_PERMISSION_READ_SERVICE,
+    USER_PERMISSION_SERVICE_ACTIONS,
+    USER_PERMISSION_USER_READ,
+    USER_PERMISSION_USER_CU,
+    USER_PERMISSION_USER_DELETE,
+    USER_PERMISSION_READ_HEALTH,
+    USER_PERMISSION_LINKS_HEALTH,
+    USER_PERMISSION_SERVICE_EDIT,
+    USER_PERMISSION_EDIT_SERVICE_TEAMS,
+    USER_PERMISSION_AVATAR_SET_OTHERS,
+    USER_PERMISSION_MACHINE_OPERATOR,
+)
+
+# These names are not checkboxes. Saving an account that can do anything
+# in the form also stores them, so sign-in and the service list succeed.
+LEGACY_APP_PERMISSIONS = (
+    USER_PERMISSION_READ_DEPLOYS,
+    USER_PERMISSION_READ_SERVICE,
+    USER_PERMISSION_SERVICE_ADMINUI,
+)
+LEGACY_ACTION_PERMISSIONS = (
+    USER_PERMISSION_OPERATE_DEPLOYS,
+    USER_PERMISSION_CONTROL_SERVICE,
+)
+
 MANAGED_USER_PERMISSIONS = (
     USER_PERMISSION_SERVICE_ACTIONS,
     USER_PERMISSION_USER_READ,
@@ -217,6 +247,7 @@ class Deploy:
     service: dict | None = None
     problems_by_syslog: dict = None
     service_type: str = None
+    healthcheck_enabled: bool = True
 
 
 @dataclass

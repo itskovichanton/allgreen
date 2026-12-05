@@ -37,6 +37,9 @@ class ServiceApi(Protocol):
     def apply_service_health_settings(self, service: str, body: dict) -> dict:
         ...
 
+    def set_service_healthcheck(self, service: str, enabled: bool) -> dict:
+        ...
+
 
 @dataclass
 class _Config:
@@ -56,13 +59,15 @@ class ServiceApiImpl(ServiceApi):
 
     def search_deploys(self, filter: Deploy, with_healthcheck=False, with_machines=False,
                        with_syslog_problems=False) -> DeployListing:
+        # Deploy list probes every machine agent; unreachable hosts make this slow.
         return parse_response(self._session.post(url=self._get_endpoint_url("deploy/list"),
                                                  json={
                                                      "with_syslog_problems": with_syslog_problems,
                                                      "with_healthcheck": with_healthcheck,
                                                      "with_machines": with_machines,
                                                      "filter": to_dict_deep(filter) or {},
-                                                 }),
+                                                 },
+                                                 timeout=120),
                               cl=DeployListing)
 
     def execute_action_on_deploy(self, deploy: Deploy | str, action: str, machine: Machine | str):
@@ -103,6 +108,12 @@ class ServiceApiImpl(ServiceApi):
             url=self._get_endpoint_url(f"healthcheck/settings/{quote(service, safe='')}"),
             json=body or {},
             timeout=15))
+
+    def set_service_healthcheck(self, service: str, enabled: bool) -> dict:
+        return parse_response(self._session.post(
+            url=self._get_endpoint_url("healthcheck/enabled"),
+            json={"service": service, "enabled": bool(enabled)},
+            timeout=15)) or {}
 
     def _get_endpoint_url(self, endpoint):
         return f"{self.config.url}/{endpoint}"

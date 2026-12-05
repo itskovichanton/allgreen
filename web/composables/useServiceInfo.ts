@@ -21,6 +21,8 @@ export type ServiceCardModel = {
     portStatus: string
     listening: boolean | null
     url: string
+    systemdName: string
+    healthcheckEnabled: boolean
     searchText: string
 }
 
@@ -90,6 +92,8 @@ export function toServiceCard(raw: DeployInfo, index: number): ServiceCardModel 
         portStatus,
         listening: isPortListening(portStatus),
         url,
+        systemdName: asText(raw.systemd_name),
+        healthcheckEnabled: raw.healthcheck_enabled !== false,
         searchText: texts.join('\n').toLowerCase(),
     }
 }
@@ -145,6 +149,16 @@ const hasLoadError = ref(false)
 const lastUpdateTime = ref<Date | null>(storedList ? new Date(storedList.updatedAt) : null)
 let requestSeq = 0
 
+export function rememberServiceHealth(systemdName: string, enabled: boolean) {
+    const unit = systemdName.trim()
+    if (!unit) return
+    const next = items.value.map((item) => (
+        item.systemdName === unit ? { ...item, healthcheckEnabled: enabled } : item
+    ))
+    items.value = next
+    writeListCache(next, new Date())
+}
+
 export function cachedServiceCard(name: string): ServiceCardModel | null {
     const key = name.trim().toLowerCase()
     if (!key) return null
@@ -154,7 +168,7 @@ export function cachedServiceCard(name: string): ServiceCardModel | null {
 
 export function useServiceInfo() {
     const { fetchAdmin } = useAdminApi()
-    const { logout } = useAuth()
+    const { sessionRejected } = useAuth()
     const { showServerError, showRequestFailed } = useToast()
 
     async function fetchDeploys() {
@@ -175,7 +189,7 @@ export function useServiceInfo() {
                 const msg = json?.error?.message ?? 'Access denied'
                 const reason = json?.error?.reason
                 showServerError(msg, reason ? `Code: ${reason}` : undefined)
-                logout()
+                sessionRejected(response, json)
                 return
             }
             if (!response.ok || json?.error) {

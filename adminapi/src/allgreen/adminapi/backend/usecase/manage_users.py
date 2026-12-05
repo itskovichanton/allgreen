@@ -1,6 +1,7 @@
 import secrets
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Protocol
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from peewee import IntegrityError, fn
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
@@ -10,8 +11,11 @@ from src.mybootstrap_pyauth_itskovichanton.frontend.controller import GetUserAct
 
 from src.allgreen.adminapi.backend.apis.object_storage import ObjectStorage
 from src.allgreen.adminapi.backend.entity.common import (
+    LEGACY_ACTION_PERMISSIONS,
+    LEGACY_APP_PERMISSIONS,
     MANAGED_USER_PERMISSIONS,
     USER_PERMISSION_AVATAR_SET_OTHERS,
+    USER_PERMISSION_SERVICE_ACTIONS,
     USER_PERMISSION_EDIT_SERVICE_TEAMS,
     USER_PERMISSION_USER_CU,
     USER_PERMISSION_USER_DELETE,
@@ -68,6 +72,9 @@ class ManageUsersUseCase(Protocol):
     def telegram_daily_pins(self, session: Session) -> list:
         ...
 
+    def update_my_timezone(self, session: Session, body: dict) -> dict:
+        ...
+
 
 def _clean(value) -> str:
     return str(value or "").strip()
@@ -75,6 +82,18 @@ def _clean(value) -> str:
 
 def _telegram_name(value) -> str:
     return _clean(value).lstrip("@").lower()
+
+
+def _normalize_timezone(value) -> str | None:
+    """IANA name, or None when the client should follow the browser."""
+    raw = _clean(value)
+    if not raw or raw.lower() in ("auto", "browser", "local"):
+        return None
+    try:
+        ZoneInfo(raw)
+    except (ZoneInfoNotFoundError, ValueError, TypeError) as ex:
+        raise CoreException(message="Unknown timezone") from ex
+    return raw
 
 
 _AVATAR_LIMIT = 2 * 1024 * 1024
@@ -115,7 +134,7 @@ class ManageUsersUseCaseImpl(ManageUsersUseCase):
     def me(self, session: Session) -> dict:
         session = self.get_user_action.run(session)
         account = session.account
-        row = UserM.select(UserM.avatar_key).where(UserM.id == account.id).first()
+        row = UserM.select(UserM.avatar_key, UserM.timezone).where(UserM.id == account.id).first()
         return {
             "id": account.id,
             "username": account.username,
@@ -123,6 +142,20 @@ class ManageUsersUseCaseImpl(ManageUsersUseCase):
             "role": account.role,
             "permissions": self._permission_names(account.id),
             "has_avatar": bool(row and row.avatar_key),
+            "timezone": (row.timezone if row and row.timezone else None),
+        }
+
+    def update_my_timezone(self, session: Session, body: dict) -> dict:
+        session = self.get_user_action.run(session)
+        account = session.account
+        if not account or not isinstance(account.id, int):
+            raise CoreException(message="Access denied")
+        row = self._live_user(account.id)
+        row.timezone = _normalize_timezone(body.get("timezone") if isinstance(body, dict) else None)
+        row.save()
+        return {
+            "id": row.id,
+            "timezone": row.timezone,
         }
 
     def catalog(self, session: Session) -> dict:
@@ -154,6 +187,7 @@ class ManageUsersUseCaseImpl(ManageUsersUseCase):
                 telegram_username=telegram,
                 role=_clean(body.get("role")) or "user",
                 status=1,
+                timezone=_normalize_timezone(body.get("timezone")),
             )
         except IntegrityError as ex:
             raise CoreException(message="A user with this username, email, or Telegram name already exists") from ex
@@ -170,6 +204,8 @@ class ManageUsersUseCaseImpl(ManageUsersUseCase):
         row.telegram_username = telegram
         if _clean(body.get("role")):
             row.role = _clean(body.get("role"))
+        if "timezone" in body:
+            row.timezone = _normalize_timezone(body.get("timezone"))
         try:
             row.save()
         except IntegrityError as ex:
@@ -182,7 +218,7 @@ class ManageUsersUseCaseImpl(ManageUsersUseCase):
         row = self._live_user(user_id)
         if row.username == "admin":
             raise CoreException(message="The admin account cannot be deleted")
-        row.deleted_at = datetime.now()
+        row.deleted_at = datetime.now(timezone.utc).replace(tzinfo=None)
         row.save()
         return {"id": row.id}
 
@@ -314,6 +350,25 @@ class ManageUsersUseCaseImpl(ManageUsersUseCase):
                 {"user_id": user_id, "permission_id": permission_id} for permission_id in ids
             ]).execute()
 
+        implied = list(LEGACY_APP_PERMISSIONS) if wanted else []
+        if USER_PERMISSION_SERVICE_ACTIONS in wanted:
+            implied.extend(LEGACY_ACTION_PERMISSIONS)
+        legacy_ids = [
+            row.id for row in DictUserPermissionM.select().where(
+                DictUserPermissionM.name << (LEGACY_APP_PERMISSIONS + LEGACY_ACTION_PERMISSIONS)
+            )
+        ]
+        if legacy_ids:
+            UserPermissionM.delete().where(
+                (UserPermissionM.user_id == user_id) & (UserPermissionM.permission_id << legacy_ids)
+            ).execute()
+        if implied:
+            implied_ids = [row.id for row in DictUserPermissionM.select().where(DictUserPermissionM.name << implied)]
+            if implied_ids:
+                UserPermissionM.insert_many([
+                    {"user_id": user_id, "permission_id": permission_id} for permission_id in implied_ids
+                ]).execute()
+
         UserServiceRolesM.delete().where(UserServiceRolesM.user_id == user_id).execute()
         service_rows = []
         for item in body.get("service_roles") or []:
@@ -358,6 +413,7 @@ class ManageUsersUseCaseImpl(ManageUsersUseCase):
             "email": row.email,
             "role": row.role,
             "telegram_username": row.telegram_username,
+            "timezone": row.timezone or None,
             "verified": bool(row.telegram_chat_id),
             "permissions": self._permission_names(row.id),
             "has_avatar": bool(row.avatar_key),

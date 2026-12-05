@@ -1,7 +1,12 @@
+import hashlib
+import hmac
+import json
 import os
 import re
+import secrets
 import smtplib
 import subprocess
+from datetime import datetime, timedelta
 from email.message import EmailMessage
 from typing import Protocol
 from urllib.parse import quote
@@ -12,12 +17,22 @@ from src.mybootstrap_pyauth_itskovichanton.entities import Session
 from src.mybootstrap_pyauth_itskovichanton.frontend.controller import GetUserAction
 
 from src.allgreen.adminapi.backend.entity.common import USER_PERMISSION_USER_CU
-from src.allgreen.adminapi.backend.repo.schema import SystemSettingM
+from src.allgreen.adminapi.backend.repo.machine_catalog import MachineCatalogM
+from src.allgreen.adminapi.backend.repo.schema import CategoryM, SystemSettingM, UserM
 from src.allgreen.adminapi.backend.repo.user import DBUserRepo
+from src.allgreen.adminapi.backend.repo.user_permission import UserPermissionRepo
 from src.allgreen.adminapi.backend.usecase.check_account_permission import CheckAccountPermissionUseCase
+from src.allgreen.adminapi.backend.usecase.manage_users import _telegram_name
 
 _TELEGRAM_TOKEN = "telegram.token"
 _TELEGRAM_CHAT = "telegram.chat_id"
+_TELEGRAM_BOT_USERNAME = "telegram.bot_username"
+_TELEGRAM_GROUP = "telegram.group_chat_id"
+_TELEGRAM_GROUP_TITLE = "telegram.group_title"
+_TELEGRAM_PAIR_HASH = "telegram.pairing_hash"
+_TELEGRAM_PAIR_EXPIRES = "telegram.pairing_expires"
+_TELEGRAM_TOPICS = "telegram.topics"
+_PAIRING_TTL = timedelta(minutes=10)
 _SMTP_HOST = "smtp.host"
 _SMTP_PORT = "smtp.port"
 _SMTP_USER = "smtp.username"
@@ -32,6 +47,22 @@ class SystemSettingsUseCase(Protocol):
         ...
 
     def save_telegram(self, session: Session, body: dict) -> dict:
+        ...
+
+    def issue_pairing_code(self, session: Session) -> dict:
+        ...
+
+    def unbind_telegram_group(self, session: Session) -> dict:
+        ...
+
+    def claim_telegram_group(self, session: Session, code: str, chat_id: int, title: str,
+                             telegram_username: str) -> dict:
+        ...
+
+    def sync_telegram_topic(self, session: Session, chat_id: int, thread_id: int, title: str) -> dict:
+        ...
+
+    def telegram_actor(self, session: Session, telegram_username: str) -> dict:
         ...
 
     def get_mail(self, session: Session) -> dict:
@@ -216,13 +247,161 @@ def _public_mail() -> dict:
     }
 
 
+def category_code(title: str, categories: list[tuple[str | None, str | None]]) -> str | None:
+    """The topic title binds only when it equals the category code, the whole string."""
+    wanted = (title or "").strip()
+    if not wanted:
+        return None
+    for strid, name in categories:
+        code = (strid or "").strip() or (name or "").strip()
+        if code and code == wanted:
+            return code
+    return None
+
+
+def _category_pairs() -> list[tuple[str | None, str | None]]:
+    """Codes for topic titles: service catalog + distinct machine.category values.
+
+    The control panel routes by machine.category, so a topic must match that
+    string even when the service CategoryM catalog has no such row.
+    """
+    pairs = [(row.strid, row.name) for row in CategoryM.select()]
+    seen = {
+        ((strid or "").strip() or (name or "").strip())
+        for strid, name in pairs
+        if (strid or "").strip() or (name or "").strip()
+    }
+    for row in MachineCatalogM.select(MachineCatalogM.category).distinct():
+        code = (row.category or "").strip()
+        if code and code not in seen:
+            pairs.append((code, code))
+            seen.add(code)
+    return pairs
+
+
+def _codes() -> list[str]:
+    found = []
+    for strid, name in _category_pairs():
+        code = (strid or "").strip() or (name or "").strip()
+        if code and code not in found:
+            found.append(code)
+    return sorted(found)
+
+
+def _topics() -> dict:
+    raw = _get(_TELEGRAM_TOPICS)
+    if not raw:
+        return {}
+    try:
+        loaded = json.loads(raw)
+    except json.JSONDecodeError:
+        return {}
+    return loaded if isinstance(loaded, dict) else {}
+
+
+def _thread_map(topics: dict) -> dict:
+    mapped = {}
+    for key, item in topics.items():
+        if not isinstance(item, dict):
+            continue
+        try:
+            mapped[str(key)] = int(item.get("thread_id"))
+        except (TypeError, ValueError):
+            continue
+    return mapped
+
+
+def _hash_code(code: str) -> str:
+    return hashlib.sha256(code.strip().encode()).hexdigest()
+
+
+def _drop(key: str):
+    SystemSettingM.delete().where(SystemSettingM.key == key).execute()
+
+
+def _clear_group():
+    _drop(_TELEGRAM_GROUP)
+    _drop(_TELEGRAM_GROUP_TITLE)
+    _drop(_TELEGRAM_TOPICS)
+    _drop(_TELEGRAM_PAIR_HASH)
+    _drop(_TELEGRAM_PAIR_EXPIRES)
+    _drop(_TELEGRAM_CHAT)
+
+
+def _public_topics(topics: dict | None = None) -> list[dict]:
+    rows = []
+    for key, item in (topics if topics is not None else _topics()).items():
+        if not isinstance(item, dict):
+            continue
+        try:
+            thread_id = int(item.get("thread_id"))
+        except (TypeError, ValueError):
+            continue
+        rows.append({
+            "category": str(key),
+            "title": str(item.get("title") or key),
+            "thread_id": thread_id,
+        })
+    rows.sort(key=lambda row: row["category"])
+    return rows
+
+
+def _refresh_bot_username(token: str | None = None) -> str:
+    """Ask Telegram who this token is. Needed so Settings can show /claim@bot."""
+    import urllib.error
+    import urllib.request
+
+    token = _clean(token) or _get(_TELEGRAM_TOKEN)
+    if not token:
+        return _get(_TELEGRAM_BOT_USERNAME)
+    try:
+        with urllib.request.urlopen(
+            f"https://api.telegram.org/bot{token}/getMe", timeout=15,
+        ) as response:
+            payload = json.loads(response.read().decode())
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError):
+        return _get(_TELEGRAM_BOT_USERNAME)
+    if not isinstance(payload, dict) or not payload.get("ok"):
+        return _get(_TELEGRAM_BOT_USERNAME)
+    username = _clean((payload.get("result") or {}).get("username")).lstrip("@")
+    if username:
+        _put(_TELEGRAM_BOT_USERNAME, username)
+    return username or _get(_TELEGRAM_BOT_USERNAME)
+
+
+def _claim_command(code: str, bot_username: str | None = None) -> str:
+    bot = _clean(bot_username or _get(_TELEGRAM_BOT_USERNAME)).lstrip("@")
+    code = _clean(code)
+    if bot and code:
+        return f"/claim@{bot} {code}"
+    if code:
+        return f"/claim {code}"
+    return ""
+
+
 def _public_telegram() -> dict:
     token = _get(_TELEGRAM_TOKEN)
+    bot_username = _get(_TELEGRAM_BOT_USERNAME)
+    if token and not bot_username:
+        bot_username = _refresh_bot_username(token)
     return {
         "token_set": bool(token),
         "token_hint": token[-4:] if len(token) >= 4 else "",
-        "chat_id": _get(_TELEGRAM_CHAT),
+        "bot_username": bot_username,
+        "group_chat_id": _get(_TELEGRAM_GROUP),
+        "group_title": _get(_TELEGRAM_GROUP_TITLE),
+        "topics": _public_topics(),
     }
+
+
+def _verified_user(telegram_username: str):
+    from peewee import fn
+    name = _telegram_name(telegram_username)
+    if not name:
+        return None
+    return (UserM.select()
+            .where((fn.LOWER(UserM.telegram_username) == name) & UserM.deleted_at.is_null())
+            .first())
 
 
 @bean
@@ -230,6 +409,7 @@ class SystemSettingsUseCaseImpl(SystemSettingsUseCase):
     check_permissions_uc: CheckAccountPermissionUseCase
     get_user_action: GetUserAction
     user_repo: DBUserRepo
+    user_permission_repo: UserPermissionRepo
 
     def get_telegram(self, session: Session) -> dict:
         self._editor(session)
@@ -240,8 +420,106 @@ class SystemSettingsUseCaseImpl(SystemSettingsUseCase):
         token = _clean(body.get("token"))
         if token:
             _put(_TELEGRAM_TOKEN, token)
-        _put(_TELEGRAM_CHAT, _clean(body.get("chat_id")))
+            _refresh_bot_username(token)
         return _public_telegram()
+
+    def issue_pairing_code(self, session: Session) -> dict:
+        self._editor(session)
+        bot_username = _get(_TELEGRAM_BOT_USERNAME) or _refresh_bot_username()
+        if not _get(_TELEGRAM_TOKEN):
+            raise CoreException(message="Save the bot token first")
+        if not bot_username:
+            raise CoreException(message="Could not read the bot username from Telegram. Check the token.")
+        code = secrets.token_hex(5)
+        expires = datetime.now() + _PAIRING_TTL
+        _put(_TELEGRAM_PAIR_HASH, _hash_code(code))
+        _put(_TELEGRAM_PAIR_EXPIRES, expires.isoformat(timespec="seconds"))
+        command = _claim_command(code, bot_username)
+        return {
+            "code": code,
+            "expires_at": expires.isoformat(timespec="seconds"),
+            "bot_username": bot_username,
+            "command": command,
+        }
+
+    def unbind_telegram_group(self, session: Session) -> dict:
+        self._editor(session)
+        _clear_group()
+        return _public_telegram()
+
+    def claim_telegram_group(self, session: Session, code: str, chat_id: int, title: str,
+                             telegram_username: str) -> dict:
+        self._service_only(session)
+        row = _verified_user(telegram_username)
+        if row is None:
+            return {"ok": False, "reason": "unknown"}
+        if not row.telegram_chat_id:
+            return {"ok": False, "reason": "unverified"}
+        offered = _clean(code).lower()
+        stored = _get(_TELEGRAM_PAIR_HASH)
+        digest = _hash_code(offered) if offered else ""
+        if not stored or len(stored) != len(digest) or not hmac.compare_digest(stored, digest):
+            return {"ok": False, "reason": "code"}
+        try:
+            expires = datetime.fromisoformat(_get(_TELEGRAM_PAIR_EXPIRES))
+        except ValueError:
+            return {"ok": False, "reason": "code"}
+        if datetime.now() > expires:
+            return {"ok": False, "reason": "expired"}
+        try:
+            parsed_chat = int(chat_id)
+        except (TypeError, ValueError):
+            raise CoreException(message="chat_id is required")
+        _clear_group()
+        _put(_TELEGRAM_GROUP, str(parsed_chat))
+        _put(_TELEGRAM_GROUP_TITLE, _clean(title)[:200])
+        _put(_TELEGRAM_TOPICS, "{}")
+        return {
+            "ok": True,
+            "chat_id": parsed_chat,
+            "title": _get(_TELEGRAM_GROUP_TITLE),
+            "topics": {},
+            "categories": _codes(),
+        }
+
+    def sync_telegram_topic(self, session: Session, chat_id: int, thread_id: int, title: str) -> dict:
+        self._service_only(session)
+        try:
+            parsed_chat = int(chat_id)
+            parsed_thread = int(thread_id)
+        except (TypeError, ValueError):
+            return {"ok": False, "reason": "chat"}
+        if str(parsed_chat) != _get(_TELEGRAM_GROUP):
+            return {"ok": False, "reason": "chat"}
+        topics = _topics()
+        removed = None
+        for key, item in list(topics.items()):
+            if isinstance(item, dict) and str(item.get("thread_id")) == str(parsed_thread):
+                removed = str(key)
+                del topics[key]
+        code = category_code(title, _category_pairs())
+        if code:
+            topics[code] = {"thread_id": parsed_thread, "title": (title or "").strip()}
+        _put(_TELEGRAM_TOPICS, json.dumps(topics, ensure_ascii=False))
+        return {
+            "ok": True,
+            "bound": code,
+            "removed": removed if removed != code else None,
+            "topics": _thread_map(topics),
+            "categories": _codes(),
+        }
+
+    def telegram_actor(self, session: Session, telegram_username: str) -> dict:
+        self._service_only(session)
+        row = _verified_user(telegram_username)
+        if row is None:
+            return {"ok": False, "verified": False, "permissions": []}
+        return {
+            "ok": True,
+            "verified": bool(row.telegram_chat_id),
+            "username": row.username,
+            "permissions": self.user_permission_repo.names(row.id),
+        }
 
     def get_mail(self, session: Session) -> dict:
         self._editor(session)
@@ -277,7 +555,8 @@ class SystemSettingsUseCaseImpl(SystemSettingsUseCase):
         mail = _smtp()
         return {
             "telegram_token": _get(_TELEGRAM_TOKEN),
-            "telegram_chat_id": _get(_TELEGRAM_CHAT),
+            "telegram_chat_id": _get(_TELEGRAM_GROUP),
+            "telegram_topics": _thread_map(_topics()),
             "smtp": mail,
             "glitchtip_email_url": glitchtip_email_url(mail),
         }

@@ -97,11 +97,12 @@ class UserM(BaseModel):
     telegram_username = CharField(null=True, unique=True)
     telegram_chat_id = BigIntegerField(null=True)
     avatar_key = CharField(null=True)
+    timezone = CharField(null=True)
 
     @staticmethod
     def get_public_fields():
         return [UserM.id, UserM.additional_contact, UserM.created_at, UserM.deleted_at, UserM.email, UserM.name,
-                UserM.role, UserM.status, UserM.username, UserM.telegram_username]
+                UserM.role, UserM.status, UserM.username, UserM.telegram_username, UserM.timezone]
 
     class Meta:
         table_name = 'user'

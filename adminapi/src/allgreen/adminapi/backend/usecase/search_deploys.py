@@ -8,7 +8,7 @@ from src.mybootstrap_pyauth_itskovichanton.entities import Session
 from src.mybootstrap_pyauth_itskovichanton.frontend.controller import GetUserAction
 
 from src.allgreen.adminapi.backend.apis.service_api import ServiceApi
-from src.allgreen.adminapi.backend.entity.common import SearchServiceQuery, USER_PERMISSION_READ_DEPLOYS, Deploy, DeployListing
+from src.allgreen.adminapi.backend.entity.common import CATALOG_READ_PERMISSIONS, SearchServiceQuery, Deploy, DeployListing
 from src.allgreen.adminapi.backend.repo.service import ServiceRepo
 from src.allgreen.adminapi.backend.usecase.check_account_permission import CheckAccountPermissionUseCase
 
@@ -33,7 +33,7 @@ class SearchDeploysUseCaseImpl(SearchDeploysUseCase):
     def search(self, session: Session, filter: Deploy, with_healthcheck=False, with_machines=False,
                with_syslog_problems=False) -> DeployListing:
         session = self.get_user_action.run(session)
-        self.check_permissions_uc.check_permission(session, USER_PERMISSION_READ_DEPLOYS)
+        self.check_permissions_uc.check_any(session, *CATALOG_READ_PERMISSIONS)
         deploys = self.service_api.search_deploys(filter, with_healthcheck, with_machines, with_syslog_problems)
         services = self._get_services()
         if services:

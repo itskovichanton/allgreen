@@ -16,6 +16,7 @@ from src.mybootstrap_mvc_itskovichanton.exceptions import CoreException
 from src.allgreen.serviceapi.backend.apis.agent import Agent
 from src.allgreen.serviceapi.backend.entity.common import Deploy, HealthcheckResult, MachineHealthcheckResult, is_failed, \
     is_warning, Machine
+from src.allgreen.serviceapi.backend.repo.checklist_history import ChecklistHistoryRepo
 from src.allgreen.serviceapi.backend.repo.healthcheck import HealthcheckRepo
 from src.allgreen.serviceapi.backend.repo.machine_healthcheck import MachineHealthcheckRepo
 from src.allgreen.serviceapi.backend.repo.schema import database
@@ -137,6 +138,7 @@ class HealthcheckUseCase:
     list_machines_uc: ListMachinesUseCase
     healthcheck_repo: HealthcheckRepo
     machine_healthcheck_repo: MachineHealthcheckRepo
+    checklist_history: ChecklistHistoryRepo
     alerts: AlertService
     logger_service: LoggerService
     agent: Agent
@@ -181,9 +183,28 @@ class HealthcheckUseCase:
             self.settings.wake.wait(interval)
             self.settings.wake.clear()
 
+    def _save_checklist_snapshot(self, deploy: Deploy, result):
+        """Keep today's checklist rows in step with the service's /healthcheck section."""
+        if not isinstance(result, dict) or "checklists" not in result:
+            return
+        service_name = deploy.systemd_name or deploy.name or ""
+        if not service_name:
+            return
+        try:
+            self.checklist_history.save_snapshot(
+                service_name=service_name,
+                display_name=deploy.name or service_name,
+                checklists=result.get("checklists") or [],
+                day=datetime.now().date(),
+            )
+        except Exception:
+            traceback.print_exc()
+            _rollback_db()
+
     def _process_healthcheck(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
 
         result = healthcheck_result.result
+        self._save_checklist_snapshot(deploy, result)
 
         if result.get("status") == "success":
             self.deploy_reanimator_uc.reset_stats(deploy.systemd_name)
@@ -269,6 +290,7 @@ class HealthcheckUseCase:
                 self.healthcheck_repo.save(healthcheck_result)
 
     def _check_machines_hc(self):
+        _rollback_db()
         rules = self.settings.snapshot()
         filter = None
         if rules["ignore_dev_machines"]:

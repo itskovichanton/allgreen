@@ -11,8 +11,12 @@ from src.mybootstrap_ioc_itskovichanton.ioc import bean
 from src.mybootstrap_ioc_itskovichanton.utils import default_dataclass_field
 from src.mybootstrap_mvc_fastapi_itskovichanton.error_handler import ErrorHandlerFastAPISupport
 from src.mybootstrap_mvc_fastapi_itskovichanton.presenters import JSONResultPresenterImpl
+from src.mybootstrap_mvc_itskovichanton.exceptions import CoreException
 from src.mybootstrap_mvc_itskovichanton.pipeline import Result
 from src.mybootstrap_mvc_itskovichanton.result_presenter import ResultPresenter
+from src.mybootstrap_pyauth_itskovichanton.backend.auth import Authentificator
+from src.mybootstrap_pyauth_itskovichanton.backend.session_storage import SessionStorage
+from src.mybootstrap_pyauth_itskovichanton.entities import AuthArgs, Session, User
 from src.mybootstrap_pyauth_itskovichanton.frontend.support import AuthFastAPISupport
 from src.mybootstrap_pyauth_itskovichanton.frontend.utils import get_caller_from_request
 from starlette.requests import Request
@@ -53,6 +57,29 @@ class Server:
     controller: Controller
     logger_service: LoggerService
     infra_support: InfraFastAPISupport
+    auther: Authentificator
+    session_storage: SessionStorage
+
+    def caller(self, request: Request):
+        """Browser calls carry sessionToken. Service calls carry Basic auth.
+
+        The service account is registered once at startup, and that session
+        expires after two hours. A later Basic call then looks like a missing
+        user. Open a new session from the password when the old one is gone.
+        """
+        caller = get_caller_from_request(request)
+        args = caller.auth_args
+        if not args or not args.username or not args.password or args.session_token:
+            return caller
+        found = self.session_storage.find_session(Session(account=User(username=args.username)))
+        if found:
+            caller.session = found
+            return caller
+        try:
+            caller.session = self.auther.login(AuthArgs(username=args.username, password=args.password))
+        except CoreException:
+            return caller
+        return caller
 
     def init(self, **kwargs):
         self.fast_api = self.init_fast_api()
@@ -74,52 +101,52 @@ class Server:
         async def execute_action_on_deploy(request: Request, deploy_name: str, machine: str, action: str):
             return self.presenter.present(
                 await self.controller.execute_action_on_deploy(
-                    get_caller_from_request(request), deploy_name, action, machine,
+                    self.caller(request), deploy_name, action, machine,
                 ),
             )
 
         @self.fast_api.get("/machine/team")
         async def get_machine_team(request: Request, ip):
             return self.presenter.present(
-                await self.controller.get_machine_team(caller=get_caller_from_request(request), ip=ip),
+                await self.controller.get_machine_team(caller=self.caller(request), ip=ip),
             )
 
         @self.fast_api.get("/service/files")
         async def list_service_files(request: Request, service: str):
             return self.presenter.present(
-                await self.controller.list_service_files(caller=get_caller_from_request(request), service=service),
+                await self.controller.list_service_files(caller=self.caller(request), service=service),
             )
 
         @self.fast_api.get("/service/files/download")
         async def download_service_file(request: Request, service: str, name: str):
             return self.file_presenter.present(
                 await self.controller.download_service_file(
-                    caller=get_caller_from_request(request), service=service, name=name,
+                    caller=self.caller(request), service=service, name=name,
                 ),
             )
 
         @self.fast_api.get("/service/team")
         async def get_service_team(request: Request, service):
             return self.presenter.present(
-                await self.controller.get_service_team(caller=get_caller_from_request(request), service=service),
+                await self.controller.get_service_team(caller=self.caller(request), service=service),
             )
 
         @self.fast_api.post("/service/update")
         async def update_service(request: Request, body: dict = Body(...)):
             return self.presenter.present(
-                await self.controller.update_service(caller=get_caller_from_request(request), body=body),
+                await self.controller.update_service(caller=self.caller(request), body=body),
             )
 
         @self.fast_api.post("/service/search")
         async def service_search(request: Request, q: SearchServiceQuery):
             return self.presenter.present(
-                await self.controller.search_services(caller=get_caller_from_request(request), query=q),
+                await self.controller.search_services(caller=self.caller(request), query=q),
             )
 
         @self.fast_api.get("/commons")
         async def commons(request: Request):
             return self.presenter.present(
-                await self.controller.get_commons(caller=get_caller_from_request(request)),
+                await self.controller.get_commons(caller=self.caller(request)),
             )
 
         @self.fast_api.get("/static")
@@ -129,105 +156,125 @@ class Server:
         @self.fast_api.post("/deploy/search")
         async def search_deploys(request: Request, kwargs: dict):
             return self.presenter.present(
-                await self.controller.search_deploys(caller=get_caller_from_request(request), **kwargs))
+                await self.controller.search_deploys(caller=self.caller(request), **kwargs))
 
         @self.fast_api.get("/settings/telegram")
         async def get_telegram_settings(request: Request):
             return self.presenter.present(
-                await self.controller.get_telegram_settings(get_caller_from_request(request)))
+                await self.controller.get_telegram_settings(self.caller(request)))
 
         @self.fast_api.post("/settings/telegram")
         async def save_telegram_settings(request: Request, body: dict = Body(...)):
             return self.presenter.present(
-                await self.controller.save_telegram_settings(get_caller_from_request(request), body))
+                await self.controller.save_telegram_settings(self.caller(request), body))
+
+        @self.fast_api.post("/settings/telegram/pairing-code")
+        async def issue_pairing_code(request: Request):
+            return self.presenter.present(
+                await self.controller.issue_pairing_code(self.caller(request)))
+
+        @self.fast_api.post("/settings/telegram/unbind")
+        async def unbind_telegram_group(request: Request):
+            return self.presenter.present(
+                await self.controller.unbind_telegram_group(self.caller(request)))
 
         @self.fast_api.get("/settings/mail")
         async def get_mail_settings(request: Request):
             return self.presenter.present(
-                await self.controller.get_mail_settings(get_caller_from_request(request)))
+                await self.controller.get_mail_settings(self.caller(request)))
 
         @self.fast_api.post("/settings/mail")
         async def save_mail_settings(request: Request, body: dict = Body(...)):
             return self.presenter.present(
-                await self.controller.save_mail_settings(get_caller_from_request(request), body))
+                await self.controller.save_mail_settings(self.caller(request), body))
 
         @self.fast_api.post("/settings/mail/test")
         async def send_test_mail(request: Request, body: dict = Body(...)):
             return self.presenter.present(
-                await self.controller.send_test_mail(get_caller_from_request(request), body.get("to")))
+                await self.controller.send_test_mail(self.caller(request), body.get("to")))
 
         @self.fast_api.post("/settings/mail/apply-glitchtip")
         async def apply_glitchtip(request: Request):
             return self.presenter.present(
-                await self.controller.apply_glitchtip(get_caller_from_request(request)))
+                await self.controller.apply_glitchtip(self.caller(request)))
 
         @self.fast_api.get("/settings/runtime")
         async def runtime_settings(request: Request):
             return self.presenter.present(
-                await self.controller.runtime_settings(get_caller_from_request(request)))
+                await self.controller.runtime_settings(self.caller(request)))
 
         @self.fast_api.get("/settings/service")
         async def get_service_health_settings(request: Request):
             return self.presenter.present(
-                await self.controller.get_service_health_settings(get_caller_from_request(request)))
+                await self.controller.get_service_health_settings(self.caller(request)))
 
         @self.fast_api.post("/settings/service")
         async def apply_service_health_settings(request: Request, body: dict = Body(...)):
             return self.presenter.present(
-                await self.controller.apply_service_health_settings(get_caller_from_request(request), body))
+                await self.controller.apply_service_health_settings(self.caller(request), body))
 
         @self.fast_api.get("/settings/service/{service}")
         async def get_one_service_health_settings(request: Request, service: str):
             return self.presenter.present(
-                await self.controller.get_one_service_health_settings(get_caller_from_request(request), service))
+                await self.controller.get_one_service_health_settings(self.caller(request), service))
 
         @self.fast_api.post("/settings/service/{service}")
         async def apply_one_service_health_settings(request: Request, service: str, body: dict = Body(...)):
             return self.presenter.present(
                 await self.controller.apply_one_service_health_settings(
-                    get_caller_from_request(request), service, body))
+                    self.caller(request), service, body))
+
+        @self.fast_api.post("/service/healthcheck")
+        async def set_service_healthcheck(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.set_service_healthcheck(self.caller(request), body))
 
         @self.fast_api.get("/user/me")
         async def user_me(request: Request):
-            return self.presenter.present(await self.controller.me(get_caller_from_request(request)))
+            return self.presenter.present(await self.controller.me(self.caller(request)))
+
+        @self.fast_api.post("/user/me/timezone")
+        async def user_me_timezone(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.update_my_timezone(self.caller(request), body))
 
         @self.fast_api.get("/user/catalog")
         async def user_catalog(request: Request):
-            return self.presenter.present(await self.controller.user_catalog(get_caller_from_request(request)))
+            return self.presenter.present(await self.controller.user_catalog(self.caller(request)))
 
         @self.fast_api.post("/user/search")
         async def user_search(request: Request):
-            return self.presenter.present(await self.controller.list_users(get_caller_from_request(request)))
+            return self.presenter.present(await self.controller.list_users(self.caller(request)))
 
         @self.fast_api.post("/user/create")
         async def user_create(request: Request, body: dict = Body(...)):
             return self.presenter.present(
-                await self.controller.create_user(get_caller_from_request(request), body))
+                await self.controller.create_user(self.caller(request), body))
 
         @self.fast_api.post("/user/update")
         async def user_update(request: Request, body: dict = Body(...)):
             return self.presenter.present(
-                await self.controller.update_user(get_caller_from_request(request), body))
+                await self.controller.update_user(self.caller(request), body))
 
         @self.fast_api.post("/user/delete")
         async def user_delete(request: Request, body: dict = Body(...)):
             return self.presenter.present(
-                await self.controller.delete_user(get_caller_from_request(request), body.get("id")))
+                await self.controller.delete_user(self.caller(request), body.get("id")))
 
         @self.fast_api.post("/user/avatar")
         async def set_avatar(request: Request, file: UploadFile = File(...), user_id: int = Form(...)):
             data = await file.read()
             return self.presenter.present(
-                await self.controller.set_avatar(get_caller_from_request(request), user_id, data))
+                await self.controller.set_avatar(self.caller(request), user_id, data))
 
         @self.fast_api.post("/user/avatar/clear")
         async def clear_avatar(request: Request, body: dict = Body(...)):
             return self.presenter.present(
-                await self.controller.clear_avatar(get_caller_from_request(request), body.get("id")))
+                await self.controller.clear_avatar(self.caller(request), body.get("id")))
 
         @self.fast_api.get("/user/avatar/{user_id}")
         async def read_avatar(request: Request, user_id: int):
-            result = await self.controller.read_avatar(get_caller_from_request(request), user_id)
+            result = await self.controller.read_avatar(self.caller(request), user_id)
             if result.error:
                 return self.presenter.present(result)
             data, content_type = result.result
@@ -236,47 +283,62 @@ class Server:
         @self.fast_api.post("/machine/search")
         async def machine_search(request: Request):
             return self.presenter.present(
-                await self.controller.list_machines(get_caller_from_request(request)))
+                await self.controller.list_machines(self.caller(request)))
 
         @self.fast_api.post("/machine/save")
         async def machine_save(request: Request, body: dict = Body(...)):
             return self.presenter.present(
-                await self.controller.save_machine(get_caller_from_request(request), body))
+                await self.controller.save_machine(self.caller(request), body))
 
         @self.fast_api.post("/machine/delete")
         async def machine_delete(request: Request, body: dict = Body(...)):
             return self.presenter.present(
-                await self.controller.delete_machine(get_caller_from_request(request), body.get("ip")))
+                await self.controller.delete_machine(self.caller(request), body.get("ip")))
 
         @self.fast_api.post("/machine/overview")
         async def machine_overview(request: Request, body: dict | None = Body(None)):
             return self.presenter.present(
-                await self.controller.machine_overview(get_caller_from_request(request), (body or {}).get("ip")))
+                await self.controller.machine_overview(self.caller(request), (body or {}).get("ip")))
 
         @self.fast_api.post("/machine/reboot")
         async def reboot_machine(request: Request, body: dict = Body(...)):
             return self.presenter.present(
-                await self.controller.reboot_machine(get_caller_from_request(request), body.get("ip")))
+                await self.controller.reboot_machine(self.caller(request), body.get("ip")))
 
         @self.fast_api.post("/telegram/verify")
         async def telegram_verify(request: Request, body: dict = Body(...)):
             return self.presenter.present(await self.controller.telegram_verify(
-                get_caller_from_request(request), body.get("telegram_username"), body.get("chat_id")))
+                self.caller(request), body.get("telegram_username"), body.get("chat_id")))
 
         @self.fast_api.post("/telegram/reset-pin")
         async def telegram_reset_pin(request: Request, body: dict = Body(...)):
             return self.presenter.present(await self.controller.telegram_reset_pin(
-                get_caller_from_request(request), body.get("telegram_username")))
+                self.caller(request), body.get("telegram_username")))
 
         @self.fast_api.post("/telegram/daily-pins")
         async def telegram_daily_pins(request: Request):
             return self.presenter.present(
-                await self.controller.telegram_daily_pins(get_caller_from_request(request)))
+                await self.controller.telegram_daily_pins(self.caller(request)))
+
+        @self.fast_api.post("/telegram/claim")
+        async def claim_telegram_group(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.claim_telegram_group(self.caller(request), body))
+
+        @self.fast_api.post("/telegram/topic")
+        async def sync_telegram_topic(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.sync_telegram_topic(self.caller(request), body))
+
+        @self.fast_api.post("/telegram/actor")
+        async def telegram_actor(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.telegram_actor(self.caller(request), body.get("telegram_username")))
 
         @self.fast_api.get("/user")
         async def get_user(request: Request, id: int):
             return self.presenter.present(
-                await self.controller.get_user(caller=get_caller_from_request(request), user_id=id),
+                await self.controller.get_user(caller=self.caller(request), user_id=id),
             )
 
         @self.fast_api.post("/login/pin")

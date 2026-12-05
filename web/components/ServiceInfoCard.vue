@@ -49,7 +49,7 @@ function flagEmoji(code: string): string {
 <template>
     <article
         class="card"
-        :class="{ 'card--link': item.serviceName }"
+        :class="{ 'card--link': item.serviceName, 'card--idle': item.healthcheckEnabled === false }"
         :tabindex="item.serviceName ? 0 : undefined"
         @click="openService"
         @keydown.enter="openService"
@@ -61,6 +61,7 @@ function flagEmoji(code: string): string {
                     {{ item.title }}
                     <span v-if="item.name" class="card-name">({{ item.name }})</span>
                 </h2>
+                <span v-if="item.healthcheckEnabled === false" class="badge">Inactive</span>
             </div>
             <p v-if="item.description" class="card-line">
                 <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -167,6 +168,21 @@ function flagEmoji(code: string): string {
     display: flex;
     align-items: center;
     gap: 0.45rem;
+}
+
+.card--idle {
+    opacity: 0.72;
+}
+
+.badge {
+    margin-left: auto;
+    padding: 0.12rem 0.45rem;
+    border-radius: 999px;
+    background: #f1f1f1;
+    color: #6b6b6b;
+    font-size: 0.72rem;
+    font-weight: 400;
+    white-space: nowrap;
 }
 
 .card-flag {

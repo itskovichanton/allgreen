@@ -3,7 +3,7 @@ from src.mybootstrap_core_itskovichanton.logger import LoggerService
 from src.mybootstrap_core_itskovichanton.utils import repeat
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
 from telegram import Update
-from telegram.ext import ContextTypes
+from telegram.ext import ContextTypes, filters
 
 from src.allgreen.alerts.backend.apis.adminapi import AdminApi
 from src.allgreen.alerts.backend.usecase.telegrambot import TelegramBotClient
@@ -22,9 +22,13 @@ class PinBot:
 
     def init(self, **kwargs):
         self._logger = self.logger_service.get_file_logger("pin-bot")
+        self.tg.add_command_handler("start", self.on_start, filters.ChatType.PRIVATE)
         self.tg.add_command_handler("reset_pin", self.reset_pin)
         self.tg.add_message_handler(self.on_private)
         self._daily()
+
+    async def on_start(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        await self._verify(update)
 
     async def reset_pin(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         await self._reset(update)

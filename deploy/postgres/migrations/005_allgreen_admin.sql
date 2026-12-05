@@ -34,14 +34,19 @@ BEGIN
 
     -- 002 creates country on every later run because the rename removed it.
     -- Drop that empty copy. Keep it when it has rows.
+    -- The count has to be its own statement: Postgres plans every subquery in
+    -- the IF condition, so "SELECT count(*) FROM country" fails when the
+    -- rename above already removed the table.
     IF EXISTS (
         SELECT 1 FROM information_schema.tables
         WHERE table_schema = 'public' AND table_name = 'country'
     ) AND EXISTS (
         SELECT 1 FROM information_schema.columns
         WHERE table_schema = 'public' AND table_name = 'category' AND column_name = 'strid'
-    ) AND (SELECT count(*) FROM country) = 0 THEN
-        DROP TABLE country;
+    ) THEN
+        IF (SELECT count(*) FROM country) = 0 THEN
+            DROP TABLE country;
+        END IF;
     END IF;
 
     IF EXISTS (

@@ -57,4 +57,5 @@ export type DeployInfo = {
     service_type?: string
     service?: DeployService | null
     team?: ServiceTeamMember[] | null
+    healthcheck_enabled?: boolean
 }

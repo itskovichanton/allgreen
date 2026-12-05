@@ -45,6 +45,9 @@ export type MachineCard = {
     env: string
     category: string
     agent_port: number | null
+    agent_username: string
+    agent_password_set: boolean
+    healthcheck_enabled: boolean
     reachable: boolean
     connection_error: string
     hostname: string
@@ -105,6 +108,9 @@ export function toMachineCard(raw: unknown): MachineCard | null {
         env: asText(row.env),
         category: asText(row.category),
         agent_port: asNum(row.agent_port),
+        agent_username: asText(row.agent_username),
+        agent_password_set: row.agent_password_set === true,
+        healthcheck_enabled: row.healthcheck_enabled !== false,
         reachable: row.reachable === true,
         connection_error: asText(row.connection_error),
         hostname: asText(row.hostname),
@@ -209,7 +215,7 @@ export function rememberMachine(card: MachineCard, previousIp = card.ip) {
 
 export function useMachines() {
     const { fetchAdmin } = useAdminApi()
-    const { logout } = useAuth()
+    const { sessionRejected } = useAuth()
     const { showServerError, showRequestFailed } = useToast()
 
     async function readPayload(response: Response): Promise<unknown> {
@@ -218,7 +224,7 @@ export function useMachines() {
             const msg = json?.error?.message ?? 'Access denied'
             const reason = json?.error?.reason
             showServerError(msg, reason ? `Code: ${reason}` : undefined)
-            if (json?.error?.message === 'Пользователь не существует' || response.status === 401) logout()
+            sessionRejected(response, json)
             throw new Error(msg)
         }
         if (!response.ok || json?.error) {
@@ -270,6 +276,10 @@ export function useMachines() {
         env: string
         category: string
         agent_port: string
+        agent_username: string
+        agent_password: string
+        clear_agent_password?: boolean
+        healthcheck_enabled?: boolean
     }): Promise<void> {
         const response = await fetchAdmin('/machine/save', {
             method: 'POST',

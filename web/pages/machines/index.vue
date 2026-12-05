@@ -39,6 +39,16 @@ function title(item: MachineCard) {
     return item.name || item.hostname || item.ip
 }
 
+function statusLabel(item: MachineCard) {
+    if (item.healthcheck_enabled === false) return 'Inactive'
+    return item.reachable ? 'Online' : 'Unreachable'
+}
+
+function statusClass(item: MachineCard) {
+    if (item.healthcheck_enabled === false) return 'badge--idle'
+    return item.reachable ? 'badge--up' : 'badge--down'
+}
+
 function barClass(percent: number | null) {
     if (percent == null) return ''
     if (percent >= 90) return 'meter-fill--hot'
@@ -94,6 +104,7 @@ onBeforeUnmount(() => {
                 v-for="item in visible"
                 :key="item.ip"
                 class="card"
+                :class="{ 'card--idle': item.healthcheck_enabled === false }"
                 :to="`/machines/${encodeURIComponent(item.ip)}`"
             >
                 <div class="card-top">
@@ -102,8 +113,8 @@ onBeforeUnmount(() => {
                         <strong>{{ title(item) }}</strong>
                         <span>{{ item.ip }}</span>
                     </div>
-                    <span class="badge" :class="item.reachable ? 'badge--up' : 'badge--down'">
-                        {{ item.reachable ? 'Online' : 'Unreachable' }}
+                    <span class="badge" :class="statusClass(item)">
+                        {{ statusLabel(item) }}
                     </span>
                 </div>
                 <p v-if="item.description" class="desc">{{ item.description }}</p>
@@ -212,6 +223,11 @@ h1 {
     cursor: pointer;
 }
 
+.refresh:hover:not(:disabled) {
+    background: #f4fbf3;
+    border-color: #b7dfb4;
+}
+
 .grid {
     display: grid;
     gap: 0.85rem;
@@ -273,6 +289,15 @@ h1 {
 .badge--down {
     background: #f8ecea;
     color: #a33b2e;
+}
+
+.badge--idle {
+    background: #f1f1f1;
+    color: #6b6b6b;
+}
+
+.card--idle {
+    opacity: 0.72;
 }
 
 .desc {

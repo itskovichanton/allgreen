@@ -2,20 +2,22 @@ import asyncio
 import datetime
 import json
 from asyncio import sleep
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from fastcore.parallel import threaded
 from src.mybootstrap_core_itskovichanton.utils import to_dict_deep
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.ext import ContextTypes
+from telegram.ext import ContextTypes, filters
 
+from src.allgreen.alerts.backend.apis.adminapi import AdminApi
 from src.allgreen.alerts.backend.apis.paas import PaaS
 from src.allgreen.alerts.backend.usecase.format_utils import format_dict
 from src.allgreen.alerts.backend.usecase.telegrambot import TelegramBotClient
-from src.allgreen.alerts.entities.common import Deploy, Machine
+from src.allgreen.alerts.entities.common import DEPLOY_MUTATE_PERMISSIONS, Deploy, Machine
 
 sep = '\n'
+_MUTATING_ACTIONS = frozenset({"stop", "restart"})
 
 
 def _get_machine_msg(machine: Machine):
@@ -52,7 +54,6 @@ _checkers = {
 @dataclass
 class _Config:
     update_interval_min = 10
-    categories: list[str] = field(default_factory=lambda: ["kg", "ru", "az"])
 
 
 def _calc_checkers(action):
@@ -72,28 +73,50 @@ def _calc_checkers(action):
 class DeployControlPanel:
     tg: TelegramBotClient
     paas: PaaS
+    admin: AdminApi
 
     def init(self, **kwargs):
         self._current_actions = {}
         self.tg.add_callback(self._on_button_callback)
-        self.tg.add_command_handler("start", self.start)
+        self.tg.add_command_handler("start", self.start, filters.ChatType.GROUPS)
         self._start_auto_updates()
 
     async def start(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        await self._update()
+        if not self.tg.has_work_group():
+            return
+        for category in self.tg.work_threads():
+            await self._update_for_category(category)
+
+    async def refresh_category(self, category: str):
+        await self._update_for_category(category)
 
     async def _on_button_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE, value: dict):
         action = value["action"]
         args = value["args"]
+        username = (update.effective_user.username or "").strip() if update.effective_user else ""
+        thread_id = update.effective_message.message_thread_id if update.effective_message else None
+        category = args.get("category") or self.tg.category_of(thread_id)
+        who = self._actor(username)
+        if not self._allowed(who, thread_id, category):
+            await self.tg.send_msg(
+                "Only a verified user can use this panel, and only in the topic of that category.",
+                thread=thread_id, ttl_sec=15, key=f"panel-denied:{username}:{thread_id}",
+            )
+            return
         match action:
             case "refresh_menu":
-                await self._update_for_category(args["category"])
+                await self._update_for_category(category)
             case "set_action":
-                self._set_current_action(args, update.effective_user.username,
-                                         update.effective_message.message_thread_id)
+                if args.get("set_action") in _MUTATING_ACTIONS and not self._can_operate(who):
+                    await self.tg.send_msg(
+                        "No permission for Stop/Restart (need service_actions or operate_deploys).",
+                        thread=thread_id, ttl_sec=15,
+                        key=f"panel-noperm:{username}:{thread_id}",
+                    )
+                    return
+                self._set_current_action(args, username, thread_id)
             case "exec_action":
-                await self._exec_current_action(args, update.effective_user.username,
-                                                update.effective_message.message_thread_id)
+                await self._exec_current_action(args, username, thread_id, who)
 
     @threaded
     def _start_auto_updates(self):
@@ -104,29 +127,59 @@ class DeployControlPanel:
     async def _update_for_category(self, category):
 
         try:
+            thread_id = self.tg.work_threads().get(category)
+            if not thread_id:
+                return
             print(f"_update_for_category for {category}")
+            # with_machines=False: the keyboard only needs deploy rows; probing every
+            # machine here makes the first panel post hang for a long time.
             deploys = self.paas.find_deploys(Deploy(env="prod", machine=Machine(category=category)),
-                                             with_machines=True).deploys
+                                             with_machines=False).deploys
             deploys = [d for d in deploys if d.env == "prod" and (d.name not in _paas_services)]
             print(f"_update_for_category for {category} = {len(deploys)}")
-
-            if deploys:
-                await self.tg.send_msg(
-                    thread=category,
-                    text=f"Service control in {category.upper()} (as of {datetime.datetime.now()})",
-                    reply_markup=self._create_deploys_keyboard(deploys, category),
-                    key=f"control-panel:{category}",
-                    ttl_sec=30e6
-                )
+            key = f"control-panel:{category}"
+            stored = self.tg.stored_message(key)
+            if stored and stored[1] != thread_id:
+                await self.tg.delete_msg(stored[0], thread=stored[1], key=key)
+            await self.tg.send_msg(
+                thread=thread_id,
+                text=f"Service control in {category} (as of {datetime.datetime.now()})",
+                reply_markup=self._create_deploys_keyboard(deploys, category),
+                key=key,
+                ttl_sec=30e6
+            )
 
         except BaseException as ex:
             await self.tg.send_error(ex, category)
 
+    def _actor(self, username: str) -> dict:
+        if not username:
+            return {}
+        try:
+            who = self.admin.actor(username)
+        except BaseException:
+            return {}
+        return who if isinstance(who, dict) else {}
+
+    def _allowed(self, who: dict, thread_id, category: str) -> bool:
+        if not who or not category or self.tg.category_of(thread_id) != category:
+            return False
+        return bool(who.get("verified"))
+
+    @staticmethod
+    def _can_operate(who: dict) -> bool:
+        perms = set(who.get("permissions") or [])
+        return bool(perms & DEPLOY_MUTATE_PERMISSIONS)
+
     async def _update(self):
         while True:
-            for category in self.cfg.categories:
-                await self._update_for_category(category)
-            await sleep(self.cfg.update_interval_min * 60)
+            if self.tg.has_work_group() and self.tg.work_threads():
+                for category in list(self.tg.work_threads()):
+                    await self._update_for_category(category)
+                await sleep(self.cfg.update_interval_min * 60)
+            else:
+                # Group binding arrives via IntegrationSync (~30s); keep trying.
+                await sleep(15)
 
     def _create_set_action_button(self, caption, action, **kwargs):
         return self._create_exec_action_button(caption, "set_action", set_action=action, args=kwargs)
@@ -142,11 +195,17 @@ class DeployControlPanel:
         for d in deploys:
             caption = (d.service["title"] +
                        ("" if d.active == "running" and d.port_status == "LISTEN" else " 🆘")) if d.service else d.name
+            machine = d.machine
+            if hasattr(machine, "ip"):
+                machine = machine.ip
+            elif isinstance(machine, dict):
+                machine = machine.get("ip")
 
             keyboard.append([InlineKeyboardButton(
                 text=caption,
                 callback_data=self.tg.register_callback_data(
-                    action="exec_action", obj="deploy", args={"systemd_name": d.systemd_name, "machine": d.machine},
+                    action="exec_action", obj="deploy",
+                    args={"systemd_name": d.systemd_name, "machine": machine, "category": category},
                 )
             )])
 
@@ -165,12 +224,21 @@ class DeployControlPanel:
     def _set_current_action(self, action, actor_username, thread_id):
         self._current_actions[(actor_username, thread_id)] = action["set_action"]
 
-    async def _exec_current_action(self, args, actor_username, thread_id):
+    async def _exec_current_action(self, args, actor_username, thread_id, who: dict):
+        args = dict(args)
+        args.pop("category", None)
         action = self._current_actions.get((actor_username, thread_id)) or "info"
         if action.startswith("health"):
             return await self._exec_action_health(action, thread_id, **args)
         if action.startswith("info"):
             return await self._exec_action_common_info(thread_id, **args)
+        if action in _MUTATING_ACTIONS and not self._can_operate(who):
+            await self.tg.send_msg(
+                "No permission for Stop/Restart (need service_actions or operate_deploys).",
+                thread=thread_id, ttl_sec=15,
+                key=f"panel-noperm-exec:{actor_username}:{thread_id}",
+            )
+            return
         return await self._execute_deploy_action(actor_username, thread_id, action, args)
 
     async def _exec_action_common_info(self, thread_id, machine, systemd_name):

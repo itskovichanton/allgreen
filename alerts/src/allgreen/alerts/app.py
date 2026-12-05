@@ -4,6 +4,7 @@ from src.mybootstrap_core_itskovichanton.logger import LoggerService
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
 
 from src.allgreen.alerts.backend.usecase.deploy_control_panel import DeployControlPanel
+from src.allgreen.alerts.backend.usecase.group_bind import ForumBinding
 from src.allgreen.alerts.backend.usecase.integration_sync import IntegrationSync
 from src.allgreen.alerts.backend.usecase.pin_bot import PinBot
 from src.allgreen.alerts.backend.usecase.telegrambot import TelegramBotClient
@@ -15,6 +16,7 @@ class AlertsApp(Application):
     server: Server
     logger_service: LoggerService
     control_panel: DeployControlPanel
+    forum_binding: ForumBinding
     pin_bot: PinBot
     integration_sync: IntegrationSync
     tg: TelegramBotClient

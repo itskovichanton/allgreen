@@ -81,14 +81,17 @@ function expandHealthcheckItem(item: Project): Project[] {
     if (!extracted) return [item]
 
     const { report, suffix } = extracted
+    const visible = report.results.filter((result) => result.checker !== '_important_moments')
+    if (visible.length === 0) return []
+
     const totals = new Map<string, number>()
-    for (const result of report.results) {
+    for (const result of visible) {
         totals.set(result.checker, (totals.get(result.checker) ?? 0) + 1)
     }
     const seen = new Map<string, number>()
     const baseName = item.name?.trim() ?? ''
 
-    return report.results.map((result) => {
+    return visible.map((result) => {
         const n = seen.get(result.checker) ?? 0
         seen.set(result.checker, n + 1)
         const total = totals.get(result.checker) ?? 1

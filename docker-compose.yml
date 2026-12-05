@@ -20,6 +20,8 @@ services:
     image: monako9255/allgreen-serviceapi:${TAG:-latest}
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    volumes:
+      - ./deploy/postgres:/opt/allgreen/deploy/postgres:ro
     environment:
       PGHOST: ${PGHOST:-postgres}
       PGPORT: ${PGPORT:-5432}
@@ -31,15 +33,26 @@ services:
     command:
       - |
         set -e
+        # The Postgres image accepts connections on a temporary server, loads the
+        # data directory, then restarts. One successful check is that temporary
+        # server. Wait until the same postmaster answers twice in a row.
         i=0
-        until pg_isready -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER"; do
-          i=$$((i + 1))
-          if [ "$$i" -gt 60 ]; then
-            echo "Database at $$PGHOST:$$PGPORT is not ready" >&2
-            exit 1
+        stable=""
+        start=""
+        while [ "$$i" -lt 40 ]; do
+          start=$$(psql -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER" -d postgres -tAc "SELECT extract(epoch from pg_postmaster_start_time())" 2>/dev/null || true)
+          if [ -n "$$start" ] && [ "$$start" = "$$stable" ]; then
+            break
           fi
-          sleep 1
+          stable=$$start
+          i=$$((i + 1))
+          sleep 2
         done
+        if [ -z "$$start" ] || [ "$$start" != "$$stable" ]; then
+          echo "Database at $$PGHOST:$$PGPORT is not ready" >&2
+          psql -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER" -d postgres -c "SELECT 1" >&2 || true
+          exit 1
+        fi
         if ! psql -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER" -d allgreen -tAc "SELECT 1 FROM pg_database WHERE datname = 'allgreen_admin'" | grep -q 1; then
           psql -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER" -d allgreen -v ON_ERROR_STOP=1 -c "CREATE DATABASE allgreen_admin OWNER $$PGUSER"
         fi
@@ -72,6 +85,16 @@ services:
           -f /opt/allgreen/deploy/postgres/migrations/012_allgreen.sql
         psql -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER" -d allgreen -v ON_ERROR_STOP=1 \
           -f /opt/allgreen/deploy/postgres/migrations/013_allgreen.sql
+        psql -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER" -d allgreen -v ON_ERROR_STOP=1 \
+          -f /opt/allgreen/deploy/postgres/migrations/014_allgreen.sql
+        psql -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER" -d allgreen -v ON_ERROR_STOP=1 \
+          -f /opt/allgreen/deploy/postgres/migrations/015_allgreen.sql
+        psql -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER" -d allgreen -v ON_ERROR_STOP=1 \
+          -f /opt/allgreen/deploy/postgres/migrations/016_allgreen.sql
+        psql -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER" -d allgreen -v ON_ERROR_STOP=1 \
+          -f /opt/allgreen/deploy/postgres/migrations/018_allgreen.sql
+        psql -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER" -d allgreen_admin -v ON_ERROR_STOP=1 \
+          -f /opt/allgreen/deploy/postgres/migrations/017_allgreen_admin.sql
 
   minio:
     image: bitnamilegacy/minio:2025.7.23
@@ -148,7 +171,6 @@ services:
       <<: *backend
       SERVICE: alerts
       TELEGRAM_TOKEN: ${TELEGRAM_TOKEN:-}
-      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -171,6 +193,8 @@ services:
     environment:
       NUXT_PUBLIC_SERVICE_API_URL: ${PUBLIC_SERVICE_API_URL:-http://localhost:8081}
       NUXT_PUBLIC_ADMIN_API_URL: ${PUBLIC_ADMIN_API_URL:-http://localhost:8082}
+      SERVICEAPI_INTERNAL_URL: http://serviceapi:8081
+      ADMINAPI_INTERNAL_URL: http://adminapi:8082
       NUXT_PUBLIC_SENTRY_URL: ${PUBLIC_SENTRY_URL:-http://localhost:8000}
     ports:
       - "3000:3000"

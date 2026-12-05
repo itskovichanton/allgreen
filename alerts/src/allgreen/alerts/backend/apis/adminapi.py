@@ -26,6 +26,15 @@ class AdminApi(Protocol):
     def runtime(self) -> dict:
         ...
 
+    def claim_group(self, code: str, chat_id: int, title: str, telegram_username: str) -> dict:
+        ...
+
+    def sync_topic(self, chat_id: int, thread_id: int, title: str) -> dict:
+        ...
+
+    def actor(self, telegram_username: str) -> dict:
+        ...
+
 
 @bean(config=("adminapi", _Config, _Config()))
 class AdminApiImpl(AdminApi):
@@ -56,6 +65,32 @@ class AdminApiImpl(AdminApi):
     def runtime(self) -> dict:
         result = self._result(self._session.get(f"{self.config.url}/settings/runtime"))
         return result if isinstance(result, dict) else {}
+
+    def claim_group(self, code: str, chat_id: int, title: str, telegram_username: str) -> dict:
+        result = self._result(self._session.post(
+            f"{self.config.url}/telegram/claim",
+            json={
+                "code": code,
+                "chat_id": chat_id,
+                "title": title,
+                "telegram_username": telegram_username,
+            },
+        ))
+        return result if isinstance(result, dict) else {"ok": False}
+
+    def sync_topic(self, chat_id: int, thread_id: int, title: str) -> dict:
+        result = self._result(self._session.post(
+            f"{self.config.url}/telegram/topic",
+            json={"chat_id": chat_id, "thread_id": thread_id, "title": title},
+        ))
+        return result if isinstance(result, dict) else {"ok": False}
+
+    def actor(self, telegram_username: str) -> dict:
+        result = self._result(self._session.post(
+            f"{self.config.url}/telegram/actor",
+            json={"telegram_username": telegram_username},
+        ))
+        return result if isinstance(result, dict) else {"ok": False}
 
     @staticmethod
     def _result(response):

@@ -5,10 +5,8 @@ const { load: loadAccess, can, loaded: accessLoaded } = useAccess()
 const headerChrome = useHeaderChrome()
 const { topDecor, bottomDecor } = useAppearance()
 const { startProjectsWatch, stopProjectsWatch } = useProjects()
-
-const serviceInfoPage = computed(() => route.path === '/service-info' || route.path.startsWith('/service-info/'))
-const machinesPage = computed(() => route.path === '/machines' || route.path.startsWith('/machines/'))
-const settingsPage = computed(() => route.path === '/settings' || route.path.startsWith('/settings/'))
+const { startTickInterval } = useFormatTime()
+startTickInterval()
 
 watch(isAuthenticated, (authenticated) => {
     if (authenticated) loadAccess()
@@ -18,16 +16,16 @@ watch(
     [accessLoaded, () => route.path, isAuthenticated],
     () => {
         if (!isAuthenticated.value || !accessLoaded.value) return
-        if (route.path === '/' && !can('read_health')) navigateTo('/service-info')
+        if ((route.path === '/' || route.path.startsWith('/checklists')) && !can('read_health')) navigateTo('/service-info')
         if (route.path.startsWith('/links') && !can('links_health')) navigateTo('/service-info')
     },
     { immediate: true },
 )
 
 watch(
-    [isAuthenticated, serviceInfoPage, machinesPage, settingsPage],
-    ([authenticated, onServiceInfo, onMachines, onSettings]) => {
-        if (authenticated && !onServiceInfo && !onMachines && !onSettings) startProjectsWatch()
+    isAuthenticated,
+    (authenticated) => {
+        if (authenticated) startProjectsWatch()
         else stopProjectsWatch()
     },
     { immediate: true },

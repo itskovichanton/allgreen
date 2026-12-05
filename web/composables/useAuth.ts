@@ -243,5 +243,15 @@ export function useAuth() {
         token.value = ''
     }
 
-    return { token, isAuthenticated, login, logout, lastUsername, userInfo, sessionToken, authReady }
+    /** A missing session ends the sign-in. A missing permission does not. */
+    function sessionRejected(response: Response, json: { error?: { message?: string } } | null): boolean {
+        const message = json?.error?.message ?? ''
+        if (response.status === 401 || message === 'Пользователь не существует') {
+            logout()
+            return true
+        }
+        return false
+    }
+
+    return { token, isAuthenticated, login, logout, sessionRejected, lastUsername, userInfo, sessionToken, authReady }
 }

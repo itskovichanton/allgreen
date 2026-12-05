@@ -9,9 +9,9 @@ server:
   port: 8084
 
 telegram:
+  # The bot token can also be saved in Settings. The group and its topics are claimed
+  # there and in the forum; they are not listed in this file.
   token: ""
-  work_group_chat_id:
-  work_group_threads: {}
   polling: true
 
 redis:
@@ -22,6 +22,12 @@ adminapi:
   url: http://localhost:8082
   s2s:
     username: adminapi
+    password: change-me
+
+paas:
+  url: http://localhost:8081
+  s2s:
+    username: serviceapi
     password: change-me
 
 infra:

@@ -7,6 +7,13 @@ USER_PERMISSION_CONTROL_SERVICE = "control_service"
 USER_PERMISSION_READ_SERVICE = "read_service"
 USER_PERMISSION_READ_DEPLOYS = "read_deploys"
 USER_PERMISSION_OPERATE_DEPLOYS = "operate_deploys"
+USER_PERMISSION_SERVICE_ACTIONS = "service_actions"
+
+# Same gate as adminapi ExecuteDeployActionUseCase: either permission is enough.
+DEPLOY_MUTATE_PERMISSIONS = frozenset({
+    USER_PERMISSION_SERVICE_ACTIONS,
+    USER_PERMISSION_OPERATE_DEPLOYS,
+})
 
 
 @dataclass
