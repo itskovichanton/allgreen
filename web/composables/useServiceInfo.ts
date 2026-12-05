@@ -21,6 +21,8 @@ export type ServiceCardModel = {
     portStatus: string
     listening: boolean | null
     url: string
+    systemdName: string
+    healthcheckEnabled: boolean
     searchText: string
 }
 
@@ -90,6 +92,8 @@ export function toServiceCard(raw: DeployInfo, index: number): ServiceCardModel 
         portStatus,
         listening: isPortListening(portStatus),
         url,
+        systemdName: asText(raw.systemd_name),
+        healthcheckEnabled: raw.healthcheck_enabled !== false,
         searchText: texts.join('\n').toLowerCase(),
     }
 }
@@ -144,6 +148,16 @@ const isRefreshing = ref(false)
 const hasLoadError = ref(false)
 const lastUpdateTime = ref<Date | null>(storedList ? new Date(storedList.updatedAt) : null)
 let requestSeq = 0
+
+export function rememberServiceHealth(systemdName: string, enabled: boolean) {
+    const unit = systemdName.trim()
+    if (!unit) return
+    const next = items.value.map((item) => (
+        item.systemdName === unit ? { ...item, healthcheckEnabled: enabled } : item
+    ))
+    items.value = next
+    writeListCache(next, new Date())
+}
 
 export function cachedServiceCard(name: string): ServiceCardModel | null {
     const key = name.trim().toLowerCase()

@@ -13,8 +13,12 @@ from src.allgreen.apis.alerts.alerts import Alerts, Alert
 
 from src.allgreen.serviceapi.backend.apis.paas import PaaS
 from src.allgreen.serviceapi.backend.repo.checklist_history import ChecklistHistoryRepo
+from src.allgreen.serviceapi.backend.repo.healthcheck import HealthcheckRepo
 from src.allgreen.serviceapi.backend.utc import iso_z, utc_now
-from src.allgreen.serviceapi.backend.entity.common import Machine, MachineInfo, MemoryVolume, HealthcheckResult, Deploy
+from src.allgreen.serviceapi.backend.entity.common import (
+    Machine, MachineInfo, MemoryVolume, HealthcheckResult, Deploy, healthchecks_enabled,
+)
+from src.allgreen.serviceapi.backend.repo.machine import MachineRepo
 from src.allgreen.serviceapi.backend.usecase.list_deploys import ListDeploysUseCase
 from src.allgreen.serviceapi.common.events import EVENT_MACHINE_HEALTHCHECK_BAD, \
     EVENT_MACHINE_HEALTHCHECK_FIXED, add_event, EVENT_MACHINE_DISK_OVER_USED, EVENT_MACHINE_RAM_OVER_USED, \
@@ -89,9 +93,64 @@ class Item:
     category: str
     hasError: bool = False
     service: str = ""
+    machine_ip: str = ""
     ttl: datetime.timedelta = None
     updatedAt: datetime.datetime = None
     createdAt: datetime.datetime = None
+
+
+def _unit_short_name(unit: str) -> str:
+    text = (unit or "").strip()
+    if text.endswith(".service"):
+        text = text[: -len(".service")]
+    if text.startswith("allgreen__"):
+        text = text[len("allgreen__"):]
+    for part in text.split("__"):
+        if part.startswith("name_"):
+            return part[len("name_"):]
+    return ""
+
+
+def _paused_services(units) -> set[str]:
+    paused = set()
+    for unit in units or []:
+        text = (unit or "").strip()
+        if not text:
+            continue
+        paused.add(text.lower())
+        short = _unit_short_name(text).lower()
+        if short:
+            paused.add(short)
+    return paused
+
+
+def _service_paused(item: Item, paused: set[str]) -> bool:
+    service = (item.service or "").strip().lower()
+    return bool(service) and service in paused
+
+
+def _checklist_paused(card: dict, paused: set[str]) -> bool:
+    if not isinstance(card, dict):
+        return False
+    keys = (
+        str(card.get("service_name") or "").strip().lower(),
+        str(card.get("service") or "").strip().lower(),
+    )
+    return any(key and key in paused for key in keys)
+
+
+def _mentions_ignored(item: Item, ignored: set[str]) -> bool:
+    stored = (getattr(item, "machine_ip", None) or "").strip()
+    if stored:
+        return stored in ignored
+    blob = f"{item.name or ''}\n{item.message or ''}"
+    folded = blob.upper()
+    for ip in ignored:
+        if not ip:
+            continue
+        if f"Machine: {ip}" in blob or f"MACHINE {ip}" in folded:
+            return True
+    return False
 
 
 symptoms_desc = {
@@ -140,6 +199,8 @@ class CheckListAppBackendUseCase:
     alerts: Alerts
     list_deploys_uc: ListDeploysUseCase
     checklist_history: ChecklistHistoryRepo
+    machine_repo: MachineRepo
+    healthcheck_repo: HealthcheckRepo
 
     def login(self, kwargs):
         return self.paas_admin.login(**kwargs)
@@ -150,11 +211,20 @@ class CheckListAppBackendUseCase:
             errors_only = bool(auth.get("errors_only"))
         self._validate_auth(auth)
         items = list(self._items.values())
+        ignored = {machine.ip for machine in self.machine_repo.list() if not healthchecks_enabled(machine)}
+        if ignored:
+            items = [item for item in items if not _mentions_ignored(item, ignored)]
+        paused = _paused_services(self.healthcheck_repo.get_disabled_deploys())
+        if paused:
+            items = [item for item in items if not _service_paused(item, paused)]
         if errors_only:
             items = [item for item in items if item.hasError]
+        checklists = self._with_service_descriptions(self.checklist_history.for_day(datetime.date.today()))
+        if paused:
+            checklists = [card for card in checklists if not _checklist_paused(card, paused)]
         return {
             "items": items,
-            "checklists": self._with_service_descriptions(self.checklist_history.for_day(datetime.date.today())),
+            "checklists": checklists,
             "now": iso_z(utc_now()),
         }
 
@@ -243,6 +313,7 @@ class CheckListAppBackendUseCase:
         self._push(
             Item(category=deploy.machine.category, name=f"⚙️ {deploy.name}",
                  service=deploy.name or "",
+                 machine_ip=deploy.machine.ip or "",
                  hasError=True,
                  message=f"{json.dumps(healthcheck_result.result)}\n\nMachine: {deploy.machine.ip} ({deploy.machine.name})",
                  id=f"deploy-healthcheck:{deploy.systemd_name}-hc"),
@@ -252,6 +323,7 @@ class CheckListAppBackendUseCase:
         self._push(
             Item(category=deploy.machine.category, name=f"⚙️ {deploy.name}",
                  service=deploy.name or "",
+                 machine_ip=deploy.machine.ip or "",
                  hasError=False,
                  message=f"{json.dumps(healthcheck_result)}\n\nMachine: {deploy.machine.ip} ({deploy.machine.name})",
                  id=f"deploy-healthcheck:{deploy.systemd_name}-hc"),
@@ -259,6 +331,7 @@ class CheckListAppBackendUseCase:
 
     def _push_machine_info(self, machine: Machine, message, has_error):
         self._push(Item(category=machine.category, name=f"🖥  Machine {machine.ip} - [{machine.name}]",
+                        machine_ip=machine.ip or "",
                         hasError=has_error, message=message, id=f"machine-healthcheck:{machine.ip}"))
 
     def _push_deploy_info(self, deploy: Deploy, message, has_error, checker=""):
@@ -266,6 +339,7 @@ class CheckListAppBackendUseCase:
             Item(category=deploy.machine.category,
                  name=f"⚙️ {deploy.name}-{deploy.machine.category} - [{_get_checker_desc(checker)}]",
                  service=deploy.name or "",
+                 machine_ip=deploy.machine.ip or "",
                  hasError=has_error,
                  message=f"{message}\n\nMachine: {deploy.machine.ip} ({deploy.machine.name})",
                  id=f"deploy-healthcheck:{deploy.systemd_name}-{checker}"),

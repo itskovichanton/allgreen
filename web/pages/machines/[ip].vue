@@ -26,6 +26,8 @@ const teamEditing = ref(false)
 const editing = ref(false)
 const saving = ref(false)
 const processesOpen = ref(false)
+const togglingChecks = ref(false)
+const draftChecks = ref(true)
 const draftIp = ref('')
 const draftName = ref('')
 const draftDescription = ref('')
@@ -136,6 +138,7 @@ function startEdit() {
     draftAgentUser.value = current.agent_username || ''
     draftAgentPassword.value = ''
     clearAgentPassword.value = false
+    draftChecks.value = current.healthcheck_enabled !== false
     editing.value = true
 }
 
@@ -143,6 +146,43 @@ function cancelEdit() {
     editing.value = false
     draftAgentPassword.value = ''
     clearAgentPassword.value = false
+}
+
+function statusLabel(card: MachineCard) {
+    if (card.healthcheck_enabled === false) return 'Inactive'
+    return card.reachable ? 'Online' : 'Unreachable'
+}
+
+function statusClass(card: MachineCard) {
+    if (card.healthcheck_enabled === false) return 'badge--idle'
+    return card.reachable ? 'badge--up' : 'badge--down'
+}
+
+async function toggleChecks() {
+    const current = machine.value
+    if (!current || togglingChecks.value) return
+    const next = current.healthcheck_enabled === false
+    togglingChecks.value = true
+    actionNote.value = ''
+    try {
+        await saveMachine({
+            original_ip: current.ip,
+            ip: current.ip,
+            name: current.name,
+            description: current.description,
+            env: current.env,
+            category: current.category,
+            agent_port: current.agent_port == null ? '' : String(current.agent_port),
+            agent_username: current.agent_username,
+            agent_password: '',
+            healthcheck_enabled: next,
+        })
+        await load()
+    } catch (error) {
+        if (!(error instanceof Error) || !error.message) showRequestFailed('Could not update health checks', error)
+    } finally {
+        togglingChecks.value = false
+    }
 }
 
 async function commitSave() {
@@ -163,6 +203,7 @@ async function commitSave() {
         agent_password_set: clearAgentPassword.value
             ? false
             : (Boolean(draftAgentPassword.value) || current.agent_password_set),
+        healthcheck_enabled: draftChecks.value,
     }
     rememberMachine(optimistic, current.ip)
     machine.value = optimistic
@@ -180,6 +221,7 @@ async function commitSave() {
             agent_username: draftAgentUser.value.trim(),
             agent_password: draftAgentPassword.value,
             clear_agent_password: clearAgentPassword.value,
+            healthcheck_enabled: draftChecks.value,
         })
         editing.value = false
         draftAgentPassword.value = ''
@@ -293,20 +335,28 @@ onBeforeUnmount(() => {
                         <input v-model="clearAgentPassword" type="checkbox" @change="draftAgentPassword = ''">
                         <span>Use the control-plane default password</span>
                     </label>
+                    <label class="field field--check">
+                        <input v-model="draftChecks" type="checkbox">
+                        <span>Health checks. Off hides this machine from Health and stops contacting it.</span>
+                    </label>
                 </form>
                 <template v-else>
                 <div class="title-row">
                     <img v-if="flag" class="flag" :src="flag" alt="">
                     <h1>{{ title }}</h1>
-                    <span class="badge" :class="machine.reachable ? 'badge--up' : 'badge--down'">
-                        {{ machine.reachable ? 'Online' : 'Unreachable' }}
+                    <span class="badge" :class="statusClass(machine)">
+                        {{ statusLabel(machine) }}
                     </span>
                 </div>
                 <p class="address">{{ machine.ip }}<template v-if="machine.hostname"> · {{ machine.hostname }}</template></p>
                 <p class="desc">{{ machine.description || 'No description yet.' }}</p>
                 </template>
-                <p v-if="!machine.reachable && machine.connection_error" class="error">{{ machine.connection_error }}</p>
+                <p v-if="machine.healthcheck_enabled === false" class="idle-note">
+                    Health checks are off. This machine is not contacted and does not appear on Health.
+                </p>
+                <p v-else-if="!machine.reachable && machine.connection_error" class="error">{{ machine.connection_error }}</p>
 
+                <template v-if="machine.healthcheck_enabled !== false">
                 <div class="meters">
                     <div>
                         <div class="meter-label">
@@ -353,6 +403,7 @@ onBeforeUnmount(() => {
                         </tr>
                     </tbody>
                 </table>
+                </template>
             </section>
 
             <aside class="side">
@@ -373,6 +424,15 @@ onBeforeUnmount(() => {
                 </dl>
 
                 <h2>Actions</h2>
+                <button
+                    v-if="can('user_cu')"
+                    type="button"
+                    class="checks"
+                    :disabled="togglingChecks"
+                    @click="toggleChecks"
+                >
+                    {{ togglingChecks ? 'Saving…' : (machine.healthcheck_enabled === false ? 'Resume health checks' : 'Stop health checks') }}
+                </button>
                 <button
                     v-if="can('machine_operator')"
                     type="button"
@@ -662,6 +722,40 @@ dd {
 .badge--down {
     background: #f8ecea;
     color: #a33b2e;
+}
+
+.badge--idle {
+    background: #f1f1f1;
+    color: #6b6b6b;
+}
+
+.idle-note {
+    margin: 0.7rem 0 0;
+    max-width: 42rem;
+    color: var(--gray);
+}
+
+.checks {
+    display: block;
+    width: 100%;
+    margin-bottom: 0.55rem;
+    border: 1px solid rgba(0, 0, 0, 0.14);
+    border-radius: 10px;
+    background: #fff;
+    color: inherit;
+    padding: 0.55rem 0.9rem;
+    font: inherit;
+    cursor: pointer;
+}
+
+.checks:hover:not(:disabled) {
+    background: #f4fbf3;
+    border-color: #b7dfb4;
+}
+
+.checks:disabled {
+    opacity: 0.6;
+    cursor: default;
 }
 
 .meters {

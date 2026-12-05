@@ -37,6 +37,9 @@ class ServiceApi(Protocol):
     def apply_service_health_settings(self, service: str, body: dict) -> dict:
         ...
 
+    def set_service_healthcheck(self, service: str, enabled: bool) -> dict:
+        ...
+
 
 @dataclass
 class _Config:
@@ -105,6 +108,12 @@ class ServiceApiImpl(ServiceApi):
             url=self._get_endpoint_url(f"healthcheck/settings/{quote(service, safe='')}"),
             json=body or {},
             timeout=15))
+
+    def set_service_healthcheck(self, service: str, enabled: bool) -> dict:
+        return parse_response(self._session.post(
+            url=self._get_endpoint_url("healthcheck/enabled"),
+            json={"service": service, "enabled": bool(enabled)},
+            timeout=15)) or {}
 
     def _get_endpoint_url(self, endpoint):
         return f"{self.config.url}/{endpoint}"

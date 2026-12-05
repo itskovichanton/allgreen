@@ -47,6 +47,7 @@ export type MachineCard = {
     agent_port: number | null
     agent_username: string
     agent_password_set: boolean
+    healthcheck_enabled: boolean
     reachable: boolean
     connection_error: string
     hostname: string
@@ -109,6 +110,7 @@ export function toMachineCard(raw: unknown): MachineCard | null {
         agent_port: asNum(row.agent_port),
         agent_username: asText(row.agent_username),
         agent_password_set: row.agent_password_set === true,
+        healthcheck_enabled: row.healthcheck_enabled !== false,
         reachable: row.reachable === true,
         connection_error: asText(row.connection_error),
         hostname: asText(row.hostname),
@@ -277,6 +279,7 @@ export function useMachines() {
         agent_username: string
         agent_password: string
         clear_agent_password?: boolean
+        healthcheck_enabled?: boolean
     }): Promise<void> {
         const response = await fetchAdmin('/machine/save', {
             method: 'POST',

@@ -111,6 +111,7 @@ type MachineCard = {
     agent_port: number
     agent_username?: string
     agent_password_set?: boolean
+    healthcheck_enabled?: boolean
 }
 
 const users = ref<UserCard[]>([])
@@ -127,6 +128,7 @@ const machinePort = ref('4001')
 const machineAgentUser = ref('')
 const machineAgentPassword = ref('')
 const machineClearAgentPassword = ref(false)
+const machineHealthcheck = ref(true)
 const machineSaving = ref(false)
 const machineError = ref('')
 const avatarUploading = ref(false)
@@ -358,6 +360,7 @@ function blankMachine() {
     machineAgentUser.value = ''
     machineAgentPassword.value = ''
     machineClearAgentPassword.value = false
+    machineHealthcheck.value = true
     machineError.value = ''
 }
 
@@ -373,6 +376,7 @@ function editMachine(machine: MachineCard) {
     machineAgentUser.value = machine.agent_username || ''
     machineAgentPassword.value = ''
     machineClearAgentPassword.value = false
+    machineHealthcheck.value = machine.healthcheck_enabled !== false
     machineError.value = ''
 }
 
@@ -413,6 +417,7 @@ async function saveMachine() {
                 agent_username: machineAgentUser.value.trim(),
                 agent_password: machineAgentPassword.value,
                 clear_agent_password: machineClearAgentPassword.value,
+                healthcheck_enabled: machineHealthcheck.value,
             }),
         })
         const json = await response.json().catch(() => ({}))
@@ -1002,7 +1007,7 @@ onUnmounted(() => {
                                 @click="editMachine(machine)"
                             >
                                 <strong>{{ machine.name || machine.ip }}</strong>
-                                <span>{{ machine.ip }}</span>
+                                <span>{{ machine.ip }}<template v-if="machine.healthcheck_enabled === false"> · inactive</template></span>
                                 <span v-if="machine.description" class="machine-desc">{{ machine.description }}</span>
                             </button>
                             <p v-if="machines.length === 0" class="settings-note">No machines yet.</p>
@@ -1048,6 +1053,10 @@ onUnmounted(() => {
                                     :placeholder="machines.find((item) => item.ip === machineOriginalIp)?.agent_password_set ? 'leave blank to keep' : 'default from control plane'"
                                     @input="machineClearAgentPassword = false"
                                 />
+                            </label>
+                            <label class="check">
+                                <input v-model="machineHealthcheck" type="checkbox">
+                                <span>Health checks. Off hides the machine from Health and stops contacting it.</span>
                             </label>
                             <label v-if="machines.find((item) => item.ip === machineOriginalIp)?.agent_password_set" class="check">
                                 <input v-model="machineClearAgentPassword" type="checkbox" @change="machineAgentPassword = ''">

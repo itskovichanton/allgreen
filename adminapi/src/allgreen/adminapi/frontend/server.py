@@ -224,6 +224,11 @@ class Server:
                 await self.controller.apply_one_service_health_settings(
                     self.caller(request), service, body))
 
+        @self.fast_api.post("/service/healthcheck")
+        async def set_service_healthcheck(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.set_service_healthcheck(self.caller(request), body))
+
         @self.fast_api.get("/user/me")
         async def user_me(request: Request):
             return self.presenter.present(await self.controller.me(self.caller(request)))

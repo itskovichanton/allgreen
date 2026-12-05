@@ -3,13 +3,14 @@ import type { ServiceDetail } from '~/composables/useServiceDetail'
 
 const route = useRoute()
 const serviceName = computed(() => decodeURIComponent(String(route.params.name ?? '')))
-const { detail, files, downloading, isLoading, isRefreshing, hasLoadError, notFound, pendingAction, load, runAction, downloadFile, saveInfo } = useServiceDetail(serviceName)
+const { detail, files, downloading, isLoading, isRefreshing, hasLoadError, notFound, pendingAction, load, runAction, downloadFile, saveInfo, setHealthcheck } = useServiceDetail(serviceName)
 const headerChrome = useHeaderChrome()
 const { can } = useAccess()
 
 const editing = ref(false)
 const teamEditing = ref(false)
 const saving = ref(false)
+const togglingChecks = ref(false)
 const draftTitle = ref('')
 const draftDescription = ref('')
 const draftRepo = ref('')
@@ -29,6 +30,19 @@ function startEdit() {
 
 function cancelEdit() {
     editing.value = false
+}
+
+async function toggleChecks() {
+    const current = detail.value
+    if (!current || togglingChecks.value) return
+    togglingChecks.value = true
+    try {
+        await setHealthcheck(current.healthcheckEnabled === false)
+    } catch (e) {
+        if (e instanceof Error && (e.message === 'access-denied' || e.name === 'HandledApiError')) return
+    } finally {
+        togglingChecks.value = false
+    }
 }
 
 async function saveEdit() {
@@ -215,8 +229,12 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                         {{ detail.title }}
                         <span v-if="detail.displayName" class="tech-name">({{ detail.displayName }})</span>
                     </h1>
+                    <span v-if="detail.healthcheckEnabled === false" class="badge badge--idle">Inactive</span>
                 </div>
 
+                <p v-if="detail.healthcheckEnabled === false" class="idle-note">
+                    Health checks are off. This service is not checked and does not appear on Health.
+                </p>
                 <p v-if="detail.description" class="line">
                     <MetaIcon name="doc" />
                     <span>{{ detail.description }}</span>
@@ -316,12 +334,26 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                     <a class="text-link" :href="detail.sentryUrl" target="_blank" rel="noopener noreferrer">sentry</a>
                 </p>
 
+                <template v-if="can('user_cu')">
+                <h2 class="side-title">Health</h2>
+                <button
+                    type="button"
+                    class="action-btn checks"
+                    :class="detail.healthcheckEnabled === false ? 'action-btn--restart' : 'action-btn--pause'"
+                    :disabled="togglingChecks || !detail.systemdName"
+                    @click="toggleChecks"
+                >
+                    <span v-if="togglingChecks" class="spinner" aria-hidden="true" />
+                    {{ togglingChecks ? 'Saving…' : (detail.healthcheckEnabled === false ? 'Resume health checks' : 'Stop health checks') }}
+                </button>
+                </template>
+
                 <template v-if="can('service_actions')">
                 <h2 class="side-title">Actions</h2>
                 <div class="action-buttons">
                     <button
                         type="button"
-                        class="action-btn"
+                        class="action-btn action-btn--restart"
                         :disabled="!!pendingAction"
                         @click="runAction('restart')"
                     >
@@ -331,7 +363,7 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                     </button>
                     <button
                         type="button"
-                        class="action-btn"
+                        class="action-btn action-btn--stop"
                         :disabled="!!pendingAction"
                         @click="runAction('stop')"
                     >
@@ -542,6 +574,30 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
     gap: 0.45rem;
 }
 
+.badge {
+    margin-left: auto;
+    padding: 0.12rem 0.45rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    white-space: nowrap;
+}
+
+.badge--idle {
+    background: #f1f1f1;
+    color: #6b6b6b;
+}
+
+.idle-note {
+    margin: 0.7rem 0 0;
+    color: var(--gray);
+}
+
+.checks {
+    display: flex;
+    width: 100%;
+    margin-top: 0.35rem;
+}
+
 .flag {
     font-size: 1.15rem;
     line-height: 1;
@@ -731,6 +787,46 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
 .action-btn:disabled {
     opacity: 0.55;
     cursor: default;
+}
+
+.action-btn--restart {
+    color: #fff;
+    background: #3d9a4a;
+    border-color: #3d9a4a;
+}
+
+.action-btn--restart:hover:not(:disabled) {
+    background: #2f7d3b;
+    border-color: #2f7d3b;
+}
+
+.action-btn--stop {
+    color: #fff;
+    background: #d15b4a;
+    border-color: #d15b4a;
+}
+
+.action-btn--stop:hover:not(:disabled) {
+    background: #c04e3e;
+    border-color: #c04e3e;
+}
+
+.action-btn--pause {
+    color: #fff;
+    background: #c9892a;
+    border-color: #c9892a;
+}
+
+.action-btn--pause:hover:not(:disabled) {
+    background: #b07620;
+    border-color: #b07620;
+}
+
+.action-btn--restart .spinner,
+.action-btn--stop .spinner,
+.action-btn--pause .spinner {
+    border-color: rgba(255, 255, 255, 0.35);
+    border-top-color: #fff;
 }
 
 .spinner {

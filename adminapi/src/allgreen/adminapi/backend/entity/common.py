@@ -247,6 +247,7 @@ class Deploy:
     service: dict | None = None
     problems_by_syslog: dict = None
     service_type: str = None
+    healthcheck_enabled: bool = True
 
 
 @dataclass

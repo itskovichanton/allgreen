@@ -7,7 +7,7 @@ from src.mybootstrap_ioc_itskovichanton.ioc import bean
 
 from src.allgreen.serviceapi.backend.apis.agent import Agent
 from src.allgreen.serviceapi.backend.apis.replicas import Replicas
-from src.allgreen.serviceapi.backend.entity.common import Machine, Deploy
+from src.allgreen.serviceapi.backend.entity.common import Machine, Deploy, healthchecks_enabled
 from src.allgreen.serviceapi.backend.repo.healthcheck import HealthcheckRepo
 from src.allgreen.serviceapi.backend.repo.machine import MachineRepo
 from src.allgreen.serviceapi.backend.usecase.list_machines import ListMachinesUseCase
@@ -100,8 +100,12 @@ class ListDeploysUseCaseImpl(ListDeploysUseCase):
                 return [Deploy(machine=m, connection_error=str(ex))]
 
         ips = [filter.machine.ip] if (filter.machine and filter.machine.ip) else None
-        machines = self.machine_repo.list(Machine(env=filter.env, ip=ips,
-                                                  category=filter.machine.category if filter.machine else None))
+        machines = [
+            machine for machine in self.machine_repo.list(
+                Machine(env=filter.env, ip=ips, category=filter.machine.category if filter.machine else None)
+            )
+            if healthchecks_enabled(machine)
+        ]
         for machine, deploys in calc_parallel(machines, _get_deploys).items():
             if filter.systemd_name:
                 deploys = [d for d in deploys if d.systemd_name == filter.systemd_name]
@@ -118,5 +122,10 @@ class ListDeploysUseCaseImpl(ListDeploysUseCase):
                 healthchecks = {hc.service_name: hc for hc in healthchecks}
                 for deploy in r.deploys:
                     deploy.healthcheck_result = healthchecks.get(deploy.systemd_name)
+
+        disabled = set(self.healthcheck_repo.get_disabled_deploys())
+        for deploy in r.deploys:
+            unit = deploy.systemd_name or ""
+            deploy.healthcheck_enabled = unit not in disabled if unit else True
 
         return r

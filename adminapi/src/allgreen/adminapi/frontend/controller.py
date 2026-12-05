@@ -145,6 +145,14 @@ class Controller:
                                             call={"session": caller.session, "service": service, "body": body},
                                             unbox_call=True)
 
+    async def set_service_healthcheck(self, caller: Caller, body: dict):
+        body = body or {}
+        return await self.action_runner.run(
+            self.service_health_settings_uc.set_enabled,
+            call={"session": caller.session, "service": body.get("service"), "enabled": body.get("enabled") is not False},
+            unbox_call=True,
+        )
+
     async def me(self, caller: Caller):
         return await self.action_runner.run(self.manage_users_uc.me,
                                             call={"session": caller.session}, unbox_call=True)

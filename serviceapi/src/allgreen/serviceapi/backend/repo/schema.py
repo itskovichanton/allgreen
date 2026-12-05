@@ -99,6 +99,7 @@ class MachineM(BaseModel):
     agent_port = IntegerField(default=4001)
     agent_username = CharField(max_length=200, null=True)
     agent_password = CharField(max_length=500, null=True)
+    healthcheck_enabled = BooleanField(default=True)
 
     class Meta:
         table_name = 'machine'

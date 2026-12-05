@@ -44,6 +44,7 @@ def _card(row: MachineCatalogM) -> dict:
         "agent_port": row.agent_port if row.agent_port is not None else 4001,
         "agent_username": row.agent_username or "",
         "agent_password_set": bool(password),
+        "healthcheck_enabled": row.healthcheck_enabled is not False,
     }
 
 
@@ -61,6 +62,14 @@ def _port(value) -> int:
 def _agent_username(value) -> str | None:
     text = _clean(value)
     return text or None
+
+
+def _healthcheck_enabled(body: dict, current: MachineCatalogM | None) -> bool:
+    if "healthcheck_enabled" not in body or body.get("healthcheck_enabled") is None:
+        if current is not None and current.healthcheck_enabled is not None:
+            return bool(current.healthcheck_enabled)
+        return True
+    return bool(body.get("healthcheck_enabled"))
 
 
 def _agent_password(body: dict, current: MachineCatalogM | None) -> str | None:
@@ -107,6 +116,7 @@ class ManageMachinesUseCaseImpl(ManageMachinesUseCase):
                     "agent_port": _port(body.get("agent_port")),
                     "agent_username": _agent_username(body.get("agent_username")),
                     "agent_password": _agent_password(body, current),
+                    "healthcheck_enabled": _healthcheck_enabled(body, current),
                 }
                 if current is None:
                     if MachineCatalogM.get_or_none(MachineCatalogM.ip == ip):

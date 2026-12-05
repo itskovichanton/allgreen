@@ -1,5 +1,5 @@
 import type { DeployInfo, DeployService } from '~/types/deploy'
-import { cachedServiceCard, extractDeploys, isPortListening, type ServiceCardModel } from '~/composables/useServiceInfo'
+import { cachedServiceCard, extractDeploys, isPortListening, rememberServiceHealth, type ServiceCardModel } from '~/composables/useServiceInfo'
 
 export type ServiceDetail = {
     serviceName: string
@@ -31,6 +31,7 @@ export type ServiceDetail = {
     team: TeamMemberCard[]
     teamLoaded: boolean
     serviceId: number | null
+    healthcheckEnabled: boolean
 }
 
 export type ServiceFile = {
@@ -149,6 +150,7 @@ function buildDetail(name: string, deploy: DeployInfo | null, service: DeploySer
         team: parseTeam(service?.team ?? deploy?.service?.team ?? deploy?.team),
         teamLoaded: true,
         serviceId: typeof merged?.id === 'number' ? merged.id : null,
+        healthcheckEnabled: deploy ? deploy.healthcheck_enabled !== false : true,
     }
 }
 
@@ -185,6 +187,7 @@ function detailFromCard(card: ServiceCardModel): ServiceDetail {
         team: [],
         teamLoaded: false,
         serviceId: null,
+        healthcheckEnabled: card.healthcheckEnabled !== false,
     }
 }
 
@@ -313,6 +316,7 @@ export function useServiceDetail(serviceName: Ref<string>) {
                         next.runStatus = prev.runStatus
                         next.runActive = prev.runActive
                         next.runLoad = prev.runLoad
+                        next.healthcheckEnabled = prev.healthcheckEnabled
                     }
                     remember(next)
                 }
@@ -436,5 +440,24 @@ export function useServiceDetail(serviceName: Ref<string>) {
         await load()
     }
 
-    return { detail, files, downloading, isLoading, isRefreshing, hasLoadError, notFound, pendingAction, load, runAction, downloadFile, saveInfo }
+    async function setHealthcheck(enabled: boolean) {
+        const current = detail.value
+        const unit = current?.systemdName.trim() ?? ''
+        if (!current || !unit) {
+            showServerError('Missing OS unit')
+            return
+        }
+        const response = await fetchAdmin('/service/healthcheck', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ service: unit, enabled }),
+        })
+        await readJson(response)
+        const next = { ...current, healthcheckEnabled: enabled }
+        detail.value = next
+        detailByName.set(current.serviceName.trim().toLowerCase(), next)
+        rememberServiceHealth(unit, enabled)
+    }
+
+    return { detail, files, downloading, isLoading, isRefreshing, hasLoadError, notFound, pendingAction, load, runAction, downloadFile, saveInfo, setHealthcheck }
 }

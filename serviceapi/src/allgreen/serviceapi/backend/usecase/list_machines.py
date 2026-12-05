@@ -6,7 +6,7 @@ from src.mybootstrap_ioc_itskovichanton.ioc import bean
 from src.mybootstrap_mvc_itskovichanton.exceptions import CoreException
 
 from src.allgreen.serviceapi.backend.apis.agent import Agent
-from src.allgreen.serviceapi.backend.entity.common import MachineInfo, Machine
+from src.allgreen.serviceapi.backend.entity.common import MachineInfo, Machine, healthchecks_enabled
 from src.allgreen.serviceapi.backend.repo.machine import MachineRepo
 
 
@@ -41,8 +41,7 @@ class ListMachinesUseCaseImpl(ListMachinesUseCase):
             except BaseException as ex:
                 return MachineInfo(available=False, ip=ip, connection_error=str(ex))
 
-        machines = self.machine_repo.list(filter)
-        machines = [x for x in machines]
+        machines = [x for x in self.machine_repo.list(filter) if healthchecks_enabled(x)]
         ips = [x.ip for x in machines]
         if use_cache:
             _get_machine_info = singleton()(_get_machine_info)
@@ -55,7 +54,8 @@ class ListMachinesUseCaseImpl(ListMachinesUseCase):
 
     def snapshot(self, ip: str = None) -> list[dict]:
         machines = list(self.machine_repo.list(Machine(ip=ip) if ip else None))
-        probes = calc_parallel([machine.ip for machine in machines], self.agent.probe)
+        live = [machine.ip for machine in machines if healthchecks_enabled(machine)]
+        probes = calc_parallel(live, self.agent.probe) if live else {}
         return [_public_machine(machine, probes.get(machine.ip) or {}) for machine in machines]
 
     def reboot(self, ip: str):
@@ -130,7 +130,8 @@ def _cpu(raw):
 
 
 def _public_machine(machine: Machine, probe: dict) -> dict:
-    body = probe.get("body") if probe.get("ok") and isinstance(probe.get("body"), dict) else {}
+    enabled = healthchecks_enabled(machine)
+    body = probe.get("body") if enabled and probe.get("ok") and isinstance(probe.get("body"), dict) else {}
     guttlers = body.get("guttlers") if isinstance(body.get("guttlers"), dict) else {}
     return {
         "ip": machine.ip,
@@ -141,8 +142,9 @@ def _public_machine(machine: Machine, probe: dict) -> dict:
         "agent_port": machine.agent_port,
         "agent_username": machine.agent_username or "",
         "agent_password_set": bool(machine.agent_password),
-        "reachable": bool(probe.get("ok")),
-        "connection_error": None if probe.get("ok") else (probe.get("error") or "Agent is unreachable"),
+        "healthcheck_enabled": enabled,
+        "reachable": bool(probe.get("ok")) if enabled else False,
+        "connection_error": None if (not enabled or probe.get("ok")) else (probe.get("error") or "Agent is unreachable"),
         "hostname": guttlers.get("hostname") or "",
         "ram": _volume(body.get("ram")),
         "disk": _volume(body.get("disk")),

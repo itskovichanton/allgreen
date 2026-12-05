@@ -71,6 +71,10 @@ class Server:
         async def apply_service_health_settings(request: Request, service: str, body: dict = Body(...)):
             return self.presenter.present(await self.controller.apply_service_health_settings(service, body))
 
+        @self.fast_api.post("/healthcheck/enabled")
+        async def set_service_healthcheck(request: Request, body: dict = Body(...)):
+            return self.presenter.present(await self.controller.set_service_healthcheck(body))
+
         @self.fast_api.get("/deploy/{action}")
         async def execute_action_on_deploy(request: Request, deploy_name: str, action: str, machine: str):
             return self.presenter.present(await self.controller.execute_action_on_deploy(deploy_name, action, machine))

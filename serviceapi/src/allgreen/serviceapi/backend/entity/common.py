@@ -94,6 +94,7 @@ class HealthcheckResult:
     sentry_key: str = None
     time_treshold_min: int = None
     ignore_by_substr: str = None
+    disabled: bool = False
 
     def is_failed(self) -> bool:
         return "error" in self.result
@@ -134,6 +135,11 @@ class Machine:
     agent_port: int = 4001
     agent_username: str = None
     agent_password: str = None
+    healthcheck_enabled: bool = True
+
+
+def healthchecks_enabled(machine: Machine) -> bool:
+    return getattr(machine, "healthcheck_enabled", True) is not False
 
 
 @hashed
@@ -161,6 +167,7 @@ class Deploy:
     port_health: PortHealth = None
     problems_by_syslog: dict = None
     service_type: str = None
+    healthcheck_enabled: bool = True
 
     def get_url(self, protocol=None):
         if not protocol:
