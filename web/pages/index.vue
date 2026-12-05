@@ -134,6 +134,41 @@ function onBrowserNotificationsToggle(event: Event) {
 
 const { fetchAdmin } = useAdminApi()
 const { can } = useAccess()
+const { token } = useAuth()
+const { fetchWithFailover } = useApiBaseUrl()
+const { showServerError, push: pushToast } = useToast()
+
+const checking = ref(false)
+
+async function runChecks() {
+    if (checking.value) return
+    checking.value = true
+    try {
+        const response = await fetchWithFailover('/healthcheck/run', {
+            method: 'POST',
+            headers: {
+                ...(token.value ? { Authorization: `Bearer ${token.value}` } : {}),
+            },
+        })
+        const json = await response.json().catch(() => ({}))
+        if (!response.ok || json?.error) {
+            const msg = json?.error?.message ?? `Error ${response.status}`
+            const reason = json?.error?.reason
+            showServerError(msg, reason ? `Code: ${reason}` : undefined)
+            return
+        }
+        pushToast({
+            title: json?.result?.running
+                ? 'A check is already running. The next one starts as soon as it finishes.'
+                : 'Check started. Cards update as each service answers.',
+            variant: 'info',
+        })
+    } catch (err) {
+        showServerError(err instanceof Error ? err.message : 'Could not start the check')
+    } finally {
+        checking.value = false
+    }
+}
 
 const limitsService = ref('')
 const limitsLoading = ref(false)
@@ -290,6 +325,22 @@ onUnmounted(() => {
 <template>
                 <main class="main">
             <div class="control-panel">
+                <div class="control-row">
+                <button
+                    type="button"
+                    class="check-now"
+                    :class="{ 'check-now--busy': checking }"
+                    aria-label="Check all active services now"
+                    @click="runChecks"
+                >
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+                        <path d="M3 3v5h5"/>
+                        <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
+                        <path d="M16 16h5v5"/>
+                    </svg>
+                    <span class="check-hint">Check all active services now</span>
+                </button>
                 <label class="voice-toggle">
                     <input
                         v-model="soundAlertsEnabled"
@@ -327,6 +378,7 @@ onUnmounted(() => {
                     <span class="voice-toggle-switch" aria-hidden="true"></span>
                     <span class="voice-toggle-label">Errors only</span>
                 </label>
+                </div>
             </div>
             <PullIndicator :pull-distance="pullDistance" :pull-threshold="PULL_THRESHOLD" />
             <div ref="searchRowRef" class="search-row">
@@ -430,9 +482,72 @@ onUnmounted(() => {
 .control-panel {
     margin-bottom: 0.75rem;
     display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.5rem;
+}
+
+.control-row {
+    display: flex;
     justify-content: flex-end;
-    flex-wrap: wrap;
+    align-items: center;
+    flex-wrap: nowrap;
     gap: 1rem;
+}
+
+.check-now {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    padding: 0;
+    color: #7dbe7b;
+    background: #f3faf2;
+    border: 1px solid #d7eed5;
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.check-now svg {
+    width: 1rem;
+    height: 1rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.check-now--busy {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.check-hint {
+    position: absolute;
+    top: calc(100% + 0.4rem);
+    right: 0;
+    z-index: 2;
+    padding: 0.3rem 0.5rem;
+    border-radius: 6px;
+    background: #fff;
+    border: 1px solid #e8e8ea;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
+    font-size: 0.75rem;
+    font-weight: 300;
+    line-height: 1.3;
+    color: var(--dark);
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.15s;
+}
+
+.check-now:hover .check-hint,
+.check-now:focus-visible .check-hint {
+    opacity: 1;
 }
 
 .voice-toggle {

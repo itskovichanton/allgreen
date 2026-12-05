@@ -16,6 +16,20 @@ defineEmits<{
 
 const expanded = ref(false)
 
+const LEADING_EMOJI = /^(?:🖥|⚙)\uFE0F?\s*/u
+
+const cardIcon = computed<'monitor' | 'gear' | null>(() => {
+    const id = String(props.project.id ?? '')
+    if (id.startsWith('machine-healthcheck')) return 'monitor'
+    if (id.startsWith('deploy-healthcheck')) return 'gear'
+    const name = props.project.name ?? ''
+    if (name.startsWith('🖥')) return 'monitor'
+    if (name.startsWith('⚙')) return 'gear'
+    return null
+})
+
+const cardTitle = computed(() => (props.project.name ?? '').replace(LEADING_EMOJI, ''))
+
 function toggleExpanded(e: Event) {
     e.stopPropagation()
     expanded.value = !expanded.value
@@ -380,7 +394,10 @@ function timeAgo(iso: string): string {
     >
         <div class="item-content">
             <div class="item-header">
-                <h3 class="item-title">{{ project.name }}</h3>
+                <h3 class="item-title">
+                    <MetaIcon v-if="cardIcon" :name="cardIcon" class="item-kind" />
+                    <span>{{ cardTitle }}</span>
+                </h3>
                 <div class="item-header-right">
                     <span v-if="project.updatedAt" class="item-badge">~{{ timeAgo(project.updatedAt) }}</span>
                     <button
@@ -542,10 +559,21 @@ function timeAgo(iso: string): string {
 }
 
 .item-title {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
     font-size: 1rem;
     font-weight: 300;
     color: var(--dark);
     margin: 0;
+}
+
+.item-title :deep(.item-kind) {
+    flex: 0 0 18px;
+    width: 18px;
+    height: 18px;
+    color: var(--gray);
 }
 
 .item-message {

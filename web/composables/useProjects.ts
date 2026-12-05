@@ -161,7 +161,7 @@ export function useProjects() {
     function speakAttention(title: string) {
         if (!voiceAlertsEnabled.value) return
         if (typeof window === 'undefined' || typeof window.speechSynthesis === 'undefined') return
-        const phrase = `Attention! ${title}`
+        const phrase = `Attention! ${title.replace(/^(?:🖥|⚙)\uFE0F?\s*/u, '')}`
         const utterance = new SpeechSynthesisUtterance(phrase)
         utterance.lang = 'en-US'
         const voices = window.speechSynthesis.getVoices()

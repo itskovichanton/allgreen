@@ -7,6 +7,7 @@ from src.allgreen.serviceapi.backend.entity.common import Deploy
 from src.allgreen.serviceapi.backend.usecase.checklistapp import CheckListAppBackendUseCase
 from src.allgreen.serviceapi.backend.usecase.deploy_actions import DeployControllerUseCase
 from src.allgreen.serviceapi.backend.usecase.get_deploy_url import GetDeployUrlUseCase
+from src.allgreen.serviceapi.backend.usecase.healthcheck import HealthcheckUseCase
 from src.allgreen.serviceapi.backend.usecase.healthcheck_settings import HealthcheckSettings, ServiceHealthcheckSwitch
 from src.allgreen.serviceapi.backend.usecase.list_deploys import ListDeploysUseCase, DeployListing
 from src.allgreen.serviceapi.backend.usecase.list_machines import ListMachinesUseCase
@@ -25,6 +26,7 @@ class Controller:
     checklist_app_uc: CheckListAppBackendUseCase
     service_links_uc: ServiceLinksUseCase
     healthcheck_settings: HealthcheckSettings
+    healthcheck: HealthcheckUseCase
     service_healthcheck_switch: ServiceHealthcheckSwitch
 
     async def execute_action_on_deploy(self, deploy_name: str, action: str, machine: str):
@@ -89,6 +91,13 @@ class Controller:
             lambda payload: self.healthcheck_settings.apply_service(service, payload),
             call=body,
         )
+
+    async def run_healthchecks(self, auth: str):
+        def run(_arg):
+            self.checklist_app_uc._validate_auth(auth)
+            return self.healthcheck.run_now()
+
+        return await self.action_runner.run(run)
 
     async def set_service_healthcheck(self, body: dict):
         body = body or {}

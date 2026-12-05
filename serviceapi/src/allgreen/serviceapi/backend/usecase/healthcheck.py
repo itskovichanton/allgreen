@@ -1,5 +1,7 @@
 import json
+import threading
 import traceback
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, asdict, field
 from datetime import datetime, timedelta
 from urllib.parse import urlparse
@@ -7,7 +9,7 @@ from urllib.parse import urlparse
 from fastcore.parallel import threaded
 from retrying import retry
 from src.mybootstrap_core_itskovichanton.alerts import AlertService
-from src.mybootstrap_core_itskovichanton.logger import LoggerService
+from src.mybootstrap_core_itskovichanton.logger import LoggerService, SessionWithStats
 from src.mybootstrap_core_itskovichanton.utils import silent_catch
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
 from src.mybootstrap_mvc_fastapi_itskovichanton.utils import parse_response
@@ -132,6 +134,11 @@ def _prepare_url(a, ip):
     return a.replace("localhost", ip).replace("127.0.0.1", ip)
 
 
+# The work is an HTTP wait plus one row write. Four at a time overlaps the
+# slow calls without a thread and a Postgres connection per service.
+_DEPLOY_CHECK_WORKERS = 4
+
+
 @bean(config=("healthcheck", _Config, _Config()))
 class HealthcheckUseCase:
     list_deploys_uc: ListDeploysUseCase
@@ -146,13 +153,45 @@ class HealthcheckUseCase:
     settings: HealthcheckSettings
 
     def init(self, **kwargs):
-        self._session = self.logger_service.get_logged_session("healthcheck")
-        if self.config.auth.username:
-            self._session.auth = (self.config.auth.username, self.config.auth.password)
-        self._session.timeout = (30, 30)
+        self._http_local = threading.local()
+        self._status_lock = threading.Lock()
+        self._deploy_pool = ThreadPoolExecutor(
+            max_workers=_DEPLOY_CHECK_WORKERS, thread_name_prefix="healthcheck",
+        )
         self._check_statuses: dict[str, datetime] = {}
+        self._pass_running = False
         self._start_check_machines_hc()
         self._start_check_deploys_hc()
+
+    def run_now(self) -> dict:
+        """Start a pass of the active services without waiting out the interval."""
+        running = self._pass_running
+        self.settings.wake.set()
+        return {"accepted": True, "running": running}
+
+    def _deploy_http(self):
+        session = getattr(self._http_local, "session", None)
+        if session is not None:
+            return session
+        logger = self.logger_service.get_file_logger("outgoing_http_healthcheck")
+        session = SessionWithStats("healthcheck", logger)
+        if self.config.auth.username:
+            session.auth = (self.config.auth.username, self.config.auth.password)
+        session.timeout = (30, 30)
+        self._http_local.session = session
+        return session
+
+    def _status_get(self, key):
+        with self._status_lock:
+            return self._check_statuses.get(key)
+
+    def _status_set(self, key, value):
+        with self._status_lock:
+            self._check_statuses[key] = value
+
+    def _status_pop(self, key):
+        with self._status_lock:
+            self._check_statuses.pop(key, None)
 
     def _limit(self, project, mapping, key: str):
         override = _get_by_proj(project, mapping, None)
@@ -174,11 +213,14 @@ class HealthcheckUseCase:
     @threaded
     def _start_check_deploys_hc(self):
         while True:
+            self._pass_running = True
             try:
                 self._check_deploys_hc()
             except BaseException:
                 traceback.print_exc()
                 _rollback_db()
+            finally:
+                self._pass_running = False
             interval = max(30, int(self.settings.snapshot()["check_interval_sec"]))
             self.settings.wake.wait(interval)
             self.settings.wake.clear()
@@ -224,15 +266,15 @@ class HealthcheckUseCase:
             event_bus.emit(EVENT_DEPLOY_HEALTHCHECK_WARNING, deploy, healthcheck_result)
 
         failed_checks = [x for x in results if is_failed(x)]
-        last_check_failed_time = self._check_statuses.get(deploy.systemd_name)
+        last_check_failed_time = self._status_get(deploy.systemd_name)
         if not healthcheck_result.result.get("results"):
             healthcheck_result.result["results"] = results
         if failed_checks:
             if (not last_check_failed_time) or (datetime.now() - last_check_failed_time > timedelta(minutes=10)):
-                self._check_statuses[deploy.systemd_name] = datetime.now()
+                self._status_set(deploy.systemd_name, datetime.now())
                 event_bus.emit(EVENT_DEPLOY_HEALTHCHECK_BAD, deploy, healthcheck_result)
         elif last_check_failed_time:
-            self._check_statuses.pop(deploy.systemd_name, None)
+            self._status_pop(deploy.systemd_name)
             event_bus.emit(EVENT_DEPLOY_HEALTHCHECK_FIXED, deploy, healthcheck_result)
 
         normal_checks = [x for x in results if not (is_warning(x) or is_failed(x))]
@@ -280,14 +322,25 @@ class HealthcheckUseCase:
             filter = Deploy(env="prod")
         deploys = self.list_deploys_uc.find(filter=filter, with_machines=True, with_healthcheck=True).deploys
         disabled_deploys = self.healthcheck_repo.get_disabled_deploys()
+        due = []
         for deploy in deploys:
-            if deploy.name and (deploy.systemd_name not in disabled_deploys):
-                if ((':/healthcheck' in deploy.internal_url) or (
-                        rules["ignore_dev_deploys"] and ((deploy.env or "") != "prod"))):
-                    continue
-                healthcheck_result = self._check_deploy_health(deploy)
-                self._process_healthcheck(deploy, healthcheck_result)
-                self.healthcheck_repo.save(healthcheck_result)
+            if not deploy.name or deploy.systemd_name in disabled_deploys:
+                continue
+            if ((':/healthcheck' in (deploy.internal_url or "")) or (
+                    rules["ignore_dev_deploys"] and ((deploy.env or "") != "prod"))):
+                continue
+            due.append(deploy)
+        if due:
+            list(self._deploy_pool.map(self._check_one_deploy, due))
+
+    def _check_one_deploy(self, deploy: Deploy):
+        try:
+            healthcheck_result = self._check_deploy_health(deploy)
+            self._process_healthcheck(deploy, healthcheck_result)
+            self.healthcheck_repo.save(healthcheck_result)
+        except BaseException:
+            traceback.print_exc()
+            _rollback_db()
 
     def _check_machines_hc(self):
         _rollback_db()
@@ -310,20 +363,20 @@ class HealthcheckUseCase:
             if rules["ignore_dev_machines"] and ((machine.env or "") != "prod"):
                 continue
 
-            last_check_failed_time = self._check_statuses.get(machine_ip)
+            last_check_failed_time = self._status_get(machine_ip)
             if bad_health_symptoms:
                 if (not last_check_failed_time) or (datetime.now() - last_check_failed_time > timedelta(minutes=10)):
-                    self._check_statuses[machine_ip] = datetime.now()
+                    self._status_set(machine_ip, datetime.now())
                     event_bus.emit(EVENT_MACHINE_HEALTHCHECK_BAD, bad_health_symptoms, machine)
             elif last_check_failed_time:
-                self._check_statuses.pop(machine_ip, None)
+                self._status_pop(machine_ip)
                 event_bus.emit(EVENT_MACHINE_HEALTHCHECK_FIXED, machine)
             else:
                 event_bus.emit(EVENT_MACHINE_HEALTHCHECK_UPDATED, machine)
 
     @retry(wait_fixed=100, stop_max_attempt_number=5)
     def _request_deploy_healthcheck(self, deploy: Deploy):
-        return self._session.get(url=f"{deploy.internal_url}/healthcheck", timeout=30)
+        return self._deploy_http().get(url=f"{deploy.internal_url}/healthcheck", timeout=30)
 
     def _process_specific_health_checks(self, deploy: Deploy, results: list[dict]):
         self._process_outcoming_requests_stats(deploy, results)
@@ -527,14 +580,14 @@ class HealthcheckUseCase:
             has_problem = has_problem_checker(data)
             checker = f"{check_name}_warning"
             if has_problem:
-                self._check_statuses[key] = datetime.now()
+                self._status_set(key, datetime.now())
                 results.append({
                     "checker": checker,
                     "passed": False,
                     "output": f"warning:{get_problem_desc(data)}",
                 })
             else:
-                self._check_statuses.pop(key, None)
+                self._status_pop(key)
                 results.append({
                     "checker": checker,
                     "passed": True,
