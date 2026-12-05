@@ -42,7 +42,6 @@ def _step_row(row: ChecklistStepM) -> dict:
         "action": row.action or "",
         "kind": row.kind or "calendar",
         "expected_at": row.expected_at or "",
-        "tolerance_min": int(row.tolerance_min or 0),
         "gap_hours": None if row.gap_hours is None else float(row.gap_hours),
         "schedule": row.schedule or "",
         "due_weekday": int(row.due_weekday or 0),
@@ -182,15 +181,11 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
             gap_hours = None if gap is None or gap == "" else float(gap)
         except (TypeError, ValueError):
             gap_hours = None
-        try:
-            tolerance = int(step.get("tolerance_min") or 0)
-        except (TypeError, ValueError):
-            tolerance = 0
         payload = {
             "action": str(step.get("action") or ""),
             "kind": str(step.get("kind") or "calendar"),
             "expected_at": str(step.get("expected_at") or ""),
-            "tolerance_min": tolerance,
+            "tolerance_min": 0,
             "gap_hours": gap_hours,
             "schedule": str(step.get("schedule") or ""),
             "due_weekday": _num(step.get("due_weekday"), 0),

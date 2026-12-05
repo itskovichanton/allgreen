@@ -12,7 +12,7 @@ const {
     fetchProjects,
     fetchChecklistHistory,
 } = useProjects()
-const { formatTimeAgo, formatDateTime } = useFormatTime()
+const { formatTimeAgo } = useFormatTime()
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -137,21 +137,13 @@ function expectedLabel(step: ChecklistStep): string {
     if (step.schedule === 'year') {
         when = `${MONTHS[(Number(step.due_month) || 1) - 1] || ''} ${step.due_day || 1} ${clock}`.trim()
     }
-    const tolerance = Number(step.tolerance_min || 0)
-    return tolerance > 0 ? `${when} ±${tolerance} min` : when
+    return when
 }
 
 function clockOf(value?: string | null): string {
     if (!value) return '—'
     const match = String(value).match(/T(\d{2}:\d{2}:\d{2})/)
     return match ? match[1] : '—'
-}
-
-function startedLabel(value?: string | null): string {
-    if (!value) return '—'
-    const date = new Date(value)
-    if (Number.isNaN(date.getTime())) return value
-    return formatDateTime(date)
 }
 
 function stepLabel(status: string): string {
@@ -237,7 +229,6 @@ function stepLabel(status: string): string {
                 <article v-for="card in selected.checklists" :key="card.id" class="card">
                     <header class="card-head">
                         <p class="card-title">{{ card.title }}</p>
-                        <span class="start">Start: {{ startedLabel(card.started_at) }}</span>
                     </header>
                     <div class="table-wrap">
                         <table>
@@ -255,7 +246,7 @@ function stepLabel(status: string): string {
                                     <td class="time">{{ clockOf(step.actual_at) }}</td>
                                     <td class="time">{{ expectedLabel(step) }}</td>
                                     <td>{{ step.action || step.name }}</td>
-                                    <td>{{ step.result || '—' }}</td>
+                                    <td><ChecklistResultCell :value="step.result" /></td>
                                     <td>
                                         <span class="pill" :class="`pill--${step.status}`">{{ stepLabel(step.status) }}</span>
                                     </td>
@@ -501,10 +492,6 @@ function stepLabel(status: string): string {
 }
 
 .card-head {
-    display: flex;
-    justify-content: space-between;
-    gap: 1rem;
-    align-items: baseline;
     margin-bottom: 0.75rem;
 }
 
@@ -535,11 +522,6 @@ function stepLabel(status: string): string {
 .pill--overdue {
     background: #fff4e5;
     color: #b86e00;
-}
-
-.start {
-    color: var(--gray);
-    font-size: 0.75rem;
 }
 
 .table-wrap {

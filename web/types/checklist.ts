@@ -4,7 +4,6 @@ export interface ChecklistStep {
     action: string
     kind: string
     expected_at?: string
-    tolerance_min?: number
     gap_hours?: number | null
     schedule?: string
     due_weekday?: number
