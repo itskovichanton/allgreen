@@ -38,6 +38,11 @@ printf '\n'
 printf 'Press Enter to accept a suggestion in brackets.\n'
 printf 'Nothing is written until you confirm the summary.\n'
 
+# curl | sh leaves stdin at EOF. Questions still come from the keyboard.
+if [ ! -t 0 ] && [ -r /dev/tty ]; then
+  exec < /dev/tty
+fi
+
 step "Check this machine"
 if [ "$(id -u)" -ne 0 ]; then
   note "This step needs root, so systemd can be installed."

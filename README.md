@@ -104,26 +104,14 @@ To be asked about existing containers again, delete the line `INSTALL_CHOICES_DO
 
 Do this on every Linux machine with systemd that will run deploys. The control-plane machine does not get an agent unless you also want to manage units there. macOS is not supported.
 
-The agent files are not inside the Docker images. On that machine:
+The agent files are not inside the Docker images. Download the installer and run it; it fetches only the agent, not this repository. Pass the control plane `ALLGREEN_PASSWORD`. The full question-by-question walkthrough is in [agent/README.md](agent/README.md).
 
 ```bash
-git clone --depth 1 https://github.com/itskovichanton/allgreen.git
-cd allgreen/agent
-sudo ./install.sh
+sudo ALLGREEN_PASSWORD='the control plane password' ALLGREEN_AGENT_REF=release_0.0.1 \
+  bash -c "$(curl -fsSL https://raw.githubusercontent.com/itskovichanton/allgreen/release_0.0.1/agent/install-agent.sh)"
 ```
 
-The installer downloads [shell2http](https://github.com/msoap/shell2http/releases) for this machine and puts it in `/usr/local/bin`. It also installs `curl` and `python3` when they are missing and apt, dnf, or yum is available.
-
-The installer asks four things. Press Enter to accept the suggestion.
-
-1. Directory for the files. The default is `/opt/allgreen-agent`.
-2. HTTP port. The default is `4001`. If the port is taken, it says so.
-3. The login is not a new password. serviceapi signs in as user `agent` with `ALLGREEN_PASSWORD`. On the control plane machine the installer reads that value from `/root/allgreen/.env`. On another machine pass the same value: `sudo ALLGREEN_PASSWORD=... ./install.sh`. An empty password stops the installer. A password invented here would make every agent call return 401.
-4. A yes/no summary. Nothing is written before you confirm.
-
-It copies the scripts, writes `/etc/allgreen/agent.env` (mode 600), installs the systemd unit, and starts `allgreen-agent`. The unit runs as root because it restarts units and containers.
-
-If the port is not 4001, run the SQL the installer prints against the `allgreen` database. The control plane calls `http://<machine ip>:<agent_port>/`. Port 4001 is already the default, so a machine that kept 4001 needs no SQL. Check the unit with `systemctl status allgreen-agent`.
+Use `master` in both places once this installer is on `master`. Press Enter to accept a suggestion. Nothing is written until the final confirmation. The installer downloads [shell2http](https://github.com/msoap/shell2http/releases), writes `/etc/allgreen/agent.env` (mode 600), and starts `allgreen-agent` as root. Port `4001` is the default. A different port must be saved on that machine in Settings.
 
 Reported units and containers are those whose names start with `allgreen__`.
 
