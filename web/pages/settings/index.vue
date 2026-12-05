@@ -10,6 +10,7 @@ type UserCard = {
     email: string
     role: string
     telegram_username: string
+    timezone?: string | null
     verified: boolean
     permissions: string[]
     service_roles: ServiceRole[]
@@ -33,6 +34,20 @@ const PERMISSIONS: { name: string; label: string }[] = [
 const { fetchAdmin } = useAdminApi()
 const { can, permissions, load: loadAccess, noteAvatar } = useAccess()
 const { userInfo } = useAuth()
+const {
+    preference: myTimezone,
+    resolved: resolvedTimezone,
+    options: baseTimezoneOptions,
+    browserTimezone,
+    save: saveMyTimezone,
+    applyFromMe: applyMyTimezone,
+} = useTimezone()
+
+function withTimezoneOption(current: string) {
+    const value = (current || '').trim()
+    if (!value || baseTimezoneOptions.some((item) => item.value === value)) return baseTimezoneOptions
+    return [...baseTimezoneOptions, { value, label: value }]
+}
 
 const tgToken = ref('')
 const tgHint = ref('')
@@ -71,12 +86,12 @@ const noteTab = ref<'email' | 'telegram' | ''>('')
 const integrationSaving = ref(false)
 const route = useRoute()
 const router = useRouter()
-const settingsTabs = ['email', 'telegram', 'users', 'machines', 'service', 'appearance'] as const
+const settingsTabs = ['appearance', 'email', 'telegram', 'users', 'machines', 'service'] as const
 type SettingsTab = typeof settingsTabs[number]
 
 function tabFromQuery(value: unknown): SettingsTab {
     const name = Array.isArray(value) ? value[0] : value
-    return settingsTabs.includes(name as SettingsTab) ? name as SettingsTab : 'email'
+    return settingsTabs.includes(name as SettingsTab) ? name as SettingsTab : 'appearance'
 }
 
 const tab = ref<SettingsTab>(tabFromQuery(route.query.tab))
@@ -127,9 +142,17 @@ const name = ref('')
 const email = ref('')
 const telegram = ref('')
 const role = ref('user')
+const userTimezone = ref('')
 const selectedPermissions = ref<string[]>([])
 const serviceRoles = ref<ServiceRole[]>([])
 const machineRoles = ref<MachineRole[]>([])
+const timezoneSaving = ref(false)
+const timezoneNote = ref('')
+const timezoneError = ref('')
+const appearanceTimezone = ref('')
+
+const timezoneOptions = computed(() => withTimezoneOption(appearanceTimezone.value || myTimezone.value || ''))
+const userTimezoneOptions = computed(() => withTimezoneOption(userTimezone.value))
 
 const canSetAvatar = computed(() => !!userId.value && (userInfo.value?.username === username.value || can('avatar_set_others')))
 
@@ -144,6 +167,7 @@ function blank() {
     email.value = ''
     telegram.value = ''
     role.value = 'user'
+    userTimezone.value = ''
     selectedPermissions.value = []
     serviceRoles.value = []
     machineRoles.value = []
@@ -158,6 +182,7 @@ function edit(user: UserCard) {
     email.value = user.email || ''
     telegram.value = user.telegram_username || ''
     role.value = user.role || 'user'
+    userTimezone.value = user.timezone || ''
     selectedPermissions.value = user.permissions.filter((item) => PERMISSIONS.some((row) => row.name === item))
     serviceRoles.value = user.service_roles.map((item) => ({ ...item }))
     machineRoles.value = user.machine_roles.map((item) => ({ ...item }))
@@ -237,10 +262,30 @@ function payload() {
         email: email.value.trim(),
         telegram_username: telegram.value.trim(),
         role: role.value.trim() || 'user',
+        timezone: userTimezone.value.trim(),
         permissions: selectedPermissions.value,
         // Sent back unchanged. The settings form no longer edits these, and an empty list would clear them.
         service_roles: serviceRoles.value.filter((item) => item.service_id && item.user_role.trim()),
         machine_roles: machineRoles.value.filter((item) => item.ip.trim() && item.user_role.trim()),
+    }
+}
+
+async function saveAppearanceTimezone() {
+    timezoneSaving.value = true
+    timezoneError.value = ''
+    timezoneNote.value = ''
+    try {
+        await saveMyTimezone(appearanceTimezone.value || null)
+        applyMyTimezone(myTimezone.value)
+        timezoneNote.value = 'Timezone saved.'
+        if (userInfo.value?.username && userId.value && username.value === userInfo.value.username) {
+            userTimezone.value = appearanceTimezone.value
+        }
+        await loadAccess()
+    } catch (err) {
+        timezoneError.value = err instanceof Error ? err.message : 'Could not save the timezone'
+    } finally {
+        timezoneSaving.value = false
     }
 }
 
@@ -271,6 +316,11 @@ async function save() {
         })
         const json = await response.json().catch(() => ({}))
         if (!response.ok || json?.error) throw new Error(json?.error?.message || 'Could not save the user')
+        if (userInfo.value?.username === username.value) {
+            applyMyTimezone(json?.result?.timezone)
+            appearanceTimezone.value = json?.result?.timezone || ''
+            await loadAccess()
+        }
         editing.value = false
         await reload()
     } catch (err) {
@@ -648,9 +698,14 @@ function onSettingsKey(event: KeyboardEvent) {
 }
 
 onMounted(() => {
+    appearanceTimezone.value = myTimezone.value || ''
     loadMachines()
     reload()
     window.addEventListener('keydown', onSettingsKey)
+})
+
+watch(myTimezone, (value) => {
+    appearanceTimezone.value = value || ''
 })
 
 onUnmounted(() => {
@@ -666,6 +721,10 @@ onUnmounted(() => {
 
         <div class="settings-shell">
             <nav class="settings-tabs" aria-label="Settings sections">
+                <button type="button" class="settings-tab" :class="{ 'settings-tab--current': tab === 'appearance' }" @click="openTab('appearance')">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/></svg>
+                    Appearance
+                </button>
                 <button type="button" class="settings-tab" :class="{ 'settings-tab--current': tab === 'email' }" @click="openTab('email')">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M4 7l8 6 8-6"/></svg>
                     Email
@@ -686,15 +745,48 @@ onUnmounted(() => {
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13a8 8 0 1 0 16 0"/><path d="M12 13V7"/><path d="M12 13l4 2"/></svg>
                     Health
                 </button>
-                <button type="button" class="settings-tab" :class="{ 'settings-tab--current': tab === 'appearance' }" @click="openTab('appearance')">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/></svg>
-                    Appearance
-                </button>
                 <button type="button" class="settings-close" @click="navigateTo('/')">Close</button>
             </nav>
 
             <div class="settings-pane">
-                <div v-if="tab === 'email'" class="settings-stack">
+                <div v-if="tab === 'appearance'" class="settings-stack">
+                    <h2>Appearance</h2>
+                    <p class="settings-note">Show or hide the page decorations. This choice is saved in this browser.</p>
+                    <label class="decor-toggle">
+                        <input v-model="topDecor" type="checkbox" />
+                        Top decoration
+                    </label>
+                    <label class="decor-toggle">
+                        <input v-model="bottomDecor" type="checkbox" />
+                        Bottom decoration
+                    </label>
+
+                    <h2 class="settings-subhead">Timezone</h2>
+                    <p class="settings-note">
+                        Clocks and checklist countdowns use this zone. Leave as browser default to follow this device
+                        ({{ browserTimezone() }}). Active zone: {{ resolvedTimezone }}.
+                    </p>
+                    <label>
+                        Your timezone
+                        <select v-model="appearanceTimezone">
+                            <option
+                                v-for="item in timezoneOptions"
+                                :key="item.value || 'auto'"
+                                :value="item.value"
+                            >
+                                {{ item.label }}
+                            </option>
+                        </select>
+                    </label>
+                    <p v-if="timezoneError" class="settings-error">{{ timezoneError }}</p>
+                    <p v-if="timezoneNote" class="settings-note">{{ timezoneNote }}</p>
+                    <div class="settings-actions">
+                        <button type="button" :disabled="timezoneSaving" @click="saveAppearanceTimezone">
+                            {{ timezoneSaving ? 'Saving…' : 'Save timezone' }}
+                        </button>
+                    </div>
+                </div>
+                <div v-else-if="tab === 'email'" class="settings-stack">
                     <p v-if="!can('user_cu')" class="settings-note">You need permission to edit mail settings.</p>
                     <template v-else>
                         <form class="settings-form" @submit.prevent="saveMail">
@@ -847,6 +939,18 @@ onUnmounted(() => {
                 <label>
                     Role
                     <input v-model="role" autocomplete="off" />
+                </label>
+                <label>
+                    Timezone
+                    <select v-model="userTimezone">
+                        <option
+                            v-for="item in userTimezoneOptions"
+                            :key="item.value || 'auto'"
+                            :value="item.value"
+                        >
+                            {{ item.label }}
+                        </option>
+                    </select>
                 </label>
 
                 <fieldset>
@@ -1024,18 +1128,6 @@ onUnmounted(() => {
                         </div>
                     </form>
                 </div>
-                <div v-else-if="tab === 'appearance'" class="settings-stack">
-                    <h2>Appearance</h2>
-                    <p class="settings-note">Show or hide the page decorations. This choice is saved in this browser.</p>
-                    <label class="decor-toggle">
-                        <input v-model="topDecor" type="checkbox" />
-                        Top decoration
-                    </label>
-                    <label class="decor-toggle">
-                        <input v-model="bottomDecor" type="checkbox" />
-                        Bottom decoration
-                    </label>
-                </div>
             </div>
         </div>
     </section>
@@ -1053,6 +1145,12 @@ onUnmounted(() => {
     align-items: center;
     gap: 0.55rem;
     font-size: 0.95rem;
+}
+
+.settings-subhead {
+    margin: 1.5rem 0 0.35rem;
+    font-size: 1.15rem;
+    font-weight: 400;
 }
 
 .settings-head h1 {
@@ -1126,6 +1224,20 @@ onUnmounted(() => {
 .settings-stack {
     display: grid;
     gap: 1rem;
+}
+
+.settings-stack label {
+    display: grid;
+    gap: 0.25rem;
+    font-size: 0.85rem;
+}
+
+.settings-stack select {
+    max-width: 28rem;
+    padding: 0.55rem 0.7rem;
+    border: 1px solid #e8e8ea;
+    border-radius: 10px;
+    font: inherit;
 }
 
 .settings-lead {

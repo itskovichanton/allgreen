@@ -12,16 +12,14 @@ const {
     fetchProjects,
     fetchChecklistHistory,
 } = useProjects()
-const { formatTimeAgo } = useFormatTime()
+const { formatTimeAgo, nowTick } = useFormatTime()
+const { resolved: timeZone } = useTimezone()
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 function today(): string {
-    const date = new Date()
-    const month = String(date.getMonth() + 1).padStart(2, '0')
-    const day = String(date.getDate()).padStart(2, '0')
-    return `${date.getFullYear()}-${month}-${day}`
+    return ymdInZone(new Date(), timeZone.value)
 }
 
 const day = ref('')
@@ -31,8 +29,6 @@ const historyGroups = ref<ServiceChecklists[]>([])
 const historyLoading = ref(false)
 const historyError = ref('')
 const foldedCards = ref<Record<string, boolean>>({})
-const nowTick = ref(Date.now())
-let tickTimer: ReturnType<typeof setInterval> | null = null
 
 const isToday = computed(() => day.value !== '' && day.value === today())
 const source = computed(() => (isToday.value ? checklists.value : historyGroups.value))
@@ -88,19 +84,21 @@ watchEffect(() => {
     headerChrome.statusText = headerStatusText.value
 })
 
+let trackedToday = ''
+
 onMounted(() => {
     day.value = today()
-    tickTimer = setInterval(() => {
-        nowTick.value = Date.now()
-    }, 1000)
+    trackedToday = day.value
+})
+
+watch(timeZone, () => {
+    const next = today()
+    if (!day.value || day.value === trackedToday) day.value = next
+    trackedToday = next
 })
 
 onUnmounted(() => {
     headerChrome.showStatus = false
-    if (tickTimer) {
-        clearInterval(tickTimer)
-        tickTimer = null
-    }
 })
 
 async function loadHistory(value: string) {
@@ -194,13 +192,13 @@ function expectedLabel(step: ChecklistStep): string {
 }
 
 function clockOf(value?: string | null): string {
-    if (!value) return '—'
-    const match = String(value).match(/T(\d{2}:\d{2}:\d{2})/)
-    return match ? match[1] : '—'
+    const date = parseApiDate(value)
+    if (!date) return '—'
+    return clockInZone(date, timeZone.value)
 }
 
 function daysInMonth(year: number, monthIndex: number): number {
-    return new Date(year, monthIndex + 1, 0).getDate()
+    return new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate()
 }
 
 function parseClock(value?: string): { hour: number, minute: number, second: number } | null {
@@ -213,29 +211,44 @@ function parseClock(value?: string): { hour: number, minute: number, second: num
     return { hour, minute, second }
 }
 
+function weekdayMondayBased(year: number, month: number, dayNum: number): number {
+    // 0 = Mon … 6 = Sun in the user's zone.
+    const noon = wallTimeInZone(year, month, dayNum, 12, 0, 0, timeZone.value)
+    const label = new Intl.DateTimeFormat('en-US', {
+        timeZone: timeZone.value,
+        weekday: 'short',
+    }).format(noon)
+    const order = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+    const index = order.indexOf(label)
+    return index >= 0 ? index : 0
+}
+
 function expectedDeadline(step: ChecklistStep, dayIso: string): Date | null {
     const clock = parseClock(step.expected_at)
     if (!clock || !dayIso) return null
     const [year, month, dayNum] = dayIso.split('-').map(Number)
     if (![year, month, dayNum].every((n) => Number.isFinite(n))) return null
+    const zone = timeZone.value
     const schedule = step.schedule || 'day'
     if (schedule === 'week') {
-        const base = new Date(year, month - 1, dayNum)
-        const mondayOffset = (base.getDay() + 6) % 7
-        const target = new Date(year, month - 1, dayNum - mondayOffset + (Number(step.due_weekday) || 0))
-        target.setHours(clock.hour, clock.minute, clock.second, 0)
-        return target
+        const mondayOffset = weekdayMondayBased(year, month, dayNum)
+        const shift = (Number(step.due_weekday) || 0) - mondayOffset
+        const anchor = wallTimeInZone(year, month, dayNum, 12, 0, 0, zone)
+        const target = new Date(anchor.getTime() + shift * 86400000)
+        const ymd = ymdInZone(target, zone)
+        const [ty, tm, td] = ymd.split('-').map(Number)
+        return wallTimeInZone(ty, tm, td, clock.hour, clock.minute, clock.second, zone)
     }
     if (schedule === 'month') {
         const dom = Math.min(Math.max(Number(step.due_day) || 1, 1), daysInMonth(year, month - 1))
-        return new Date(year, month - 1, dom, clock.hour, clock.minute, clock.second)
+        return wallTimeInZone(year, month, dom, clock.hour, clock.minute, clock.second, zone)
     }
     if (schedule === 'year') {
         const monthIndex = Math.min(Math.max((Number(step.due_month) || 1) - 1, 0), 11)
         const dom = Math.min(Math.max(Number(step.due_day) || 1, 1), daysInMonth(year, monthIndex))
-        return new Date(year, monthIndex, dom, clock.hour, clock.minute, clock.second)
+        return wallTimeInZone(year, monthIndex + 1, dom, clock.hour, clock.minute, clock.second, zone)
     }
-    return new Date(year, month - 1, dayNum, clock.hour, clock.minute, clock.second)
+    return wallTimeInZone(year, month, dayNum, clock.hour, clock.minute, clock.second, zone)
 }
 
 function formatRemaining(ms: number): string {

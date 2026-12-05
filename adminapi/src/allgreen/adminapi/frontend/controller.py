@@ -149,6 +149,10 @@ class Controller:
         return await self.action_runner.run(self.manage_users_uc.me,
                                             call={"session": caller.session}, unbox_call=True)
 
+    async def update_my_timezone(self, caller: Caller, body: dict):
+        return await self.action_runner.run(self.manage_users_uc.update_my_timezone,
+                                            call={"session": caller.session, "body": body}, unbox_call=True)
+
     async def user_catalog(self, caller: Caller):
         return await self.action_runner.run(self.manage_users_uc.catalog,
                                             call={"session": caller.session}, unbox_call=True)

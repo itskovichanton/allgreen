@@ -14,7 +14,7 @@ const props = withDefaults(defineProps<{
 })
 
 const { logout } = useAuth()
-const { can, canSettings, accountId, hasAvatar } = useAccess()
+const { can, accountId, hasAvatar } = useAccess()
 const route = useRoute()
 const infoSectionActive = computed(() => route.path === '/service-info' || route.path.startsWith('/service-info/'))
 const machinesSectionActive = computed(() => route.path === '/machines' || route.path.startsWith('/machines/'))
@@ -82,8 +82,8 @@ onUnmounted(() => {
                     </div>
                     <div v-show="userMenuOpen" class="user-dropdown">
                         <NuxtLink
-                            v-if="canSettings && !onSettings"
-                            to="/settings"
+                            v-if="!onSettings"
+                            to="/settings?tab=appearance"
                             class="user-dropdown-item"
                             @click="closeUserMenu"
                         >

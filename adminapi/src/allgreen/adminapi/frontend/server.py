@@ -228,6 +228,11 @@ class Server:
         async def user_me(request: Request):
             return self.presenter.present(await self.controller.me(self.caller(request)))
 
+        @self.fast_api.post("/user/me/timezone")
+        async def user_me_timezone(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.update_my_timezone(self.caller(request), body))
+
         @self.fast_api.get("/user/catalog")
         async def user_catalog(request: Request):
             return self.presenter.present(await self.controller.user_catalog(self.caller(request)))

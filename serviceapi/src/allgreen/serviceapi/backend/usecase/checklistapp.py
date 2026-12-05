@@ -13,6 +13,7 @@ from src.allgreen.apis.alerts.alerts import Alerts, Alert
 
 from src.allgreen.serviceapi.backend.apis.paas import PaaS
 from src.allgreen.serviceapi.backend.repo.checklist_history import ChecklistHistoryRepo
+from src.allgreen.serviceapi.backend.utc import iso_z, utc_now
 from src.allgreen.serviceapi.backend.entity.common import Machine, MachineInfo, MemoryVolume, HealthcheckResult, Deploy
 from src.allgreen.serviceapi.backend.usecase.list_deploys import ListDeploysUseCase
 from src.allgreen.serviceapi.common.events import EVENT_MACHINE_HEALTHCHECK_BAD, \
@@ -72,6 +73,12 @@ def _get_machine_msg(machine: Machine):
 
 def warn(msg):
     return f"warning:{str(msg)}"
+
+
+def _as_utc(value: datetime.datetime) -> datetime.datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=datetime.timezone.utc)
+    return value.astimezone(datetime.timezone.utc)
 
 
 @dataclass
@@ -148,6 +155,7 @@ class CheckListAppBackendUseCase:
         return {
             "items": items,
             "checklists": self._with_service_descriptions(self.checklist_history.for_day(datetime.date.today())),
+            "now": iso_z(utc_now()),
         }
 
     def history(self, auth=None) -> list[dict]:
@@ -209,18 +217,18 @@ class CheckListAppBackendUseCase:
 
     def _push(self, a: Item):
 
-        now = datetime.datetime.now()
+        now = datetime.datetime.now(datetime.timezone.utc)
         for x, y in self._items.items():
-            if y.ttl and now - y.createdAt > y.ttl:
+            if y.ttl and y.createdAt and now - _as_utc(y.createdAt) > y.ttl:
                 self._items.pop(x, None)
 
         a.name = a.name.upper()
         if not isinstance(a, int):
             a.id = hash(a.id)
-        now = datetime.datetime.now()
+        now = datetime.datetime.now(datetime.timezone.utc)
         if not a.createdAt:
             a.createdAt = now
-        from_last_updated_at = now - (a.updatedAt or now)
+        from_last_updated_at = now - _as_utc(a.updatedAt or now)
         old = self._items.get(a.id)
         a.updatedAt = now
         self._items[a.id] = a

@@ -7,6 +7,7 @@ from src.mybootstrap_ioc_itskovichanton.ioc import bean
 
 from src.allgreen.serviceapi.backend.repo.db import DB
 from src.allgreen.serviceapi.backend.repo.schema import ChecklistRunM, ChecklistStepM
+from src.allgreen.serviceapi.backend.utc import as_utc_naive, iso_z, utc_now
 
 
 class ChecklistHistoryRepo(Protocol):
@@ -16,24 +17,6 @@ class ChecklistHistoryRepo(Protocol):
 
     def for_day(self, day: datetime.date) -> list[dict]:
         ...
-
-
-def _as_dt(value):
-    if value is None or value == "":
-        return None
-    if isinstance(value, datetime.datetime):
-        return value.replace(tzinfo=None) if value.tzinfo else value
-    try:
-        parsed = datetime.datetime.fromisoformat(str(value))
-    except ValueError:
-        return None
-    return parsed.replace(tzinfo=None) if parsed.tzinfo else parsed
-
-
-def _iso(value: datetime.datetime | None) -> str | None:
-    if value is None:
-        return None
-    return value.replace(microsecond=0).isoformat()
 
 
 def _step_row(row: ChecklistStepM) -> dict:
@@ -47,7 +30,7 @@ def _step_row(row: ChecklistStepM) -> dict:
         "due_weekday": int(row.due_weekday or 0),
         "due_day": int(row.due_day or 1),
         "due_month": int(row.due_month or 1),
-        "actual_at": _iso(row.actual_at),
+        "actual_at": iso_z(row.actual_at),
         "result": row.result or "",
         "status": row.status,
         "sort": int(row.sort or 0),
@@ -63,7 +46,7 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
         if not service_name or not isinstance(checklists, list):
             return
         display_name = (display_name or service_name).strip() or service_name
-        now = datetime.datetime.now()
+        now = utc_now()
         database = self.db.get()
         with database.atomic():
             self._replace(service_name, display_name, checklists, day, now)
@@ -89,7 +72,7 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
                 "id": run.checklist,
                 "title": run.title or "Checklist",
                 "status": run.status or "waiting",
-                "started_at": _iso(run.started_at),
+                "started_at": iso_z(run.started_at),
                 "steps": [_step_row(row) for row in members],
             })
         result = list(services.values())
@@ -124,7 +107,7 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
     def _upsert_run(self, service_name, display_name, checklist_id, card, day, now):
         title = str(card.get("title") or "Checklist")
         status = str(card.get("status") or "waiting")
-        started = _as_dt(card.get("started_at"))
+        started = as_utc_naive(card.get("started_at"))
         updated = (
             ChecklistRunM
             .update(
@@ -191,7 +174,7 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
             "due_weekday": _num(step.get("due_weekday"), 0),
             "due_day": _num(step.get("due_day"), 1),
             "due_month": _num(step.get("due_month"), 1),
-            "actual_at": _as_dt(step.get("actual_at")),
+            "actual_at": as_utc_naive(step.get("actual_at")),
             "result": str(step.get("result") or ""),
             "status": str(step.get("status") or "waiting"),
             "sort": _num(step.get("sort"), index),

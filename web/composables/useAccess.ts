@@ -20,6 +20,7 @@ const EVERY_UI_PERMISSION = [
 export function useAccess() {
     const { fetchAdmin } = useAdminApi()
     const { isAuthenticated } = useAuth()
+    const { applyFromMe: applyTimezone } = useTimezone()
 
     function can(name: string) {
         return permissions.value.includes(name)
@@ -33,6 +34,7 @@ export function useAccess() {
             accountId.value = null
             hasAvatar.value = false
             loaded.value = false
+            applyTimezone(null)
             return
         }
         try {
@@ -42,12 +44,14 @@ export function useAccess() {
                 permissions.value = [...EVERY_UI_PERMISSION]
                 accountId.value = null
                 hasAvatar.value = false
+                applyTimezone(null)
             } else {
                 const names = json?.result?.permissions
                 permissions.value = Array.isArray(names) ? names : []
                 const id = json?.result?.id
                 accountId.value = typeof id === 'number' ? id : null
                 hasAvatar.value = json?.result?.has_avatar === true
+                applyTimezone(json?.result?.timezone)
             }
         } catch {
             permissions.value = []

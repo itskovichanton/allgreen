@@ -211,6 +211,7 @@ export function useProjects() {
                     return
                 }
                 const payload = json?.result
+                noteServerNow(payload?.now)
                 const rawItems = Array.isArray(payload) ? payload : (payload?.items || [])
                 const data: Project[] = expandHealthcheckItems(rawItems)
                 const groups: ServiceChecklists[] = Array.isArray(payload) ? [] : (payload?.checklists || [])

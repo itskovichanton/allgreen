@@ -5,6 +5,8 @@ const { load: loadAccess, can, loaded: accessLoaded } = useAccess()
 const headerChrome = useHeaderChrome()
 const { topDecor, bottomDecor } = useAppearance()
 const { startProjectsWatch, stopProjectsWatch } = useProjects()
+const { startTickInterval } = useFormatTime()
+startTickInterval()
 
 watch(isAuthenticated, (authenticated) => {
     if (authenticated) loadAccess()

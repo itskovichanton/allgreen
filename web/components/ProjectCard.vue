@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Project } from '~/types/project'
 import { translateField } from '~/utils/fieldLabels'
+import { parseApiDate } from '~/utils/zonedTime'
 import { JsonViewer } from 'vue3-json-viewer'
 import 'vue3-json-viewer/dist/vue3-json-viewer.css'
 
@@ -20,7 +21,7 @@ function toggleExpanded(e: Event) {
     expanded.value = !expanded.value
 }
 
-const { formatTimeAgo } = useFormatTime()
+const { formatServerTimeAgo } = useFormatTime()
 
 type MessageSegment = { type: 'text'; value: string } | { type: 'json'; value: object }
 
@@ -353,11 +354,11 @@ function formatTableCell(cell: unknown): unknown {
     return cell
 }
 
-/** "just now" / "Ns ago" / "Nm ago" / "Nh ago" from ISO string */
+/** "just now" / "Ns ago" / "Nm ago" / "Nh ago" from an API timestamp (naive = UTC). */
 function timeAgo(iso: string): string {
-    const d = new Date(iso)
-    if (Number.isNaN(d.getTime())) return '—'
-    return formatTimeAgo(d)
+    const d = parseApiDate(iso)
+    if (!d) return '—'
+    return formatServerTimeAgo(d)
 }
 </script>
 
