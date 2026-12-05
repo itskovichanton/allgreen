@@ -8,7 +8,15 @@ from src.mybootstrap_core_itskovichanton.logger import LoggerService
 from src.mybootstrap_core_itskovichanton.utils import singleton
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
 
-from src.allgreen.serviceapi.backend.repo.schema import HealthcheckM, MachineHealthcheckM, MachineM, RuntimeSettingM, database
+from src.allgreen.serviceapi.backend.repo.schema import (
+    ChecklistRunM,
+    ChecklistStepM,
+    HealthcheckM,
+    MachineHealthcheckM,
+    MachineM,
+    RuntimeSettingM,
+    database,
+)
 
 
 class DB(Protocol):
@@ -43,7 +51,10 @@ class DBImpl(DB):
         )
         install_peewee_sql_log(database, self.logger_service)
         _connect(database)
-        database.create_tables([MachineM, HealthcheckM, MachineHealthcheckM, RuntimeSettingM], safe=True)
+        database.create_tables(
+            [MachineM, HealthcheckM, MachineHealthcheckM, RuntimeSettingM, ChecklistRunM, ChecklistStepM],
+            safe=True,
+        )
 
     @singleton()
     def get(self) -> PostgresqlDatabase:

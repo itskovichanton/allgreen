@@ -42,6 +42,45 @@ class MachineHealthcheckM(BaseModel):
         table_name = 'machine_healthcheck'
 
 
+class ChecklistRunM(BaseModel):
+    service_name = TextField()
+    display_name = TextField()
+    checklist = TextField()
+    day = DateField()
+    title = TextField()
+    status = CharField()
+    started_at = DateTimeField(null=True)
+    updated_at = DateTimeField()
+
+    class Meta:
+        table_name = 'checklist_run'
+        primary_key = CompositeKey('service_name', 'checklist', 'day')
+
+
+class ChecklistStepM(BaseModel):
+    service_name = TextField()
+    checklist = TextField()
+    day = DateField()
+    step_name = TextField()
+    action = TextField(default='')
+    kind = CharField(default='calendar')
+    expected_at = CharField(default='')
+    tolerance_min = IntegerField(default=0)
+    gap_hours = DoubleField(null=True)
+    schedule = CharField(default='')
+    due_weekday = IntegerField(default=0)
+    due_day = IntegerField(default=1)
+    due_month = IntegerField(default=1)
+    actual_at = DateTimeField(null=True)
+    result = TextField(default='')
+    status = CharField()
+    sort = IntegerField(default=0)
+
+    class Meta:
+        table_name = 'checklist_step'
+        primary_key = CompositeKey('service_name', 'checklist', 'day', 'step_name')
+
+
 class RuntimeSettingM(BaseModel):
     key = CharField(primary_key=True)
     value = TextField()

@@ -8,10 +8,11 @@ from fastcore.parallel import threaded
 from src.allgreen.jwt import JWT
 from src.mybootstrap_core_itskovichanton.utils import trim_string, md5, trim_string_in_middle
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
-from src.mybootstrap_mvc_itskovichanton.exceptions import CoreException, ERR_REASON_ACCESS_DENIED
+from src.mybootstrap_mvc_itskovichanton.exceptions import CoreException, ERR_REASON_ACCESS_DENIED, ERR_REASON_VALIDATION
 from src.allgreen.apis.alerts.alerts import Alerts, Alert
 
 from src.allgreen.serviceapi.backend.apis.paas import PaaS
+from src.allgreen.serviceapi.backend.repo.checklist_history import ChecklistHistoryRepo
 from src.allgreen.serviceapi.backend.entity.common import Machine, MachineInfo, MemoryVolume, HealthcheckResult, Deploy
 from src.allgreen.serviceapi.backend.usecase.list_deploys import ListDeploysUseCase
 from src.allgreen.serviceapi.common.events import EVENT_MACHINE_HEALTHCHECK_BAD, \
@@ -131,11 +132,12 @@ class CheckListAppBackendUseCase:
     jwt: JWT
     alerts: Alerts
     list_deploys_uc: ListDeploysUseCase
+    checklist_history: ChecklistHistoryRepo
 
     def login(self, kwargs):
         return self.paas_admin.login(**kwargs)
 
-    def get_list(self, auth=None) -> list[Item]:
+    def get_list(self, auth=None) -> dict:
         errors_only = False
         if isinstance(auth, dict):
             errors_only = bool(auth.get("errors_only"))
@@ -143,7 +145,19 @@ class CheckListAppBackendUseCase:
         items = list(self._items.values())
         if errors_only:
             items = [item for item in items if item.hasError]
-        return items
+        return {
+            "items": items,
+            "checklists": self.checklist_history.for_day(datetime.date.today()),
+        }
+
+    def history(self, auth=None) -> list[dict]:
+        self._validate_auth(auth)
+        raw = auth.get("day") if isinstance(auth, dict) else None
+        try:
+            day = datetime.date.fromisoformat(str(raw or ""))
+        except ValueError:
+            raise CoreException(message="Day must be YYYY-MM-DD", reason=ERR_REASON_VALIDATION) from None
+        return self.checklist_history.for_day(day)
 
     def _validate_auth(self, auth):
         header = auth.get("auth") if isinstance(auth, dict) else auth
@@ -221,6 +235,8 @@ class CheckListAppBackendUseCase:
     def _on_deploy_healthcheck_warning(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
         for w in healthcheck_result.get_warnings():
             checker: str = w['checker']
+            if checker == "_important_moments":
+                continue
             output = w['output']
             output = output[output.index("warning:") + 8:].strip()
             if output and output != 'ok':
@@ -228,6 +244,8 @@ class CheckListAppBackendUseCase:
 
     def _on_healthcheck_normal(self, deploy: Deploy, data: dict):
         checker: str = data['checker']
+        if checker == "_important_moments":
+            return
         output = data['output']
         if (output and output not in ('healthcheck is not supported', 'db responded successfully',
                                       'db is not configured', 'null', 'warning:ok') and

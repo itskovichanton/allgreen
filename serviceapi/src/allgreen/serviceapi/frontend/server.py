@@ -93,6 +93,16 @@ class Server:
                 ),
             )
 
+        @self.fast_api.get("/checklistapp/history")
+        async def checklist_history(request: Request, day: str):
+            return self.presenter.present(
+                await self.controller.checklist_history(
+                    caller=get_caller_from_request(request),
+                    auth=request.headers.get("Authorization"),
+                    day=day,
+                ),
+            )
+
         @self.fast_api.post("/user/auth_with_pin")
         async def login_with_pin(request: Request, username: str = Body(...), pin: str = Body(...)):
             return self.presenter.present(

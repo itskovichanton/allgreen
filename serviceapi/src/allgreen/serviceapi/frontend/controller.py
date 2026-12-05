@@ -56,6 +56,12 @@ class Controller:
             call={"auth": auth, "errors_only": errors_only},
         )
 
+    async def checklist_history(self, caller: Caller, auth: str, day: str):
+        return await self.action_runner.run(
+            self.checklist_app_uc.history,
+            call={"auth": auth, "day": day},
+        )
+
     async def auth_with_pin(self, caller: Caller, **kwargs):
         return await self.action_runner.run(self.checklist_app_uc.login, call=kwargs)
 

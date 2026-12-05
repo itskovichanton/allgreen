@@ -1,4 +1,5 @@
 import type { Project, ProjectId, ChangeHistoryEntry } from '~/types/project'
+import type { ServiceChecklists } from '~/types/checklist'
 import { expandHealthcheckItems } from '~/utils/expandHealthcheck'
 
 function detectBrowserName(): string {
@@ -34,6 +35,7 @@ function describeProjectChange(prev: Project | undefined, next: Project): string
 }
 
 const projects = ref<Project[]>([])
+const checklists = ref<ServiceChecklists[]>([])
 const isLoading = ref(false)
 const lastUpdateTime = ref<Date | null>(null)
 const hasLoadError = ref(false)
@@ -51,6 +53,31 @@ let removeVisibilityListener: (() => void) | null = null
 let fetchProjectsImpl: (() => Promise<void>) | null = null
 let watchGeneration = 0
 let watchStarting = false
+const checklistOverdue = new Set<string>()
+let checklistOverdueReady = false
+
+function checklistOverdueKeys(groups: ServiceChecklists[]): string[] {
+    const keys: string[] = []
+    for (const group of groups) {
+        for (const card of group.checklists || []) {
+            for (const step of card.steps || []) {
+                if (step.status === 'overdue') keys.push(`${group.service_name}:${card.id}:${step.name}`)
+            }
+        }
+    }
+    return keys
+}
+
+function noteChecklistOverdue(groups: ServiceChecklists[], sound: boolean, alreadyPlayed: boolean) {
+    const next = checklistOverdueKeys(groups)
+    const fresh = checklistOverdueReady && next.some((key) => !checklistOverdue.has(key))
+    checklistOverdue.clear()
+    for (const key of next) checklistOverdue.add(key)
+    checklistOverdueReady = true
+    if (!fresh || !sound || alreadyPlayed) return
+    const audio = new Audio('/sound/notification.mp3')
+    void audio.play().catch(() => {})
+}
 
 const sortedProjects = computed(() => {
     return [...projects.value].sort((a, b) => {
@@ -78,6 +105,9 @@ function hasChanged(prev: Project | undefined, next: Project): boolean {
 
 function resetProjectsState() {
     projects.value = []
+    checklists.value = []
+    checklistOverdue.clear()
+    checklistOverdueReady = false
     updatedIds.value = new Set()
     changeHistory.value = new Map()
     lastUpdateTime.value = null
@@ -180,18 +210,23 @@ export function useProjects() {
                     if (isFirstLoad) isLoading.value = false
                     return
                 }
-                const data: Project[] = expandHealthcheckItems(json?.result || [])
+                const payload = json?.result
+                const rawItems = Array.isArray(payload) ? payload : (payload?.items || [])
+                const data: Project[] = expandHealthcheckItems(rawItems)
+                const groups: ServiceChecklists[] = Array.isArray(payload) ? [] : (payload?.checklists || [])
                 const filterChanged = loadedErrorsOnly !== errorsOnly
                 loadedErrorsOnly = errorsOnly
                 const oldProjects = projects.value
 
                 lastUpdateTime.value = new Date()
+                checklists.value = groups
                 if (wasInError) {
                     const audio = new Audio('/sound/recover.mp3')
                     await audio.play().catch(() => {})
                 }
                 if (isFirstLoad || filterChanged) {
                     projects.value = data
+                    noteChecklistOverdue(groups, false, true)
                 } else {
                     const oldMap = new Map(oldProjects.map((p) => [p.id, p]))
                     const result: Project[] = []
@@ -211,7 +246,9 @@ export function useProjects() {
                         result.length === oldProjects.length &&
                         result.every((p, i) => p === oldProjects[i])
 
-                    if (!sameAsBefore) {
+                    if (sameAsBefore) {
+                        noteChecklistOverdue(groups, soundAlertsEnabled.value, false)
+                    } else {
                         const notices: string[] = []
                         const newErrorProjects: Project[] = []
                         for (const id of changed) {
@@ -234,10 +271,12 @@ export function useProjects() {
                         if (notices.length > 0) void notifyServiceHealthChange(notices)
 
                         const hasNewErrors = newErrorProjects.length > 0
+                        let playedSound = false
                         if (hasNewErrors || oldMap.size !== data.length) {
                             if (soundAlertsEnabled.value) {
                                 const audio = new Audio('/sound/notification.mp3')
                                 await audio.play().catch(() => {})
+                                playedSound = true
                             }
                             if (hasNewErrors) {
                                 for (const p of newErrorProjects) {
@@ -245,6 +284,7 @@ export function useProjects() {
                                 }
                             }
                         }
+                        noteChecklistOverdue(groups, soundAlertsEnabled.value, playedSound)
 
                         const prevMap = new Map(changeHistory.value)
                         for (const id of changed) {
@@ -281,6 +321,22 @@ export function useProjects() {
 
     async function fetchProjects() {
         if (fetchProjectsImpl) await fetchProjectsImpl()
+    }
+
+    async function fetchChecklistHistory(day: string): Promise<ServiceChecklists[]> {
+        const headers: HeadersInit = {
+            ...(token.value ? { Authorization: `Bearer ${token.value}` } : {}),
+            'X-User-Agent': clientUserAgentTag(),
+        }
+        const response = await fetchWithFailover(
+            `/checklistapp/history?day=${encodeURIComponent(day)}`,
+            { cache: 'no-store', headers },
+        )
+        const json = await response.json().catch(() => ({}))
+        if (!response.ok || json?.error) {
+            throw new Error(json?.error?.message || `Error ${response.status}`)
+        }
+        return Array.isArray(json?.result) ? json.result : []
     }
 
     function startProjectsWatch() {
@@ -330,6 +386,7 @@ export function useProjects() {
 
     return {
         projects,
+        checklists,
         isLoading,
         lastUpdateTime,
         hasLoadError,
@@ -343,6 +400,7 @@ export function useProjects() {
         setBrowserNotificationsEnabled,
         getHistory,
         fetchProjects,
+        fetchChecklistHistory,
         startProjectsWatch,
         stopProjectsWatch,
     }

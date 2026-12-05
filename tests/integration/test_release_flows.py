@@ -22,8 +22,9 @@ def test_wrong_pin_is_rejected_and_the_real_one_opens_a_session(api):
 
 
 def test_health_checks_are_readable(api):
-    items = api.service("GET", "/checklistapp/get_items")
-    assert isinstance(items, list)
+    payload = api.service("GET", "/checklistapp/get_items")
+    assert isinstance(payload["items"], list)
+    assert isinstance(payload["checklists"], list)
 
 
 def test_global_health_limits_round_trip(api, cleanup):
