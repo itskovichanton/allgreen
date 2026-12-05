@@ -115,12 +115,11 @@ onUnmounted(() => {
 
 <style scoped>
 .result-cell {
-    display: inline-block;
-    max-width: 14rem;
+    display: block;
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    vertical-align: bottom;
 }
 
 .result-cell--long {

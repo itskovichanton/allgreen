@@ -30,6 +30,8 @@ const selectedName = ref('')
 const historyGroups = ref<ServiceChecklists[]>([])
 const historyLoading = ref(false)
 const historyError = ref('')
+const nowTick = ref(Date.now())
+let tickTimer: ReturnType<typeof setInterval> | null = null
 
 const isToday = computed(() => day.value !== '' && day.value === today())
 const source = computed(() => (isToday.value ? checklists.value : historyGroups.value))
@@ -76,10 +78,17 @@ watchEffect(() => {
 
 onMounted(() => {
     day.value = today()
+    tickTimer = setInterval(() => {
+        nowTick.value = Date.now()
+    }, 1000)
 })
 
 onUnmounted(() => {
     headerChrome.showStatus = false
+    if (tickTimer) {
+        clearInterval(tickTimer)
+        tickTimer = null
+    }
 })
 
 async function loadHistory(value: string) {
@@ -146,10 +155,64 @@ function clockOf(value?: string | null): string {
     return match ? match[1] : '—'
 }
 
-function stepLabel(status: string): string {
-    if (status === 'success') return 'Success'
-    if (status === 'overdue') return 'Overdue'
-    return 'Waiting'
+function daysInMonth(year: number, monthIndex: number): number {
+    return new Date(year, monthIndex + 1, 0).getDate()
+}
+
+function parseClock(value?: string): { hour: number, minute: number, second: number } | null {
+    const parts = String(value || '').split(':')
+    if (parts.length < 2) return null
+    const hour = Number(parts[0])
+    const minute = Number(parts[1])
+    const second = parts.length > 2 ? Number(parts[2]) : 0
+    if (![hour, minute, second].every((n) => Number.isFinite(n))) return null
+    return { hour, minute, second }
+}
+
+function expectedDeadline(step: ChecklistStep, dayIso: string): Date | null {
+    const clock = parseClock(step.expected_at)
+    if (!clock || !dayIso) return null
+    const [year, month, dayNum] = dayIso.split('-').map(Number)
+    if (![year, month, dayNum].every((n) => Number.isFinite(n))) return null
+    const schedule = step.schedule || 'day'
+    if (schedule === 'week') {
+        const base = new Date(year, month - 1, dayNum)
+        const mondayOffset = (base.getDay() + 6) % 7
+        const target = new Date(year, month - 1, dayNum - mondayOffset + (Number(step.due_weekday) || 0))
+        target.setHours(clock.hour, clock.minute, clock.second, 0)
+        return target
+    }
+    if (schedule === 'month') {
+        const dom = Math.min(Math.max(Number(step.due_day) || 1, 1), daysInMonth(year, month - 1))
+        return new Date(year, month - 1, dom, clock.hour, clock.minute, clock.second)
+    }
+    if (schedule === 'year') {
+        const monthIndex = Math.min(Math.max((Number(step.due_month) || 1) - 1, 0), 11)
+        const dom = Math.min(Math.max(Number(step.due_day) || 1, 1), daysInMonth(year, monthIndex))
+        return new Date(year, monthIndex, dom, clock.hour, clock.minute, clock.second)
+    }
+    return new Date(year, month - 1, dayNum, clock.hour, clock.minute, clock.second)
+}
+
+function formatRemaining(ms: number): string {
+    if (ms <= 0) return '0s'
+    const totalSec = Math.floor(ms / 1000)
+    const days = Math.floor(totalSec / 86400)
+    const hours = Math.floor((totalSec % 86400) / 3600)
+    const mins = Math.floor((totalSec % 3600) / 60)
+    const secs = totalSec % 60
+    if (days > 0) return hours > 0 ? `${days}d ${hours}h` : `${days}d`
+    if (hours > 0) return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`
+    if (mins > 0) return `${mins}m`
+    return `${secs}s`
+}
+
+function stepLabel(step: ChecklistStep): string {
+    if (step.status === 'success') return 'Success'
+    if (step.status === 'overdue') return 'Overdue'
+    const deadline = expectedDeadline(step, day.value || today())
+    if (!deadline) return '—'
+    return formatRemaining(deadline.getTime() - nowTick.value)
 }
 </script>
 
@@ -232,6 +295,13 @@ function stepLabel(status: string): string {
                     </header>
                     <div class="table-wrap">
                         <table>
+                            <colgroup>
+                                <col class="col-actual">
+                                <col class="col-expected">
+                                <col class="col-action">
+                                <col class="col-result">
+                                <col class="col-status">
+                            </colgroup>
                             <thead>
                                 <tr>
                                     <th>Actual</th>
@@ -245,10 +315,10 @@ function stepLabel(status: string): string {
                                 <tr v-for="step in card.steps" :key="step.name">
                                     <td class="time">{{ clockOf(step.actual_at) }}</td>
                                     <td class="time">{{ expectedLabel(step) }}</td>
-                                    <td>{{ step.action || step.name }}</td>
-                                    <td><ChecklistResultCell :value="step.result" /></td>
-                                    <td>
-                                        <span class="pill" :class="`pill--${step.status}`">{{ stepLabel(step.status) }}</span>
+                                    <td class="action">{{ step.action || step.name }}</td>
+                                    <td class="result"><ChecklistResultCell :value="step.result" /></td>
+                                    <td class="status">
+                                        <span class="pill" :class="`pill--${step.status}`">{{ stepLabel(step) }}</span>
                                     </td>
                                 </tr>
                                 <tr v-if="!card.steps.length">
@@ -530,8 +600,29 @@ function stepLabel(status: string): string {
 
 table {
     width: 100%;
+    table-layout: fixed;
     border-collapse: collapse;
     font-size: 0.875rem;
+}
+
+.col-actual {
+    width: 6.5rem;
+}
+
+.col-expected {
+    width: 7.5rem;
+}
+
+.col-action {
+    width: auto;
+}
+
+.col-result {
+    width: 9.5rem;
+}
+
+.col-status {
+    width: 5.75rem;
 }
 
 th {
@@ -552,6 +643,17 @@ td {
 .time {
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
+}
+
+.action,
+.result {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.status .pill {
+    max-width: 100%;
 }
 
 @media (max-width: 800px) {
