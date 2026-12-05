@@ -81,7 +81,25 @@ class TelegramBotClient(Protocol):
     def has_work_group(self) -> bool:
         ...
 
+    def work_chat_id(self) -> int | None:
+        ...
+
+    def set_work_group(self, chat_id, threads: dict | None):
+        ...
+
+    def work_threads(self) -> dict[str, int]:
+        ...
+
+    def category_of(self, thread_id) -> str | None:
+        ...
+
+    def stored_message(self, key: str):
+        ...
+
     def add_message_handler(self, handler):
+        ...
+
+    def add_status_handler(self, message_filter, handler):
         ...
 
     async def send_dm(self, chat_id: int, text: str):
@@ -136,17 +154,48 @@ class TelegramBotClientImpl(TelegramBotClient):
         self._logger = self.logger_service.get_file_logger("tgtg")
         token = (self.cfg.token or "").strip()
         if token and token != "change-me":
-            self.apply(token, self.cfg.work_group_chat_id)
+            self.apply(token, None, {})
 
-    def apply(self, token: str, chat_id):
+    def set_work_group(self, chat_id, threads: dict | None):
+        parsed_chat = int(chat_id) if str(chat_id or "").strip() else None
+        parsed = {}
+        for key, value in (threads or {}).items():
+            try:
+                parsed[str(key)] = int(value)
+            except (TypeError, ValueError):
+                continue
+        self.cfg.work_group_chat_id = parsed_chat
+        self.cfg.work_group_threads = parsed
+
+    def work_threads(self) -> dict[str, int]:
+        return dict(self.cfg.work_group_threads or {})
+
+    def category_of(self, thread_id) -> str | None:
+        if thread_id is None:
+            return None
+        try:
+            wanted = int(thread_id)
+        except (TypeError, ValueError):
+            return None
+        for name, bound in self.work_threads().items():
+            if bound == wanted:
+                return name
+        return None
+
+    def stored_message(self, key: str):
+        msg = self._msgs.get(str(key)) if key else None
+        if not msg:
+            return None
+        return msg.msg_id, msg.thread_id
+
+    def apply(self, token: str, chat_id=None, threads: dict | None = None):
         token = (token or "").strip()
         if not token or token == "change-me":
             return
-        parsed_chat = int(chat_id) if str(chat_id or "").strip() else None
-        if token == self._active_token and parsed_chat == self.cfg.work_group_chat_id and self._application is not None:
-            return
+        self.set_work_group(chat_id, threads)
         self.cfg.token = token
-        self.cfg.work_group_chat_id = parsed_chat
+        if token == self._active_token and self._application is not None:
+            return
         if self._loop is None:
             self._loop = asyncio.new_event_loop()
             self._start_polling()
@@ -295,6 +344,9 @@ class TelegramBotClientImpl(TelegramBotClient):
     def has_work_group(self) -> bool:
         return bool(self.cfg.work_group_chat_id)
 
+    def work_chat_id(self) -> int | None:
+        return self.cfg.work_group_chat_id
+
     def add_command_handler(self, command, handler, filters=None):
         def adder(app, command=command, handler=handler, filters=filters):
             app.add_handler(CommandHandler(command, handler, filters=filters))
@@ -304,6 +356,12 @@ class TelegramBotClientImpl(TelegramBotClient):
     def add_message_handler(self, handler):
         def adder(app, handler=handler):
             app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT, handler))
+
+        self._remember(adder)
+
+    def add_status_handler(self, message_filter, handler):
+        def adder(app, message_filter=message_filter, handler=handler):
+            app.add_handler(MessageHandler(message_filter, handler))
 
         self._remember(adder)
 

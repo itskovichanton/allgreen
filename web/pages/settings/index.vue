@@ -35,8 +35,14 @@ const { can, permissions, load: loadAccess, noteAvatar } = useAccess()
 const { userInfo } = useAuth()
 
 const tgToken = ref('')
-const tgChatId = ref('')
 const tgHint = ref('')
+const tgGroupId = ref('')
+const tgGroupTitle = ref('')
+const tgTopics = ref<{ category: string; title: string; thread_id: number }[]>([])
+const pairingCode = ref('')
+const pairingExpires = ref('')
+const pairingCommand = ref('')
+const tgBotUsername = ref('')
 const mailHost = ref('')
 const mailPort = ref('587')
 const mailUser = ref('')
@@ -88,6 +94,8 @@ type MachineCard = {
     env: string
     category: string
     agent_port: number
+    agent_username?: string
+    agent_password_set?: boolean
 }
 
 const users = ref<UserCard[]>([])
@@ -101,6 +109,9 @@ const machineDescription = ref('')
 const machineEnv = ref('')
 const machineCategory = ref('')
 const machinePort = ref('4001')
+const machineAgentUser = ref('')
+const machineAgentPassword = ref('')
+const machineClearAgentPassword = ref(false)
 const machineSaving = ref(false)
 const machineError = ref('')
 const avatarUploading = ref(false)
@@ -294,6 +305,9 @@ function blankMachine() {
     machineEnv.value = ''
     machineCategory.value = ''
     machinePort.value = '4001'
+    machineAgentUser.value = ''
+    machineAgentPassword.value = ''
+    machineClearAgentPassword.value = false
     machineError.value = ''
 }
 
@@ -306,6 +320,9 @@ function editMachine(machine: MachineCard) {
     machineEnv.value = machine.env
     machineCategory.value = machine.category
     machinePort.value = String(machine.agent_port || 4001)
+    machineAgentUser.value = machine.agent_username || ''
+    machineAgentPassword.value = ''
+    machineClearAgentPassword.value = false
     machineError.value = ''
 }
 
@@ -343,6 +360,9 @@ async function saveMachine() {
                 env: machineEnv.value.trim(),
                 category: machineCategory.value.trim(),
                 agent_port: Number(machinePort.value || 4001),
+                agent_username: machineAgentUser.value.trim(),
+                agent_password: machineAgentPassword.value,
+                clear_agent_password: machineClearAgentPassword.value,
             }),
         })
         const json = await response.json().catch(() => ({}))
@@ -350,6 +370,8 @@ async function saveMachine() {
         const saved = json.result as MachineCard
         const rest = machines.value.filter((item) => item.ip !== machineOriginalIp.value && item.ip !== saved.ip)
         machines.value = [...rest, saved].sort((a, b) => a.ip.localeCompare(b.ip))
+        machineAgentPassword.value = ''
+        machineClearAgentPassword.value = false
         machineEditing.value = false
     } catch (err) {
         machineError.value = err instanceof Error ? err.message : 'Could not save the machine'
@@ -389,7 +411,7 @@ async function loadIntegrations() {
     const mailJson = await mailResponse.json().catch(() => ({}))
     const telegram = telegramJson?.result ?? {}
     const mail = mailJson?.result ?? {}
-    tgChatId.value = telegram.chat_id || ''
+    applyTelegram(telegram)
     tgHint.value = telegram.token_hint || ''
     mailHost.value = mail.host || ''
     mailPort.value = String(mail.port || 587)
@@ -397,6 +419,18 @@ async function loadIntegrations() {
     mailFrom.value = mail.from || ''
     mailTls.value = mail.tls !== false
     applyMailAddress(mail)
+}
+
+function applyTelegram(telegram: {
+    group_chat_id?: string
+    group_title?: string
+    bot_username?: string
+    topics?: { category: string; title: string; thread_id: number }[]
+}) {
+    tgGroupId.value = telegram.group_chat_id || ''
+    tgGroupTitle.value = telegram.group_title || ''
+    tgBotUsername.value = (telegram.bot_username || '').replace(/^@+/, '')
+    tgTopics.value = Array.isArray(telegram.topics) ? telegram.topics : []
 }
 
 function applyMailAddress(mail: { glitchtip_email_url?: string; glitchtip_email_url_masked?: string }) {
@@ -440,15 +474,55 @@ async function saveTelegram() {
         const response = await fetchAdmin('/settings/telegram', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ token: tgToken.value, chat_id: tgChatId.value.trim() }),
+            body: JSON.stringify({ token: tgToken.value }),
         })
         const json = await response.json().catch(() => ({}))
         if (!response.ok || json?.error) throw new Error(json?.error?.message || 'Could not save the bot')
         tgToken.value = ''
         tgHint.value = json?.result?.token_hint || tgHint.value
+        applyTelegram(json?.result ?? {})
         integrationNote.value = 'Telegram settings saved. The bot picks them up within half a minute.'
     } catch (err) {
         integrationNote.value = err instanceof Error ? err.message : 'Could not save the bot'
+    } finally {
+        integrationSaving.value = false
+    }
+}
+
+async function issuePairing() {
+    integrationSaving.value = true
+    integrationNote.value = ''
+    noteTab.value = 'telegram'
+    try {
+        const response = await fetchAdmin('/settings/telegram/pairing-code', { method: 'POST' })
+        const json = await response.json().catch(() => ({}))
+        if (!response.ok || json?.error) throw new Error(json?.error?.message || 'Could not create a pairing code')
+        pairingCode.value = json?.result?.code || ''
+        pairingExpires.value = json?.result?.expires_at || ''
+        pairingCommand.value = json?.result?.command || ''
+        if (json?.result?.bot_username) tgBotUsername.value = String(json.result.bot_username).replace(/^@+/, '')
+        integrationNote.value = 'Pairing code created. It works once, for 10 minutes. Address this bot by name in the group.'
+    } catch (err) {
+        integrationNote.value = err instanceof Error ? err.message : 'Could not create a pairing code'
+    } finally {
+        integrationSaving.value = false
+    }
+}
+
+async function unbindGroup() {
+    if (!confirm('Unbind the Telegram group? The panel stops posting there.')) return
+    integrationSaving.value = true
+    integrationNote.value = ''
+    noteTab.value = 'telegram'
+    try {
+        const response = await fetchAdmin('/settings/telegram/unbind', { method: 'POST' })
+        const json = await response.json().catch(() => ({}))
+        if (!response.ok || json?.error) throw new Error(json?.error?.message || 'Could not unbind the group')
+        applyTelegram(json?.result ?? {})
+        pairingCode.value = ''
+        integrationNote.value = 'The group is unbound.'
+    } catch (err) {
+        integrationNote.value = err instanceof Error ? err.message : 'Could not unbind the group'
     } finally {
         integrationSaving.value = false
     }
@@ -674,20 +748,42 @@ onUnmounted(() => {
 
                 <div v-else-if="tab === 'telegram'" class="settings-stack">
                     <p v-if="!can('user_cu')" class="settings-note">You need permission to edit the Telegram bot.</p>
-                    <form v-else class="settings-form" @submit.prevent="saveTelegram">
+                    <template v-else>
+                    <form class="settings-form" @submit.prevent="saveTelegram">
                         <h2>Telegram bot</h2>
-                        <p class="settings-note">The token and chat id are stored here. Alerts reads them and starts the bot. Leave the token blank to keep the current one.</p>
+                        <p class="settings-note">The token is stored here. Alerts reads it and starts the bot. Leave the token blank to keep the current one. The group is not chosen here.</p>
                         <label>
                             Bot token
                             <input v-model="tgToken" type="password" autocomplete="off" :placeholder="tgHint ? `saved, ends with ${tgHint}` : '123456:ABC'" />
                         </label>
-                        <label>
-                            Chat id
-                            <input v-model="tgChatId" autocomplete="off" placeholder="-100..." />
-                        </label>
                         <button type="submit" class="settings-button" :disabled="integrationSaving">Save bot</button>
-                        <p v-if="noteTab === 'telegram' && integrationNote" class="settings-note">{{ integrationNote }}</p>
                     </form>
+                    <div class="settings-form">
+                        <h2>Control group</h2>
+                        <p class="settings-note">Several Allgreen installs may share one forum group (for example one bot per country). Generate a code, then send it addressed to <strong>this</strong> bot. A group admin who has already written to this bot in private can do it. The code works once and expires in 10 minutes.</p>
+                        <p v-if="tgBotUsername" class="settings-note">This bot is <code>@{{ tgBotUsername }}</code>.</p>
+                        <p v-else class="settings-note">Save the bot token so Allgreen can learn the @username for /claim.</p>
+                        <p v-if="tgGroupId" class="settings-note">Bound to {{ tgGroupTitle || 'the group' }} ({{ tgGroupId }}).</p>
+                        <p v-else class="settings-note">No group is bound.</p>
+                        <p v-if="tgTopics.length" class="settings-note">Topics follow the category code exactly:</p>
+                        <ul v-if="tgTopics.length">
+                            <li v-for="topic in tgTopics" :key="topic.category">{{ topic.title }} is {{ topic.category }}</li>
+                        </ul>
+                        <p v-else-if="tgGroupId" class="settings-note">No topic is bound yet. Create or rename a topic so its title equals a category code.</p>
+                        <p v-if="pairingCommand" class="settings-note">
+                            Send this exact line in the group
+                            <span v-if="pairingExpires"> (until {{ pairingExpires }})</span>:
+                            <br>
+                            <code>{{ pairingCommand }}</code>
+                        </p>
+                        <p v-else-if="pairingCode" class="settings-note">Code <code>{{ pairingCode }}</code><span v-if="pairingExpires"> until {{ pairingExpires }}</span>.</p>
+                        <div class="form-actions">
+                            <button type="button" class="settings-button" :disabled="integrationSaving" @click="issuePairing">New pairing code</button>
+                            <button v-if="tgGroupId" type="button" class="settings-button settings-button--danger" :disabled="integrationSaving" @click="unbindGroup">Unbind</button>
+                        </div>
+                        <p v-if="noteTab === 'telegram' && integrationNote" class="settings-note">{{ integrationNote }}</p>
+                    </div>
+                    </template>
                 </div>
 
                 <div v-else-if="tab === 'users'">
@@ -833,6 +929,25 @@ onUnmounted(() => {
                             <label>
                                 Agent port
                                 <input v-model="machinePort" autocomplete="off" />
+                            </label>
+                            <label>
+                                Agent login
+                                <input v-model="machineAgentUser" autocomplete="username" placeholder="agent" />
+                            </label>
+                            <label>
+                                Agent password
+                                <input
+                                    v-model="machineAgentPassword"
+                                    type="password"
+                                    autocomplete="new-password"
+                                    :disabled="machineClearAgentPassword"
+                                    :placeholder="machines.find((item) => item.ip === machineOriginalIp)?.agent_password_set ? 'leave blank to keep' : 'default from control plane'"
+                                    @input="machineClearAgentPassword = false"
+                                />
+                            </label>
+                            <label v-if="machines.find((item) => item.ip === machineOriginalIp)?.agent_password_set" class="check">
+                                <input v-model="machineClearAgentPassword" type="checkbox" @change="machineAgentPassword = ''">
+                                <span>Use the control-plane default password</span>
                             </label>
                             <div class="form-actions">
                                 <button v-if="can('user_cu')" type="submit" class="settings-button" :disabled="machineSaving">
@@ -1028,6 +1143,11 @@ onUnmounted(() => {
     border: 1px solid #e8e8ea;
     border-radius: 16px;
     padding: 1rem;
+}
+
+.settings-form ul {
+    margin: 0 0 0.75rem;
+    padding-left: 1.2rem;
 }
 
 .settings-list-head,

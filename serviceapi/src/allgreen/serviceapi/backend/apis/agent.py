@@ -76,7 +76,15 @@ class AgentImpl(Agent):
         self._session.auth = (self.config.username, self.config.password)
         self._session.timeout = 5
 
-    @retry(wait_fixed=10000, stop_max_attempt_number=5)
+    def _credentials(self, ip: str) -> tuple[str, str]:
+        machine = self.machine_repo.get(ip) if ip else None
+        username = (getattr(machine, "agent_username", None) or "").strip() or self.config.username
+        password = getattr(machine, "agent_password", None)
+        if password is None or str(password) == "":
+            password = self.config.password
+        return username, str(password)
+
+    @retry(wait_fixed=1000, stop_max_attempt_number=2, retry_on_exception=lambda ex: "Connection refused" not in str(ex))
     def get_deploys(self, ip: str, service: str) -> list[Deploy]:
         r: list[Deploy] = self._call(ip, cl=list[Deploy], endpoint="find_services", service=service)
         for s in r:
@@ -152,5 +160,10 @@ class AgentImpl(Agent):
 
     def _call(self, ip, endpoint, cl=None, **kwargs):
         return parse_response(
-            self._session.get(url=f"http://{ip}:{self._agent_port(ip)}/{endpoint}", params=kwargs), cl=cl,
+            self._session.get(
+                url=f"http://{ip}:{self._agent_port(ip)}/{endpoint}",
+                params=kwargs,
+                auth=self._credentials(ip),
+            ),
+            cl=cl,
         )

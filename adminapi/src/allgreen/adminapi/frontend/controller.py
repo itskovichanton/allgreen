@@ -100,6 +100,14 @@ class Controller:
         return await self.action_runner.run(self.system_settings_uc.save_telegram,
                                             call={"session": caller.session, "body": body}, unbox_call=True)
 
+    async def issue_pairing_code(self, caller: Caller):
+        return await self.action_runner.run(self.system_settings_uc.issue_pairing_code,
+                                            call={"session": caller.session}, unbox_call=True)
+
+    async def unbind_telegram_group(self, caller: Caller):
+        return await self.action_runner.run(self.system_settings_uc.unbind_telegram_group,
+                                            call={"session": caller.session}, unbox_call=True)
+
     async def get_mail_settings(self, caller: Caller):
         return await self.action_runner.run(self.system_settings_uc.get_mail,
                                             call={"session": caller.session}, unbox_call=True)
@@ -212,6 +220,38 @@ class Controller:
         return await self.action_runner.run(
             self.manage_users_uc.telegram_daily_pins,
             call={"session": caller.session},
+            unbox_call=True,
+        )
+
+    async def claim_telegram_group(self, caller: Caller, body: dict):
+        return await self.action_runner.run(
+            self.system_settings_uc.claim_telegram_group,
+            call={
+                "session": caller.session,
+                "code": body.get("code"),
+                "chat_id": body.get("chat_id"),
+                "title": body.get("title"),
+                "telegram_username": body.get("telegram_username"),
+            },
+            unbox_call=True,
+        )
+
+    async def sync_telegram_topic(self, caller: Caller, body: dict):
+        return await self.action_runner.run(
+            self.system_settings_uc.sync_telegram_topic,
+            call={
+                "session": caller.session,
+                "chat_id": body.get("chat_id"),
+                "thread_id": body.get("thread_id"),
+                "title": body.get("title"),
+            },
+            unbox_call=True,
+        )
+
+    async def telegram_actor(self, caller: Caller, telegram_username: str):
+        return await self.action_runner.run(
+            self.system_settings_uc.telegram_actor,
+            call={"session": caller.session, "telegram_username": telegram_username},
             unbox_call=True,
         )
 

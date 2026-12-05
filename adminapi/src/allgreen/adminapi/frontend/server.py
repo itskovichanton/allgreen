@@ -168,6 +168,16 @@ class Server:
             return self.presenter.present(
                 await self.controller.save_telegram_settings(self.caller(request), body))
 
+        @self.fast_api.post("/settings/telegram/pairing-code")
+        async def issue_pairing_code(request: Request):
+            return self.presenter.present(
+                await self.controller.issue_pairing_code(self.caller(request)))
+
+        @self.fast_api.post("/settings/telegram/unbind")
+        async def unbind_telegram_group(request: Request):
+            return self.presenter.present(
+                await self.controller.unbind_telegram_group(self.caller(request)))
+
         @self.fast_api.get("/settings/mail")
         async def get_mail_settings(request: Request):
             return self.presenter.present(
@@ -299,6 +309,21 @@ class Server:
         async def telegram_daily_pins(request: Request):
             return self.presenter.present(
                 await self.controller.telegram_daily_pins(self.caller(request)))
+
+        @self.fast_api.post("/telegram/claim")
+        async def claim_telegram_group(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.claim_telegram_group(self.caller(request), body))
+
+        @self.fast_api.post("/telegram/topic")
+        async def sync_telegram_topic(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.sync_telegram_topic(self.caller(request), body))
+
+        @self.fast_api.post("/telegram/actor")
+        async def telegram_actor(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.telegram_actor(self.caller(request), body.get("telegram_username")))
 
         @self.fast_api.get("/user")
         async def get_user(request: Request, id: int):

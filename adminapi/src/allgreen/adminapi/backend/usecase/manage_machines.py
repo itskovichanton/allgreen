@@ -34,6 +34,7 @@ def _clean(value) -> str:
 
 
 def _card(row: MachineCatalogM) -> dict:
+    password = row.agent_password or ""
     return {
         "ip": row.ip,
         "name": row.name or "",
@@ -41,6 +42,8 @@ def _card(row: MachineCatalogM) -> dict:
         "env": row.env or "",
         "category": row.category or "",
         "agent_port": row.agent_port if row.agent_port is not None else 4001,
+        "agent_username": row.agent_username or "",
+        "agent_password_set": bool(password),
     }
 
 
@@ -53,6 +56,26 @@ def _port(value) -> int:
     if port < 1 or port > 65535:
         raise CoreException(message="Agent port must be from 1 to 65535")
     return port
+
+
+def _agent_username(value) -> str | None:
+    text = _clean(value)
+    return text or None
+
+
+def _agent_password(body: dict, current: MachineCatalogM | None) -> str | None:
+    # Blank keeps the stored password. clear_agent_password resets to the global default.
+    if body.get("clear_agent_password") is True:
+        return None
+    if "agent_password" not in body:
+        return current.agent_password if current else None
+    text = body.get("agent_password")
+    if text is None:
+        return current.agent_password if current else None
+    text = str(text)
+    if text == "":
+        return current.agent_password if current else None
+    return text
 
 
 @bean
@@ -72,17 +95,19 @@ class ManageMachinesUseCaseImpl(ManageMachinesUseCase):
         if not ip:
             raise CoreException(message="ip is required")
         original = _clean(body.get("original_ip")) or ip
-        data = {
-            "ip": ip,
-            "name": _clean(body.get("name")) or None,
-            "description": _clean(body.get("description")) or None,
-            "env": _clean(body.get("env")) or None,
-            "category": _clean(body.get("category")) or None,
-            "agent_port": _port(body.get("agent_port")),
-        }
         try:
             with service_database.atomic():
                 current = MachineCatalogM.get_or_none(MachineCatalogM.ip == original)
+                data = {
+                    "ip": ip,
+                    "name": _clean(body.get("name")) or None,
+                    "description": _clean(body.get("description")) or None,
+                    "env": _clean(body.get("env")) or None,
+                    "category": _clean(body.get("category")) or None,
+                    "agent_port": _port(body.get("agent_port")),
+                    "agent_username": _agent_username(body.get("agent_username")),
+                    "agent_password": _agent_password(body, current),
+                }
                 if current is None:
                     if MachineCatalogM.get_or_none(MachineCatalogM.ip == ip):
                         raise CoreException(message="A machine with this IP already exists")

@@ -88,7 +88,7 @@ Postgres and the GlitchTip database stay on the Compose network. They are not pu
 
 `.env` in `./allgreen` holds the secrets. Compose will not start when `ALLGREEN_PASSWORD`, `ALLGREEN_ADMIN_PIN`, `JWT_SECRET`, or `GLITCHTIP_SECRET_KEY` is empty. The same `ALLGREEN_PASSWORD` is the Postgres password, the GlitchTip database password, the service-to-service password, and the agent password. Copy it from `.env` for step 4. The script does not print it.
 
-GlitchTip is the error tracker. Open http://localhost:8000 (or the port the script named) and create the first organization. Mail is printed to the GlitchTip logs. Telegram stays quiet until `TELEGRAM_TOKEN` and `TELEGRAM_CHAT_ID` are set in `.env`.
+GlitchTip is the error tracker. Open http://localhost:8000 (or the port the script named) and create the first organization. Mail is printed to the GlitchTip logs. Telegram stays quiet until a bot token is saved under Settings → Telegram. The group is not a setting in `.env`.
 
 ### 3. Stop and start it again
 
@@ -141,6 +141,18 @@ Postgres, Redis, RabbitMQ, and GlitchTip are upstream images and are not pushed.
 ```bash
 ./dockerhub.publish.sh
 ```
+
+## Telegram group
+
+The control panel is posted into a forum group. Nothing about that group is fixed in config.
+
+1. Settings → Telegram: save the bot token from BotFather. Within half a minute the bot starts polling.
+2. Add the bot to the forum group and make it an admin so it can post in topics and delete the claim message. Turn on topics.
+3. Each person who should press the buttons needs a Telegram username on their Allgreen user. They open a private chat with the bot and send any message. The bot answers with a PIN.
+4. In Settings → Telegram, generate a pairing code. It is shown once, works once, and expires in 10 minutes. The page shows the exact line to send, including this bot’s @username. In the group, a group admin who has already done step 3 sends that line, for example `/claim@mbulakpaasbot ab12cd34ef`. A bare `/claim` is not enough when several Allgreen bots share the group: each install only accepts `/claim@ItsOwnBot`.
+5. Create a topic, or rename one, so its title is exactly the category code. That is the same text stored on the machine (`kg`, not a longer name and not a prefix). The bot binds the topic when Telegram reports the new title and posts the service buttons there. A title that is not exactly a category code is ignored. Renaming the topic away from the code removes the binding. If two topics are given the same code, the latest create or rename is the one that receives the panel.
+
+One group may hold several Allgreen bots (for example one stack per country). Each stack binds with its own `/claim@bot`. Unbind from Settings → Telegram on that stack. Buttons work only for the bot that claimed, only in the topic bound to that category, and only for a user who has written to that bot in private. A topic that already existed before the claim does not announce its name again: rename it once after the claim.
 
 ## Layout
 

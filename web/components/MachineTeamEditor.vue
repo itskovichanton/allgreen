@@ -288,8 +288,14 @@ onMounted(loadUsers)
             </div>
         </template>
         <template v-else>
-            <p v-if="user.email" class="member-line">{{ user.email }}</p>
-            <p v-if="user.telegram_username" class="member-line">@{{ user.telegram_username }}</p>
+            <p v-if="user.email" class="member-line">
+                <MetaIcon name="mail" />
+                <span>{{ user.email }}</span>
+            </p>
+            <p v-if="user.telegram_username" class="member-line">
+                <MetaIcon name="telegram" />
+                <span>@{{ user.telegram_username }}</span>
+            </p>
             <label class="team-field">
                 <span>Role on this machine</span>
                 <input :value="roleOf(user)" type="text" @change="saveUser(user, withRole(user, ($event.target as HTMLInputElement).value), `role-${user.id}`)">
@@ -413,6 +419,9 @@ onMounted(loadUsers)
 }
 
 .member-line {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
     margin: 0.3rem 0 0;
     font-size: 0.75rem;
     font-weight: 200;

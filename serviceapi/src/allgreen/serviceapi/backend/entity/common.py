@@ -132,6 +132,8 @@ class Machine:
     info: MachineInfo = None
     category: str = None
     agent_port: int = 4001
+    agent_username: str = None
+    agent_password: str = None
 
 
 @hashed

@@ -27,9 +27,10 @@ class IntegrationSync:
             return
         token = str(settings.get("telegram_token") or "")
         chat_id = settings.get("telegram_chat_id") or ""
+        topics = settings.get("telegram_topics") or {}
         if not token:
             return
         try:
-            self.tg.apply(token, chat_id)
+            self.tg.apply(token, chat_id, topics if isinstance(topics, dict) else {})
         except BaseException:
             self._logger.exception("telegram settings were not applied")

@@ -53,6 +53,8 @@ class HealthcheckRepoImpl(HealthcheckRepo):
         return found[0] if found else None
 
     def save(self, r: HealthcheckResult):
+        from src.allgreen.serviceapi.backend.repo.schema import database
+
         payload = {
             "result": json.dumps(r.result),
             "time": r.time or datetime.now(),
@@ -61,20 +63,31 @@ class HealthcheckRepoImpl(HealthcheckRepo):
             payload["sentry_project_id"] = r.sentry_project_id
         if r.sentry_key:
             payload["sentry_key"] = r.sentry_key
-        updated = HealthcheckM.update(payload).where(HealthcheckM.service_name == r.service_name).execute()
+        try:
+            updated = HealthcheckM.update(payload).where(HealthcheckM.service_name == r.service_name).execute()
+        except Exception:
+            # A prior failure on this connection leaves Postgres in an aborted
+            # transaction; clear it so machine healthchecks can keep running.
+            if not database.is_closed():
+                database.rollback()
+            updated = HealthcheckM.update(payload).where(HealthcheckM.service_name == r.service_name).execute()
         if updated:
             return
         m = HealthcheckM()
         m.result = payload["result"]
         m.time = payload["time"]
         m.service_name = r.service_name
-        if r.sentry_project_id is not None:
-            m.sentry_project_id = r.sentry_project_id
-        if r.sentry_key:
-            m.sentry_key = r.sentry_key
+        # NOT NULL columns in the live table; Peewee would otherwise insert null.
+        m.disabled = False
+        m.sentry_project_id = r.sentry_project_id if r.sentry_project_id is not None else 0
+        m.sentry_key = r.sentry_key or ""
+        m.time_treshold_min = 0
+        m.ignore_by_substr = ""
         try:
             m.save(force_insert=True)
-        except:
+        except Exception:
+            if not database.is_closed():
+                database.rollback()
             HealthcheckM.update(payload).where(HealthcheckM.service_name == r.service_name).execute()
 
     # @to_real_entity

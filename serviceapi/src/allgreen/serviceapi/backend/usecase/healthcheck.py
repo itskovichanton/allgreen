@@ -269,6 +269,7 @@ class HealthcheckUseCase:
                 self.healthcheck_repo.save(healthcheck_result)
 
     def _check_machines_hc(self):
+        _rollback_db()
         rules = self.settings.snapshot()
         filter = None
         if rules["ignore_dev_machines"]:

@@ -12,7 +12,7 @@ from src.allgreen.alerts.entities.common import DeployListing, Deploy
 
 @dataclass
 class _Config:
-    url: str = None
+    url: str = ""
     s2s: AuthArgs = None
 
 
@@ -40,7 +40,7 @@ class PaaSImpl(PaaS):
                      with_syslog_problems=False) -> DeployListing:
         return parse_response(
             cl=DeployListing,
-            r=self._session.post(timeout=300, url=f"{self.config.url}/deploy/search",
+            r=self._session.post(timeout=300, url=f"{self.config.url}/deploy/list",
                                  json={"with_healthcheck": with_healthcheck,
                                        "with_machines": with_machines,
                                        "with_syslog_problems": with_syslog_problems,

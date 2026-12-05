@@ -139,6 +139,8 @@ def _public_machine(machine: Machine, probe: dict) -> dict:
         "env": machine.env or "",
         "category": machine.category or "",
         "agent_port": machine.agent_port,
+        "agent_username": machine.agent_username or "",
+        "agent_password_set": bool(machine.agent_password),
         "reachable": bool(probe.get("ok")),
         "connection_error": None if probe.get("ok") else (probe.get("error") or "Agent is unreachable"),
         "hostname": guttlers.get("hostname") or "",

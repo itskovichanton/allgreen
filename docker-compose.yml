@@ -20,6 +20,8 @@ services:
     image: monako9255/allgreen-serviceapi:${TAG:-latest}
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    volumes:
+      - ./deploy/postgres:/opt/allgreen/deploy/postgres:ro
     environment:
       PGHOST: ${PGHOST:-postgres}
       PGPORT: ${PGPORT:-5432}
@@ -83,6 +85,10 @@ services:
           -f /opt/allgreen/deploy/postgres/migrations/012_allgreen.sql
         psql -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER" -d allgreen -v ON_ERROR_STOP=1 \
           -f /opt/allgreen/deploy/postgres/migrations/013_allgreen.sql
+        psql -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER" -d allgreen -v ON_ERROR_STOP=1 \
+          -f /opt/allgreen/deploy/postgres/migrations/014_allgreen.sql
+        psql -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER" -d allgreen -v ON_ERROR_STOP=1 \
+          -f /opt/allgreen/deploy/postgres/migrations/015_allgreen.sql
 
   minio:
     image: bitnamilegacy/minio:2025.7.23
@@ -159,7 +165,6 @@ services:
       <<: *backend
       SERVICE: alerts
       TELEGRAM_TOKEN: ${TELEGRAM_TOKEN:-}
-      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:

@@ -11,6 +11,8 @@ class MachineCatalogM(Model):
     env = CharField(null=True)
     category = CharField(null=True)
     agent_port = IntegerField(default=4001)
+    agent_username = CharField(max_length=200, null=True)
+    agent_password = CharField(max_length=500, null=True)
 
     class Meta:
         database = service_database

@@ -32,6 +32,9 @@ const draftDescription = ref('')
 const draftEnv = ref('')
 const draftCategory = ref('')
 const draftPort = ref('')
+const draftAgentUser = ref('')
+const draftAgentPassword = ref('')
+const clearAgentPassword = ref(false)
 const dialog = ref<{
     title: string
     body: string
@@ -130,11 +133,16 @@ function startEdit() {
     draftEnv.value = current.env
     draftCategory.value = current.category
     draftPort.value = current.agent_port == null ? '' : String(current.agent_port)
+    draftAgentUser.value = current.agent_username || ''
+    draftAgentPassword.value = ''
+    clearAgentPassword.value = false
     editing.value = true
 }
 
 function cancelEdit() {
     editing.value = false
+    draftAgentPassword.value = ''
+    clearAgentPassword.value = false
 }
 
 async function commitSave() {
@@ -151,6 +159,10 @@ async function commitSave() {
         env: draftEnv.value.trim(),
         category: draftCategory.value.trim(),
         agent_port: Number.isFinite(port) ? port : null,
+        agent_username: draftAgentUser.value.trim(),
+        agent_password_set: clearAgentPassword.value
+            ? false
+            : (Boolean(draftAgentPassword.value) || current.agent_password_set),
     }
     rememberMachine(optimistic, current.ip)
     machine.value = optimistic
@@ -165,8 +177,13 @@ async function commitSave() {
             env: draftEnv.value.trim(),
             category: draftCategory.value.trim(),
             agent_port: draftPort.value.trim(),
+            agent_username: draftAgentUser.value.trim(),
+            agent_password: draftAgentPassword.value,
+            clear_agent_password: clearAgentPassword.value,
         })
         editing.value = false
+        draftAgentPassword.value = ''
+        clearAgentPassword.value = false
         dialog.value = null
         if (nextIp !== previous.ip) {
             await router.push(`/machines/${encodeURIComponent(nextIp)}`)
@@ -259,6 +276,23 @@ onBeforeUnmount(() => {
                     <label class="field"><span>Environment</span><input v-model="draftEnv" type="text" maxlength="40"></label>
                     <label class="field"><span>Category</span><input v-model="draftCategory" type="text" maxlength="40"></label>
                     <label class="field"><span>Agent port</span><input v-model="draftPort" type="text" inputmode="numeric" maxlength="5"></label>
+                    <label class="field"><span>Agent login</span><input v-model="draftAgentUser" type="text" autocomplete="username" maxlength="200" placeholder="agent"></label>
+                    <label class="field">
+                        <span>Agent password</span>
+                        <input
+                            v-model="draftAgentPassword"
+                            type="password"
+                            autocomplete="new-password"
+                            maxlength="500"
+                            :disabled="clearAgentPassword"
+                            :placeholder="machine.agent_password_set ? 'leave blank to keep' : 'default from control plane'"
+                            @input="clearAgentPassword = false"
+                        >
+                    </label>
+                    <label v-if="machine.agent_password_set" class="field field--check">
+                        <input v-model="clearAgentPassword" type="checkbox" @change="draftAgentPassword = ''">
+                        <span>Use the control-plane default password</span>
+                    </label>
                 </form>
                 <template v-else>
                 <div class="title-row">
@@ -327,6 +361,8 @@ onBeforeUnmount(() => {
                     <div><dt>Environment</dt><dd>{{ machine.env || '—' }}</dd></div>
                     <div><dt>Category</dt><dd>{{ machine.category || '—' }}</dd></div>
                     <div><dt>Agent port</dt><dd>{{ machine.agent_port ?? '—' }}</dd></div>
+                    <div><dt>Agent login</dt><dd>{{ machine.agent_username || 'default' }}</dd></div>
+                    <div><dt>Agent password</dt><dd>{{ machine.agent_password_set ? 'custom' : 'default' }}</dd></div>
                     <div><dt>Uptime</dt><dd>{{ formatUptime(machine.cpu?.uptime_seconds ?? null) }}</dd></div>
                     <div><dt>CPU</dt><dd>{{ machine.cpu?.model || '—' }}</dd></div>
                     <div><dt>Cores</dt><dd>{{ machine.cpu?.cores ?? '—' }}</dd></div>
@@ -380,9 +416,11 @@ onBeforeUnmount(() => {
                         </div>
                         <p v-if="member.role" class="member-line">role: {{ member.role }}</p>
                         <p v-if="member.email" class="member-line">
+                            <MetaIcon name="mail" />
                             <a :href="`mailto:${member.email}`">{{ member.email }}</a>
                         </p>
                         <p v-if="telegramHref(member.telegram_username)" class="member-line">
+                            <MetaIcon name="telegram" />
                             <a :href="telegramHref(member.telegram_username)" target="_blank" rel="noopener">{{ member.telegram_username }}</a>
                         </p>
                     </article>
@@ -485,6 +523,16 @@ onBeforeUnmount(() => {
     font-size: 0.75rem;
     font-weight: 300;
     color: var(--gray);
+}
+
+.field--check {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.field--check input {
+    width: auto;
 }
 
 .field input,
@@ -760,6 +808,9 @@ dd {
 }
 
 .member-line {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
     margin: 0.28rem 0 0;
     font-size: 0.82rem;
 }
