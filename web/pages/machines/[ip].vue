@@ -493,9 +493,24 @@ onBeforeUnmount(() => {
     cursor: pointer;
 }
 
+.tool-btn:hover:not(:disabled) {
+    background: #f4fbf3;
+    border-color: #b7dfb4;
+}
+
 .tool-btn:disabled {
     opacity: 0.55;
     cursor: default;
+}
+
+.tool-btn--save:hover:not(:disabled) {
+    background: #1f63c9;
+    border-color: #1f63c9;
+}
+
+.tool-btn--danger:hover:not(:disabled) {
+    background: #c04e3e;
+    border-color: #c04e3e;
 }
 
 .tool-btn--save {
@@ -771,6 +786,11 @@ dd {
     border: 1px solid rgba(0, 0, 0, 0.16);
     border-radius: 8px;
     cursor: pointer;
+}
+
+.team-edit:hover {
+    background: #f4fbf3;
+    border-color: #b7dfb4;
 }
 
 .reboot {

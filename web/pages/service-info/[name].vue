@@ -478,6 +478,11 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
     cursor: pointer;
 }
 
+.refresh-btn:hover:not(:disabled) {
+    background: #f4fbf3;
+    border-color: #b7dfb4;
+}
+
 .refresh-btn:disabled {
     opacity: 0.55;
     cursor: default;
@@ -487,6 +492,11 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
     color: #fff;
     background: #2a6fdb;
     border-color: #2a6fdb;
+}
+
+.refresh-btn--save:hover:not(:disabled) {
+    background: #1f63c9;
+    border-color: #1f63c9;
 }
 
 .back:hover {
@@ -685,6 +695,11 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
     cursor: pointer;
 }
 
+.team-edit:hover {
+    background: #f4fbf3;
+    border-color: #b7dfb4;
+}
+
 .action-buttons {
     display: flex;
     gap: 0.5rem;
@@ -706,6 +721,11 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
     border: 1px solid rgba(0, 0, 0, 0.16);
     border-radius: 8px;
     cursor: pointer;
+}
+
+.action-btn:hover:not(:disabled) {
+    background: #f4fbf3;
+    border-color: #b7dfb4;
 }
 
 .action-btn:disabled {

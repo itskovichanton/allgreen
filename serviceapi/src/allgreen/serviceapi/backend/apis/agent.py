@@ -19,6 +19,14 @@ class _Config:
     port: int = 4001
 
 
+def _worth_retry(ex: BaseException) -> bool:
+    """A down agent should fail once. Retrying a timeout doubles the page wait."""
+    text = str(ex).lower()
+    if "connection refused" in text or "timed out" in text or "timeout" in text:
+        return False
+    return True
+
+
 class Agent(Protocol):
 
     def get_machine_info(self, ip: str) -> MachineInfo:
@@ -84,7 +92,7 @@ class AgentImpl(Agent):
             password = self.config.password
         return username, str(password)
 
-    @retry(wait_fixed=1000, stop_max_attempt_number=2, retry_on_exception=lambda ex: "Connection refused" not in str(ex))
+    @retry(wait_fixed=1000, stop_max_attempt_number=2, retry_on_exception=_worth_retry)
     def get_deploys(self, ip: str, service: str) -> list[Deploy]:
         r: list[Deploy] = self._call(ip, cl=list[Deploy], endpoint="find_services", service=service)
         for s in r:

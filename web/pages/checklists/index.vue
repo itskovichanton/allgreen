@@ -587,6 +587,11 @@ function stepLabel(step: ChecklistStep): string {
     cursor: pointer;
 }
 
+.refresh:hover:not(:disabled) {
+    background: #f4fbf3;
+    border-color: #b7dfb4;
+}
+
 .refresh:disabled {
     opacity: 0.5;
     cursor: default;

@@ -328,6 +328,11 @@ onUnmounted(() => {
     cursor: pointer;
 }
 
+.refresh-btn:hover:not(:disabled) {
+    background: #f4fbf3;
+    border-color: #b7dfb4;
+}
+
 .refresh-btn:disabled {
     opacity: 0.55;
     cursor: default;

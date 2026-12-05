@@ -212,6 +212,11 @@ h1 {
     cursor: pointer;
 }
 
+.refresh:hover:not(:disabled) {
+    background: #f4fbf3;
+    border-color: #b7dfb4;
+}
+
 .grid {
     display: grid;
     gap: 0.85rem;

@@ -266,53 +266,88 @@ export function useServiceDetail(serviceName: Ref<string>) {
             hasLoadError.value = false
             notFound.value = false
         }
+        const deployTask = fetchAdmin('/deploy/search', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ filter: { env: 'prod', name } }),
+        })
+        const serviceTask = fetchAdmin('/service/search', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, short: false }),
+        })
+        const filesTask = fetchAdmin(`/service/files?${new URLSearchParams({ service: name })}`)
+        void filesTask.catch(() => {})
+
+        const remember = (next: ServiceDetail) => {
+            detail.value = next
+            detailByName.set(name.toLowerCase(), next)
+            notFound.value = false
+            hasLoadError.value = false
+            isLoading.value = false
+            isRefreshing.value = true
+        }
+
         try {
-            const [deployResponse, serviceResponse] = await Promise.all([
-                fetchAdmin('/deploy/search', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ filter: { env: 'prod', name } }),
-                }),
-                fetchAdmin('/service/search', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ name, short: false }),
-                }),
-            ])
-            if (seq !== requestSeq) return
-            const deployJson = await readJson(deployResponse)
-            if (seq !== requestSeq) return
             let service: DeployService | null = null
             try {
+                const serviceResponse = await serviceTask
+                if (seq !== requestSeq) return
                 const serviceJson = await readJson(serviceResponse)
                 service = pickService(serviceJson?.result ?? serviceJson, name)
+                if (service) {
+                    const next = buildDetail(name, null, service)
+                    const prev = detail.value
+                    if (prev && prev.serviceName.trim().toLowerCase() === name.toLowerCase()) {
+                        next.env = prev.env || next.env
+                        next.serviceType = prev.serviceType || next.serviceType
+                        next.author = prev.author || next.author
+                        next.adminUrl = prev.adminUrl || next.adminUrl
+                        next.systemdName = prev.systemdName
+                        next.machine = prev.machine
+                        next.port = prev.port
+                        next.portStatus = prev.portStatus
+                        next.listening = prev.listening
+                        next.pid = prev.pid
+                        next.lastStart = prev.lastStart
+                        next.runStatus = prev.runStatus
+                        next.runActive = prev.runActive
+                        next.runLoad = prev.runLoad
+                    }
+                    remember(next)
+                }
             } catch (e) {
                 if (e instanceof Error && e.message === 'access-denied') throw e
             }
             if (seq !== requestSeq) return
 
+            const deployResponse = await deployTask
+            if (seq !== requestSeq) return
+            const deployJson = await readJson(deployResponse)
+            if (seq !== requestSeq) return
             const matched = extractDeploys(deployJson?.result ?? deployJson).filter((item) => {
                 const itemName = text(item.name) || text(item.service?.name)
                 return itemName.toLowerCase() === name.toLowerCase()
             })
             const deploy = matched.find((item) => isPortListening(text(item.port_status)) === true) ?? matched[0] ?? null
-            if (!deploy && !service) {
+            if (!deploy && !service && !detail.value) {
                 detail.value = null
                 files.value = []
                 notFound.value = true
                 detailByName.delete(name.toLowerCase())
                 return
             }
-            const next = buildDetail(name, deploy, service)
-            detail.value = next
-            detailByName.set(name.toLowerCase(), next)
-            notFound.value = false
-            hasLoadError.value = false
-            const filesResponse = await fetchAdmin(`/service/files?${new URLSearchParams({ service: name })}`)
-            if (seq !== requestSeq) return
-            const filesJson = await readJson(filesResponse)
-            if (seq !== requestSeq) return
-            files.value = parseFiles(filesJson?.result ?? filesJson)
+            if (deploy || service) remember(buildDetail(name, deploy, service))
+
+            try {
+                const filesResponse = await filesTask
+                if (seq !== requestSeq) return
+                const filesJson = await readJson(filesResponse)
+                if (seq !== requestSeq) return
+                files.value = parseFiles(filesJson?.result ?? filesJson)
+            } catch (e) {
+                if (e instanceof Error && e.message === 'access-denied') throw e
+            }
         } catch (e) {
             if (seq !== requestSeq) return
             if (e instanceof Error && e.message === 'access-denied') return
