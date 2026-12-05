@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ChecklistStep, ServiceChecklists } from '~/types/checklist'
+import type { ChecklistCard, ChecklistStep, ServiceChecklists } from '~/types/checklist'
 
 useHead({ title: 'Checklists' })
 
@@ -30,6 +30,7 @@ const selectedName = ref('')
 const historyGroups = ref<ServiceChecklists[]>([])
 const historyLoading = ref(false)
 const historyError = ref('')
+const foldedCards = ref<Record<string, boolean>>({})
 const nowTick = ref(Date.now())
 let tickTimer: ReturnType<typeof setInterval> | null = null
 
@@ -62,6 +63,17 @@ watch(services, (rows) => {
 }, { immediate: true })
 
 const selected = computed(() => services.value.find((row) => row.service_name === selectedName.value) || null)
+
+const selectedCards = computed(() => {
+    void nowTick.value
+    const cards = [...(selected.value?.checklists || [])]
+    return cards.sort((a, b) => {
+        const aBad = cardHasAlert(a) ? 0 : 1
+        const bBad = cardHasAlert(b) ? 0 : 1
+        if (aBad !== bBad) return aBad - bBad
+        return (a.title || a.id || '').localeCompare(b.title || b.id || '', undefined, { sensitivity: 'base' })
+    })
+})
 
 const headerStatusText = computed(() => {
     if (isLoading.value && checklists.value.length === 0) return 'Refreshing...'
@@ -121,10 +133,42 @@ function refresh() {
 }
 
 function serviceHasAlert(group: ServiceChecklists): boolean {
-    return (group.checklists || []).some((card) =>
-        card.status === 'overdue'
-        || (card.steps || []).some((step) => step.status === 'overdue'),
-    )
+    return (group.checklists || []).some((card) => cardHasAlert(card))
+}
+
+function stepIsLate(step: ChecklistStep): boolean {
+    if (step.status === 'overdue') return true
+    if (step.status === 'success') return false
+    const deadline = expectedDeadline(step, day.value || today())
+    if (!deadline) return false
+    return deadline.getTime() <= nowTick.value
+}
+
+function cardHasAlert(card: ChecklistCard): boolean {
+    return card.status === 'overdue'
+        || (card.steps || []).some((step) => stepIsLate(step))
+}
+
+function stepTone(step: ChecklistStep): 'success' | 'overdue' | 'waiting' {
+    if (step.status === 'success') return 'success'
+    if (stepIsLate(step)) return 'overdue'
+    return 'waiting'
+}
+
+function foldKey(cardId: string): string {
+    return `${selectedName.value}::${cardId}`
+}
+
+function isFolded(cardId: string): boolean {
+    return !!foldedCards.value[foldKey(cardId)]
+}
+
+function toggleFold(cardId: string) {
+    const key = foldKey(cardId)
+    foldedCards.value = {
+        ...foldedCards.value,
+        [key]: !foldedCards.value[key],
+    }
 }
 
 function expectedLabel(step: ChecklistStep): string {
@@ -195,8 +239,7 @@ function expectedDeadline(step: ChecklistStep, dayIso: string): Date | null {
 }
 
 function formatRemaining(ms: number): string {
-    if (ms <= 0) return '0s'
-    const totalSec = Math.floor(ms / 1000)
+    const totalSec = Math.max(1, Math.floor(ms / 1000))
     const days = Math.floor(totalSec / 86400)
     const hours = Math.floor((totalSec % 86400) / 3600)
     const mins = Math.floor((totalSec % 3600) / 60)
@@ -208,8 +251,9 @@ function formatRemaining(ms: number): string {
 }
 
 function stepLabel(step: ChecklistStep): string {
-    if (step.status === 'success') return 'Success'
-    if (step.status === 'overdue') return 'Overdue'
+    const tone = stepTone(step)
+    if (tone === 'success') return 'Success'
+    if (tone === 'overdue') return 'Overdue'
     const deadline = expectedDeadline(step, day.value || today())
     if (!deadline) return '—'
     return formatRemaining(deadline.getTime() - nowTick.value)
@@ -289,45 +333,66 @@ function stepLabel(step: ChecklistStep): string {
                     </div>
                 </header>
 
-                <article v-for="card in selected.checklists" :key="card.id" class="card">
-                    <header class="card-head">
-                        <p class="card-title">{{ card.title }}</p>
-                    </header>
-                    <div class="table-wrap">
-                        <table>
-                            <colgroup>
-                                <col class="col-actual">
-                                <col class="col-expected">
-                                <col class="col-action">
-                                <col class="col-result">
-                                <col class="col-status">
-                            </colgroup>
-                            <thead>
-                                <tr>
-                                    <th>Actual</th>
-                                    <th>Expected</th>
-                                    <th>Action</th>
-                                    <th>Result</th>
-                                    <th>Status</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr v-for="step in card.steps" :key="step.name">
-                                    <td class="time">{{ clockOf(step.actual_at) }}</td>
-                                    <td class="time">{{ expectedLabel(step) }}</td>
-                                    <td class="action">{{ step.action || step.name }}</td>
-                                    <td class="result"><ChecklistResultCell :value="step.result" /></td>
-                                    <td class="status">
-                                        <span class="pill" :class="`pill--${step.status}`">{{ stepLabel(step) }}</span>
-                                    </td>
-                                </tr>
-                                <tr v-if="!card.steps.length">
-                                    <td colspan="5" class="empty-row">No steps.</td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </article>
+                <TransitionGroup name="card-list" tag="div" class="card-list" move-class="card-list-move">
+                    <article
+                        v-for="card in selectedCards"
+                        :key="card.id"
+                        class="card"
+                        :class="{ 'card--folded': isFolded(card.id) }"
+                    >
+                        <button
+                            type="button"
+                            class="card-head"
+                            :aria-expanded="!isFolded(card.id)"
+                            @click="toggleFold(card.id)"
+                        >
+                            <MetaIcon :name="isFolded(card.id) ? 'chevron-right' : 'chevron-down'" />
+                            <span class="card-title">{{ card.title || card.id }}</span>
+                            <span class="card-count">{{ (card.steps || []).length }}</span>
+                            <span
+                                class="card-dot"
+                                :class="{ 'card-dot--overdue': cardHasAlert(card) }"
+                                :aria-label="cardHasAlert(card) ? 'Overdue' : 'On time'"
+                            ></span>
+                        </button>
+                        <div v-show="!isFolded(card.id)" class="card-body">
+                            <div class="table-wrap">
+                                <table>
+                                    <colgroup>
+                                        <col class="col-actual">
+                                        <col class="col-expected">
+                                        <col class="col-action">
+                                        <col class="col-result">
+                                        <col class="col-status">
+                                    </colgroup>
+                                    <thead>
+                                        <tr>
+                                            <th>Actual</th>
+                                            <th>Expected</th>
+                                            <th>Action</th>
+                                            <th>Result</th>
+                                            <th>Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr v-for="step in card.steps" :key="step.name">
+                                            <td class="time">{{ clockOf(step.actual_at) }}</td>
+                                            <td class="time">{{ expectedLabel(step) }}</td>
+                                            <td class="action">{{ step.action || step.name }}</td>
+                                            <td class="result"><ChecklistResultCell :value="step.result" /></td>
+                                            <td class="status">
+                                                <span class="pill" :class="`pill--${stepTone(step)}`">{{ stepLabel(step) }}</span>
+                                            </td>
+                                        </tr>
+                                        <tr v-if="!card.steps.length">
+                                            <td colspan="5" class="empty-row">No steps.</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </article>
+                </TransitionGroup>
             </template>
         </section>
     </div>
@@ -553,22 +618,103 @@ function stepLabel(step: ChecklistStep): string {
     font-weight: 300;
 }
 
+.card-list {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.card-list-move {
+    transition: transform 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+    will-change: transform;
+}
+
+.card-list-enter-active,
+.card-list-leave-active {
+    transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.card-list-enter-from,
+.card-list-leave-to {
+    opacity: 0;
+    transform: translateY(-8px);
+}
+
+.card-list-leave-active {
+    position: absolute;
+    width: 100%;
+}
+
 .card {
     background: #fff;
     border: 1px solid #e7f3e6;
     border-radius: 18px;
-    padding: 1rem 1rem 0.4rem;
-    margin-bottom: 1rem;
+    overflow: hidden;
 }
 
 .card-head {
-    margin-bottom: 0.75rem;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    width: 100%;
+    margin: 0;
+    padding: 0.85rem 1rem;
+    border: 0;
+    border-bottom: 1px solid #e7f3e6;
+    background: #f4faf3;
+    color: var(--dark);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.card--folded .card-head {
+    border-bottom: 0;
+}
+
+.card-head:hover {
+    background: #eef7ec;
+}
+
+.card-head :deep(.meta-icon) {
+    flex: 0 0 auto;
+    color: var(--gray);
 }
 
 .card-title {
+    flex: 1;
+    min-width: 0;
     margin: 0;
+    color: var(--dark);
+    font-size: 0.95rem;
+    font-weight: 400;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.card-count {
+    flex: 0 0 auto;
     color: var(--gray);
-    font-size: 0.875rem;
+    font-size: 0.8rem;
+    font-weight: 300;
+}
+
+.card-dot {
+    flex: 0 0 auto;
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 50%;
+    background: #3cae3a;
+}
+
+.card-dot--overdue {
+    background: #f5a524;
+}
+
+.card-body {
+    padding: 0.35rem 1rem 0.45rem;
 }
 
 .pill {
@@ -661,7 +807,6 @@ td {
         grid-template-columns: 1fr;
     }
 
-    .card-head,
     .service-head {
         flex-direction: column;
         align-items: flex-start;
