@@ -21,6 +21,7 @@ const FLAG_SRC: Record<string, string> = {
 }
 const PAGE_SIZE = 20
 
+const { selected } = useEnvironmentFilter()
 const searchQuery = ref('')
 const debouncedSearchQuery = ref('')
 const selectedCategories = ref<string[]>([])
@@ -59,6 +60,7 @@ const filteredItems = computed(() => {
     const words = query ? query.split(/\s+/).filter(Boolean) : []
     return items.value.filter((item) => {
         if (selected.size > 0 && !selected.has(item.categoryCode.trim().toLowerCase())) return false
+        if (!allowsEnvironment(item.env)) return false
         return words.every((word) => item.searchText.includes(word))
     })
 })
@@ -102,9 +104,18 @@ const emptyText = computed(() => {
 let refreshTimer: ReturnType<typeof setInterval> | null = null
 let tickTimer: ReturnType<typeof setInterval> | undefined
 
+function loadServices() {
+    return fetchDeploys(selected.value)
+}
+
+watch(selected, () => {
+    page.value = 1
+    void loadServices()
+})
+
 onMounted(() => {
-    fetchDeploys()
-    refreshTimer = setInterval(fetchDeploys, refreshMs)
+    void loadServices()
+    refreshTimer = setInterval(() => void loadServices(), refreshMs)
     tickTimer = startTickInterval()
 })
 
@@ -136,6 +147,7 @@ onUnmounted(() => {
                 />
             </div>
             <div class="search-tools">
+                <EnvFilter />
                 <div v-if="categories.length" class="categories" role="group" aria-label="Categories">
                     <button
                         v-for="category in categories"
@@ -157,7 +169,7 @@ onUnmounted(() => {
                     :disabled="isLoading || isRefreshing"
                     aria-label="Refresh"
                     title="Refresh"
-                    @click="fetchDeploys()"
+                    @click="loadServices()"
                 >
                     <span v-if="isRefreshing" class="spinner" aria-hidden="true" />
                     <MetaIcon v-else name="restart" />

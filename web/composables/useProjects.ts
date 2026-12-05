@@ -215,6 +215,11 @@ export function useProjects() {
                 const rawItems = Array.isArray(payload) ? payload : (payload?.items || [])
                 const data: Project[] = expandHealthcheckItems(rawItems)
                 const groups: ServiceChecklists[] = Array.isArray(payload) ? [] : (payload?.checklists || [])
+                const { remember } = useEnvironmentFilter()
+                remember([
+                    ...(Array.isArray(payload?.envs) ? payload.envs : []),
+                    ...groups.map((group) => envFromUnit(group.service_name)),
+                ])
                 const filterChanged = loadedErrorsOnly !== errorsOnly
                 loadedErrorsOnly = errorsOnly
                 const oldProjects = projects.value

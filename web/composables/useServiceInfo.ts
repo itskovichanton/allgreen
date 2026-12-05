@@ -171,36 +171,69 @@ export function useServiceInfo() {
     const { sessionRejected } = useAuth()
     const { showServerError, showRequestFailed } = useToast()
 
-    async function fetchDeploys() {
+    async function fetchDeploys(envs: string[] = ['prod']) {
+        const wanted = [...new Set(envs.map((env) => env.trim().toLowerCase()).filter(Boolean))]
         const seq = ++requestSeq
         const hasCachedList = items.value.length > 0
+        if (!wanted.length) {
+            items.value = []
+            lastUpdateTime.value = new Date()
+            isLoading.value = false
+            isRefreshing.value = false
+            hasLoadError.value = false
+            return
+        }
         if (hasCachedList) isRefreshing.value = true
         else isLoading.value = true
         hasLoadError.value = false
         try {
-            const response = await fetchAdmin('/deploy/search', {
+            const { remember } = useEnvironmentFilter()
+            const responses = await Promise.all(wanted.map((env) => fetchAdmin('/deploy/search', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ filter: { env: 'prod' } }),
-            })
+                body: JSON.stringify({ filter: { env } }),
+            })))
             if (seq !== requestSeq) return
-            const json = await response.json().catch(() => ({}))
-            if (response.status === 403 || json?.error?.reason === 'ERRCODE_ACCESS_DENIED') {
-                const msg = json?.error?.message ?? 'Access denied'
-                const reason = json?.error?.reason
+            const parsed = await Promise.all(responses.map(async (response) => {
+                const json = await response.json().catch(() => ({}))
+                return { response, json }
+            }))
+            if (seq !== requestSeq) return
+            const denied = parsed.find(({ response, json }) => response.status === 403 || json?.error?.reason === 'ERRCODE_ACCESS_DENIED')
+            if (denied) {
+                const msg = denied.json?.error?.message ?? 'Access denied'
+                const reason = denied.json?.error?.reason
                 showServerError(msg, reason ? `Code: ${reason}` : undefined)
-                sessionRejected(response, json)
+                sessionRejected(denied.response, denied.json)
                 return
             }
-            if (!response.ok || json?.error) {
-                const msg = json?.error?.message ?? `Error ${response.status}`
-                const reason = json?.error?.reason
+            const failed = parsed.find(({ response, json }) => !response.ok || json?.error)
+            if (failed) {
+                const msg = failed.json?.error?.message ?? `Error ${failed.response.status}`
+                const reason = failed.json?.error?.reason
                 showServerError(msg, reason ? `Code: ${reason}` : undefined)
                 hasLoadError.value = true
                 return
             }
-            const payload = json?.result ?? json
-            const next = extractDeploys(payload).map(toServiceCard)
+            const seen = new Set<string>()
+            const next: ServiceCardModel[] = []
+            const discovered: string[] = []
+            let index = 0
+            parsed.forEach(({ json }) => {
+                const payload = json?.result ?? json
+                if (payload && typeof payload === 'object' && Array.isArray((payload as { envs?: unknown }).envs)) {
+                    discovered.push(...((payload as { envs: string[] }).envs))
+                }
+                extractDeploys(payload).forEach((raw) => {
+                    const card = toServiceCard(raw, index)
+                    index += 1
+                    if (seen.has(card.key)) return
+                    seen.add(card.key)
+                    next.push(card)
+                    if (card.env) discovered.push(card.env)
+                })
+            })
+            remember(discovered)
             const updatedAt = new Date()
             items.value = next
             lastUpdateTime.value = updatedAt

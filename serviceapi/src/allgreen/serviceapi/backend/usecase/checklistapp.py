@@ -192,6 +192,14 @@ def _get_category(category):
     return categories.get(category) or category
 
 
+def _machine_envs(machines) -> list[str]:
+    return sorted({
+        (getattr(machine, "env", None) or "").strip().lower()
+        for machine in machines or []
+        if (getattr(machine, "env", None) or "").strip()
+    })
+
+
 @bean(paas_host="paas.url")
 class CheckListAppBackendUseCase:
     paas_admin: PaaS
@@ -225,6 +233,7 @@ class CheckListAppBackendUseCase:
         return {
             "items": items,
             "checklists": checklists,
+            "envs": _machine_envs(self.machine_repo.list()),
             "now": iso_z(utc_now()),
         }
 

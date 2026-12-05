@@ -17,6 +17,7 @@ from src.allgreen.serviceapi.backend.usecase.list_machines import ListMachinesUs
 class DeployListing:
     deploys: list[Deploy] = None
     machines: list[Machine] = None
+    envs: list[str] = None
 
 
 class ListDeploysUseCase(Protocol):
@@ -128,4 +129,9 @@ class ListDeploysUseCaseImpl(ListDeploysUseCase):
             unit = deploy.systemd_name or ""
             deploy.healthcheck_enabled = unit not in disabled if unit else True
 
+        r.envs = sorted({
+            (machine.env or "").strip().lower()
+            for machine in self.machine_repo.list()
+            if (machine.env or "").strip()
+        })
         return r

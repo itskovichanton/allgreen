@@ -1,0 +1,67 @@
+const STORAGE_KEY = 'allgreen-env-filter'
+
+function readSelected(): string[] {
+    if (!import.meta.client) return ['prod']
+    try {
+        const raw = localStorage.getItem(STORAGE_KEY)
+        if (!raw) return ['prod']
+        const parsed = JSON.parse(raw) as unknown
+        if (!Array.isArray(parsed)) return ['prod']
+        const values = parsed
+            .map((value) => String(value).trim().toLowerCase())
+            .filter(Boolean)
+        return [...new Set(values)]
+    } catch {
+        return ['prod']
+    }
+}
+
+const selected = ref<string[]>(readSelected())
+const known = ref<string[]>(['prod'])
+
+function persist() {
+    if (!import.meta.client) return
+    try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(selected.value))
+    } catch {
+        /* private mode */
+    }
+}
+
+function remember(values: unknown) {
+    const next = new Set(known.value)
+    const list = Array.isArray(values) ? values : []
+    for (const value of list) {
+        const text = String(value ?? '').trim().toLowerCase()
+        if (text) next.add(text)
+    }
+    if (!next.size) next.add('prod')
+    known.value = [...next].sort()
+}
+
+function toggle(env: string) {
+    const key = env.trim().toLowerCase()
+    if (!key) return
+    const next = new Set(selected.value)
+    if (next.has(key)) next.delete(key)
+    else next.add(key)
+    selected.value = [...next]
+    persist()
+}
+
+/** A card with no environment stays with production, which is the default view. */
+export function allowsEnvironment(env: string | undefined | null): boolean {
+    const key = (env || '').trim().toLowerCase()
+    if (!key) return selected.value.includes('prod')
+    return selected.value.includes(key)
+}
+
+/** `allgreen__name_fsclientru__env_dev__...` → `dev`. */
+export function envFromUnit(name: string | undefined | null): string {
+    const match = String(name || '').match(/__env_([^_]+)/i)
+    return match ? match[1].toLowerCase() : ''
+}
+
+export function useEnvironmentFilter() {
+    return { selected, known, toggle, remember }
+}

@@ -36,6 +36,8 @@ const source = computed(() => (isToday.value ? checklists.value : historyGroups.
 const services = computed(() => {
     const words = query.value.trim().toLowerCase().split(/\s+/).filter(Boolean)
     const rows = source.value.filter((group) => {
+        const env = envFromUnit(group.service_name) || envFromUnit(group.service)
+        if (!allowsEnvironment(env)) return false
         const name = (group.service || '').toLowerCase()
         const description = (group.description || '').toLowerCase()
         return words.every((word) => name.includes(word) || description.includes(word))
@@ -277,6 +279,7 @@ function stepLabel(step: ChecklistStep): string {
     <div class="board">
         <aside class="services">
             <h2 class="services-title">Services</h2>
+            <EnvFilter class="env-row" />
             <label class="search">
                 <span class="search-icon" aria-hidden="true">
                     <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -433,6 +436,10 @@ function stepLabel(step: ChecklistStep): string {
     margin: 0 0 0.75rem;
     font-size: 0.95rem;
     font-weight: 400;
+}
+
+.env-row {
+    margin-bottom: 0.75rem;
 }
 
 .search {

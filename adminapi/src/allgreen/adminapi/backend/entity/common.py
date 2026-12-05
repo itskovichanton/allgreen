@@ -261,3 +261,4 @@ class DeployQuery:
 class DeployListing:
     deploys: list[Deploy] = None
     machines: dict[str, Machine] = None
+    envs: list[str] = None

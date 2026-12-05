@@ -272,7 +272,7 @@ export function useServiceDetail(serviceName: Ref<string>) {
         const deployTask = fetchAdmin('/deploy/search', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ filter: { env: 'prod', name } }),
+            body: JSON.stringify({ filter: { name } }),
         })
         const serviceTask = fetchAdmin('/service/search', {
             method: 'POST',
