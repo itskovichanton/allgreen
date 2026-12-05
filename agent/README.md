@@ -1,77 +1,75 @@
-# Агент Allgreen
+# Allgreen agent
 
-Агент ставится на Linux-машину, где будут работать сервисы. Платформу (Docker Compose, Postgres, web) на эту машину ставить не нужно. macOS не поддерживается: нужен systemd.
+Install the agent on a Linux machine that will run services. Do not install the platform (Docker Compose, Postgres, web) on that machine. macOS is not supported: the installer needs systemd.
 
-Агент — это [shell2http](https://github.com/msoap/shell2http) и набор скриптов. Control plane ходит на него по HTTP с логином `agent`. Он видит только systemd-юниты и контейнеры, чьи имена начинаются с `allgreen__`.
+The agent is [shell2http](https://github.com/msoap/shell2http) plus a set of scripts. The control plane calls it over HTTP as user `agent`. It reports only systemd units and containers whose names start with `allgreen__`.
 
-Автор: [Anton Itskovich](https://github.com/itskovichanton/)
+Author: [Anton Itskovich](https://github.com/itskovichanton/)
 
-## Скачать и запустить
+## Download and run
 
-На целевой машине, из-под root. Пароль — тот же `ALLGREEN_PASSWORD`, что в `.env` на машине с платформой (обычно `/root/allgreen/.env`). Новый пароль придумывать нельзя: serviceapi подписывается им, и чужой пароль даёт 401 на каждый запрос.
-
-Пока этот установщик есть в ветке `release_0.0.1`:
+On the target machine, as root. The password is the same `ALLGREEN_PASSWORD` as in `.env` on the platform machine (usually `/root/allgreen/.env`). Do not invent a new one. serviceapi signs in with that password, and a different one makes every call return 401.
 
 ```bash
-sudo ALLGREEN_PASSWORD='пароль-с-control-plane' ALLGREEN_AGENT_REF=release_0.0.1 \
-  bash -c "$(curl -fsSL https://raw.githubusercontent.com/itskovichanton/allgreen/release_0.0.1/agent/install-agent.sh)"
-```
-
-Когда файл попадёт в `master`, ветку можно убрать:
-
-```bash
-sudo ALLGREEN_PASSWORD='пароль-с-control-plane' \
+sudo ALLGREEN_PASSWORD='control-plane-password' \
   bash -c "$(curl -fsSL https://raw.githubusercontent.com/itskovichanton/allgreen/master/agent/install-agent.sh)"
 ```
 
-`bash -c "$(curl …)"` нужен, чтобы вопросы установщика читались с клавиатуры. `curl | sh` так не умеет: stdin занят самим скриптом.
+For another branch, set `ALLGREEN_AGENT_REF` to that branch and use the same name in the URL:
 
-Что скачивается:
+```bash
+sudo ALLGREEN_PASSWORD='control-plane-password' ALLGREEN_AGENT_REF=release_0.0.1 \
+  bash -c "$(curl -fsSL https://raw.githubusercontent.com/itskovichanton/allgreen/release_0.0.1/agent/install-agent.sh)"
+```
 
-1. Сам `install-agent.sh` — короткий загрузчик.
-2. Архив агента с последнего GitHub Release (`allgreen-agent.tar.gz`), с проверкой SHA-256. В архиве только `install.sh`, `start.sh` и `scripts/`, не весь репозиторий.
-3. Если такого релиза ещё нет, загрузчик забирает из git только каталог `agent/` (`git clone --filter=blob:none --sparse`). Для этого на машине нужен git. В этом случае `ALLGREEN_AGENT_REF` должен совпадать с веткой в URL.
+`bash -c "$(curl …)"` keeps the installer's questions on the keyboard. `curl | sh` cannot: stdin is the script itself.
 
-Дальше загрузчик запускает `install.sh`. Ниже его шаги. Enter принимает значение в скобках. Файлы пишутся только после подтверждения в конце.
+What gets downloaded:
 
-## Шаги установщика
+1. `install-agent.sh`, a short bootstrap.
+2. The agent archive from the latest GitHub Release (`allgreen-agent.tar.gz`), checked with SHA-256. The archive contains `install.sh`, `start.sh`, and `scripts/` only, not the rest of the repository.
+3. If that release does not exist yet, the bootstrap fetches only the `agent/` directory from git (`git clone --filter=blob:none --sparse`). The machine needs git. `ALLGREEN_AGENT_REF` must be the same branch as the URL.
 
-1. **Проверка машины.** Нужен root и systemd. Без systemd установщик останавливается.
+The bootstrap then runs `install.sh`. The steps are below. Enter accepts the value in brackets. Nothing is written until the confirmation at the end.
 
-2. **shell2http.** Если бинарника нет в `PATH`, скачивается последний релиз под CPU этой машины (`amd64`, `arm64`, `armv6`, `386`) в `/usr/local/bin`. Сначала сверяется SHA-256. Для скачивания нужен `curl` и выход в GitHub. `curl` ставится через apt, dnf или yum, если его нет и такой пакетный менеджер есть. `python3` ставится так же: без него агент поднимется, но разбор логов работать не будет.
+## Installer steps
 
-3. **Каталог.** Куда копировать скрипты. По умолчанию `/opt/allgreen-agent`.
+1. **Check the machine.** Root and systemd are required. Without systemd the installer stops.
 
-4. **Порт.** HTTP-порт, на который ходит control plane. По умолчанию `4001`. Если порт занят, установщик говорит об этом и просит другой. Другой порт потом нужно записать в каталог машин (шаг после установки).
+2. **shell2http.** If the binary is not on `PATH`, the latest release for this CPU (`amd64`, `arm64`, `armv6`, `386`) is downloaded to `/usr/local/bin`. The SHA-256 is checked first. The download needs `curl` and access to GitHub. `curl` is installed with apt, dnf, or yum when it is missing and that package manager exists. `python3` is installed the same way. Without it the agent still starts, but log analysis does not work.
 
-5. **Пароль control plane.** Логин всегда `agent`. Пароль берётся из переменной `ALLGREEN_PASSWORD`. Если её не передали, установщик ищет `/root/allgreen/.env` и `/opt/allgreen/.env` — на отдельной машине этих файлов нет, поэтому пароль спрашивается в терминале. Пустой пароль прерывает установку, ничего не записав.
+3. **Directory.** Where to copy the scripts. The default is `/opt/allgreen-agent`.
 
-6. **Подтверждение.** Показывает каталог, порт и логин. `n` отменяет установку, ничего не записав. Любой другой ответ, включая Enter, продолжает.
+4. **Port.** The HTTP port the control plane calls. The default is `4001`. If the port is taken, the installer says so and asks for another. A different port must be saved on the machine in the catalog after installation.
 
-7. **Запись и запуск.** Копирует `start.sh` и `scripts/`, пишет `/etc/allgreen/agent.env` с правами 600 (только root), ставит unit `allgreen-agent` и запускает его. Unit работает от root: скрипты перезапускают юниты и контейнеры и читают чужие порты.
+5. **Control-plane password.** The login is always `agent`. The password comes from `ALLGREEN_PASSWORD`. If that variable was not passed, the installer looks in `/root/allgreen/.env` and `/opt/allgreen/.env`. A separate machine has neither file, so the password is asked in the terminal. An empty password stops the installer and writes nothing.
 
-В конце печатается `systemctl status allgreen-agent` и SQL для базы `allgreen`. Порт 4001 уже стоит по умолчанию, этот SQL нужен, если порт другой или строку машины удобнее завести прямо в базе.
+6. **Confirmation.** Shows the directory, port, and login. `n` cancels and writes nothing. Any other answer, including Enter, continues.
 
-## После установки
+7. **Write and start.** Copies `start.sh` and `scripts/`, writes `/etc/allgreen/agent.env` mode 600 (root only), installs the `allgreen-agent` unit, and starts it. The unit runs as root because the scripts restart units and containers and read other processes' ports.
 
-Control plane должен открывать `http://<ip этой машины>:4001`. Порт откройте только для машины с платформой.
+At the end it prints `systemctl status allgreen-agent` and SQL for the `allgreen` database. Port 4001 is already the default, so that SQL is for a different port, or for adding the machine row directly in the database.
 
-В веб-интерфейсе: **Settings → Machines**, новая машина. IP — тот, с которого платформа достучится до агента. Environment `prod`, если машину надо проверять. Agent port — `4001` или тот, что выбрали на шаге 4. Пароль агента оставьте пустым: подставится общий пароль control plane.
+## After installation
 
-Проверка на самой машине:
+The control plane must be able to open `http://<this machine's ip>:4001`. Open that port only for the platform machine.
+
+In the web UI: **Settings → Machines**, add a machine. The IP is the address the platform can use to reach the agent. Set environment to `prod` when this machine should be checked. Agent port is `4001`, or the port chosen in step 4. Leave the agent password empty so the shared control-plane password is used.
+
+Check the unit on the machine:
 
 ```bash
 systemctl status allgreen-agent
 ```
 
-Сменить порт позже: править `ALLGREEN_AGENT_PORT` в `/etc/allgreen/agent.env`, затем `systemctl restart allgreen-agent`, и то же число записать в Agent port этой машины в Settings.
+To change the port later, edit `ALLGREEN_AGENT_PORT` in `/etc/allgreen/agent.env`, run `systemctl restart allgreen-agent`, and save the same number as this machine's Agent port in Settings.
 
-## Собрать архив для релиза
+## Build the release archive
 
-С машины, где есть этот репозиторий:
+From a checkout of this repository:
 
 ```bash
 ./agent/pack.sh
 ```
 
-Появятся `dist/agent/allgreen-agent.tar.gz` и `dist/agent/checksums.txt`. Их и `agent/install-agent.sh` нужно приложить к GitHub Release. После этого целевая машина качает архив, а не каталог из git.
+This writes `dist/agent/allgreen-agent.tar.gz` and `dist/agent/checksums.txt`. Upload both, plus `agent/install-agent.sh`, to a GitHub Release. After that, the target machine downloads the archive instead of the git directory.

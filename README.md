@@ -107,11 +107,11 @@ Do this on every Linux machine with systemd that will run deploys. The control-p
 The agent files are not inside the Docker images. Download the installer and run it; it fetches only the agent, not this repository. Pass the control plane `ALLGREEN_PASSWORD`. The full question-by-question walkthrough is in [agent/README.md](agent/README.md).
 
 ```bash
-sudo ALLGREEN_PASSWORD='the control plane password' ALLGREEN_AGENT_REF=release_0.0.1 \
-  bash -c "$(curl -fsSL https://raw.githubusercontent.com/itskovichanton/allgreen/release_0.0.1/agent/install-agent.sh)"
+sudo ALLGREEN_PASSWORD='the control plane password' \
+  bash -c "$(curl -fsSL https://raw.githubusercontent.com/itskovichanton/allgreen/master/agent/install-agent.sh)"
 ```
 
-Use `master` in both places once this installer is on `master`. Press Enter to accept a suggestion. Nothing is written until the final confirmation. The installer downloads [shell2http](https://github.com/msoap/shell2http/releases), writes `/etc/allgreen/agent.env` (mode 600), and starts `allgreen-agent` as root. Port `4001` is the default. A different port must be saved on that machine in Settings.
+Press Enter to accept a suggestion. Nothing is written until the final confirmation. The installer downloads [shell2http](https://github.com/msoap/shell2http/releases), writes `/etc/allgreen/agent.env` (mode 600), and starts `allgreen-agent` as root. Port `4001` is the default. A different port must be saved on that machine in Settings.
 
 Reported units and containers are those whose names start with `allgreen__`.
 
