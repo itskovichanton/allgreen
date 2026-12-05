@@ -27,5 +27,6 @@ export interface ChecklistCard {
 export interface ServiceChecklists {
     service: string
     service_name: string
+    description?: string
     checklists: ChecklistCard[]
 }

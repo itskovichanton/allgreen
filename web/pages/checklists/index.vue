@@ -36,9 +36,16 @@ const source = computed(() => (isToday.value ? checklists.value : historyGroups.
 
 const services = computed(() => {
     const words = query.value.trim().toLowerCase().split(/\s+/).filter(Boolean)
-    return source.value.filter((group) => {
+    const rows = source.value.filter((group) => {
         const name = (group.service || '').toLowerCase()
-        return words.every((word) => name.includes(word))
+        const description = (group.description || '').toLowerCase()
+        return words.every((word) => name.includes(word) || description.includes(word))
+    })
+    return [...rows].sort((a, b) => {
+        const aBad = serviceHasAlert(a) ? 0 : 1
+        const bBad = serviceHasAlert(b) ? 0 : 1
+        if (aBad !== bBad) return aBad - bBad
+        return (a.service || '').localeCompare(b.service || '', undefined, { sensitivity: 'base' })
     })
 })
 
@@ -104,9 +111,10 @@ function refresh() {
     void loadHistory(day.value)
 }
 
-function serviceOverdue(group: ServiceChecklists): boolean {
+function serviceHasAlert(group: ServiceChecklists): boolean {
     return (group.checklists || []).some((card) =>
-        card.status === 'overdue' || (card.steps || []).some((step) => step.status === 'overdue'),
+        card.status === 'overdue'
+        || (card.steps || []).some((step) => step.status === 'overdue'),
     )
 }
 
@@ -146,13 +154,6 @@ function startedLabel(value?: string | null): string {
     return formatDateTime(date)
 }
 
-function processLabel(status: string): string {
-    if (status === 'running') return 'Running'
-    if (status === 'done') return 'Done'
-    if (status === 'overdue') return 'Overdue'
-    return 'Waiting'
-}
-
 function stepLabel(status: string): string {
     if (status === 'success') return 'Success'
     if (status === 'overdue') return 'Overdue'
@@ -181,12 +182,20 @@ function stepLabel(status: string): string {
                         :class="{ 'service--current': group.service_name === selectedName }"
                         @click="selectedName = group.service_name"
                     >
-                        <span class="service-mark" aria-hidden="true"></span>
-                        <span class="service-name">{{ group.service }}</span>
+                        <span class="service-mark" aria-hidden="true">
+                            <svg viewBox="0 0 24 24">
+                                <path d="M12 8.4a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2Z"/>
+                                <path d="M19.4 13.1a7.6 7.6 0 0 0 .1-1.1 7.6 7.6 0 0 0-.1-1.1l2-1.6-1.9-3.3-2.4 1a7.8 7.8 0 0 0-1.9-1.1l-.4-2.6h-3.8l-.4 2.6a7.8 7.8 0 0 0-1.9 1.1l-2.4-1-1.9 3.3 2 1.6a7.6 7.6 0 0 0-.1 1.1 7.6 7.6 0 0 0 .1 1.1l-2 1.6 1.9 3.3 2.4-1a7.8 7.8 0 0 0 1.9 1.1l.4 2.6h3.8l.4-2.6a7.8 7.8 0 0 0 1.9-1.1l2.4 1 1.9-3.3-2-1.6Z"/>
+                            </svg>
+                        </span>
+                        <span class="service-copy">
+                            <span class="service-name">{{ group.service }}</span>
+                            <span v-if="group.description" class="service-desc">{{ group.description }}</span>
+                        </span>
                         <span
                             class="dot"
-                            :class="{ 'dot--overdue': serviceOverdue(group) }"
-                            :aria-label="serviceOverdue(group) ? 'Overdue' : 'On time'"
+                            :class="{ 'dot--overdue': serviceHasAlert(group) }"
+                            :aria-label="serviceHasAlert(group) ? 'Overdue' : 'On time'"
                         ></span>
                     </button>
                 </li>
@@ -194,44 +203,41 @@ function stepLabel(status: string): string {
         </aside>
 
         <section class="detail">
-            <div class="detail-bar">
-                <p class="crumb">Checklists <span v-if="selected">/ {{ selected.service }}</span></p>
-                <div class="detail-tools">
-                    <input
-                        v-model="day"
-                        class="day"
-                        type="date"
-                        :max="today()"
-                        aria-label="Checklist day"
-                    >
-                    <button type="button" class="refresh" :disabled="isLoading || historyLoading" aria-label="Refresh" @click="refresh">
-                        <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.2-5.8"/><path d="M21 4v5h-5"/></svg>
-                    </button>
-                </div>
-            </div>
-
             <p v-if="historyError" class="note">{{ historyError }}</p>
             <p v-else-if="historyLoading" class="note">Loading this day…</p>
             <p v-else-if="!selected" class="note">Moments show up here after a service registers them.</p>
 
+            <div v-if="!selected" class="detail-tools detail-tools--alone">
+                <DayPicker v-model="day" :max="today()" aria-label="Checklist day" />
+                <button type="button" class="refresh" :disabled="isLoading || historyLoading" aria-label="Refresh" @click="refresh">
+                    <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.2-5.8"/><path d="M21 4v5h-5"/></svg>
+                </button>
+            </div>
+
             <template v-else>
                 <header class="service-head">
-                    <span class="service-logo" aria-hidden="true"></span>
-                    <div>
+                    <span class="service-logo" aria-hidden="true">
+                        <svg viewBox="0 0 24 24">
+                            <path d="M12 8.4a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2Z"/>
+                            <path d="M19.4 13.1a7.6 7.6 0 0 0 .1-1.1 7.6 7.6 0 0 0-.1-1.1l2-1.6-1.9-3.3-2.4 1a7.8 7.8 0 0 0-1.9-1.1l-.4-2.6h-3.8l-.4 2.6a7.8 7.8 0 0 0-1.9 1.1l-2.4-1-1.9 3.3 2 1.6a7.6 7.6 0 0 0-.1 1.1 7.6 7.6 0 0 0 .1 1.1l-2 1.6 1.9 3.3 2.4-1a7.8 7.8 0 0 0 1.9 1.1l.4 2.6h3.8l.4-2.6a7.8 7.8 0 0 0 1.9-1.1l2.4 1 1.9-3.3-2-1.6Z"/>
+                        </svg>
+                    </span>
+                    <div class="service-head-copy">
                         <h1>{{ selected.service }}</h1>
+                        <p v-if="selected.description" class="service-blurb">{{ selected.description }}</p>
+                    </div>
+                    <div class="detail-tools">
+                        <DayPicker v-model="day" :max="today()" aria-label="Checklist day" />
+                        <button type="button" class="refresh" :disabled="isLoading || historyLoading" aria-label="Refresh" @click="refresh">
+                            <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.2-5.8"/><path d="M21 4v5h-5"/></svg>
+                        </button>
                     </div>
                 </header>
 
                 <article v-for="card in selected.checklists" :key="card.id" class="card">
                     <header class="card-head">
-                        <div>
-                            <h2>Checklist</h2>
-                            <p>{{ card.title }}</p>
-                        </div>
-                        <div class="card-meta">
-                            <span class="chip" :class="`chip--${card.status}`">{{ processLabel(card.status) }}</span>
-                            <span class="start">Start: {{ startedLabel(card.started_at) }}</span>
-                        </div>
+                        <p class="card-title">{{ card.title }}</p>
+                        <span class="start">Start: {{ startedLabel(card.started_at) }}</span>
                     </header>
                     <div class="table-wrap">
                         <table>
@@ -339,7 +345,7 @@ function stepLabel(status: string): string {
 .service {
     width: 100%;
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 0.55rem;
     border: 0;
     background: transparent;
@@ -356,25 +362,55 @@ function stepLabel(status: string): string {
 }
 
 .service-mark {
-    width: 1.1rem;
-    height: 1.1rem;
-    border-radius: 4px;
-    background:
-        linear-gradient(#9ed492, #9ed492) 0 0 / 7px 7px no-repeat,
-        linear-gradient(#c6ecc0, #c6ecc0) 7px 7px / 7px 7px no-repeat;
+    flex: 0 0 auto;
+    width: 1.35rem;
+    height: 1.35rem;
+    margin-top: 0.1rem;
+    border-radius: 6px;
+    background: #e8f8e6;
+    display: grid;
+    place-items: center;
+}
+
+.service-mark svg,
+.service-logo svg {
+    width: 0.85rem;
+    height: 0.85rem;
+    fill: none;
+    stroke: #3cae3a;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.service-copy {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
 }
 
 .service-name {
-    flex: 1;
-    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.service-desc {
+    color: var(--gray);
+    font-size: 0.7rem;
+    line-height: 1.25;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
 .dot {
+    flex: 0 0 auto;
     width: 0.55rem;
     height: 0.55rem;
+    margin-top: 0.4rem;
     border-radius: 50%;
     background: #3cae3a;
 }
@@ -383,37 +419,25 @@ function stepLabel(status: string): string {
     background: #f5a524;
 }
 
-.detail-bar {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 1rem;
-    margin-bottom: 1rem;
-}
-
-.crumb {
-    margin: 0;
-    color: var(--gray);
-    font-size: 0.8125rem;
-}
-
 .detail-tools {
     display: flex;
     align-items: center;
     gap: 0.5rem;
+    flex: 0 0 auto;
+    margin-left: auto;
 }
 
-.day,
+.detail-tools--alone {
+    justify-content: flex-end;
+    margin: 0 0 1rem;
+    width: 100%;
+}
+
 .refresh {
     border: 1px solid #e4e4e7;
     background: #fff;
     border-radius: 12px;
     font: inherit;
-}
-
-.day {
-    padding: 0.45rem 0.7rem;
-    color: var(--dark);
 }
 
 .refresh {
@@ -436,6 +460,11 @@ function stepLabel(status: string): string {
     margin-bottom: 1rem;
 }
 
+.service-head-copy {
+    min-width: 0;
+    flex: 1;
+}
+
 .service-head h1 {
     margin: 0;
     font-size: 1.45rem;
@@ -447,7 +476,20 @@ function stepLabel(status: string): string {
     height: 2.6rem;
     border-radius: 14px;
     background: #e8f8e6;
-    box-shadow: inset 0 0 0 8px #d9f5d2;
+    display: grid;
+    place-items: center;
+}
+
+.service-logo svg {
+    width: 1.25rem;
+    height: 1.25rem;
+}
+
+.service-blurb {
+    margin: 0.2rem 0 0;
+    color: var(--gray);
+    font-size: 0.875rem;
+    font-weight: 300;
 }
 
 .card {
@@ -462,30 +504,16 @@ function stepLabel(status: string): string {
     display: flex;
     justify-content: space-between;
     gap: 1rem;
-    align-items: flex-start;
+    align-items: baseline;
     margin-bottom: 0.75rem;
 }
 
-.card-head h2 {
+.card-title {
     margin: 0;
-    font-size: 1rem;
-    font-weight: 400;
-}
-
-.card-head p {
-    margin: 0.15rem 0 0;
     color: var(--gray);
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
 }
 
-.card-meta {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 0.25rem;
-}
-
-.chip,
 .pill {
     display: inline-flex;
     align-items: center;
@@ -494,20 +522,16 @@ function stepLabel(status: string): string {
     font-size: 0.75rem;
 }
 
-.chip--running,
-.chip--done,
 .pill--success {
     background: #e8f8e6;
     color: #1f8a38;
 }
 
-.chip--waiting,
 .pill--waiting {
     background: #f4f4f5;
     color: #6b6b70;
 }
 
-.chip--overdue,
 .pill--overdue {
     background: #fff4e5;
     color: #b86e00;
@@ -554,13 +578,14 @@ td {
     }
 
     .card-head,
-    .detail-bar {
+    .service-head {
         flex-direction: column;
         align-items: flex-start;
     }
 
-    .card-meta {
-        align-items: flex-start;
+    .detail-tools {
+        margin-left: 0;
+        width: 100%;
     }
 }
 </style>

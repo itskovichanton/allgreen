@@ -147,7 +147,7 @@ class CheckListAppBackendUseCase:
             items = [item for item in items if item.hasError]
         return {
             "items": items,
-            "checklists": self.checklist_history.for_day(datetime.date.today()),
+            "checklists": self._with_service_descriptions(self.checklist_history.for_day(datetime.date.today())),
         }
 
     def history(self, auth=None) -> list[dict]:
@@ -157,7 +157,48 @@ class CheckListAppBackendUseCase:
             day = datetime.date.fromisoformat(str(raw or ""))
         except ValueError:
             raise CoreException(message="Day must be YYYY-MM-DD", reason=ERR_REASON_VALIDATION) from None
-        return self.checklist_history.for_day(day)
+        return self._with_service_descriptions(self.checklist_history.for_day(day))
+
+    def _with_service_descriptions(self, groups: list[dict]) -> list[dict]:
+        """Attach catalog description from adminapi when the name matches a service."""
+        if not groups:
+            return groups
+        by_key: dict[str, str] = {}
+        try:
+            for service in self.paas_admin.list_services() or []:
+                description = (getattr(service, "description", None) or "").strip()
+                if not description:
+                    continue
+                for raw in (
+                    getattr(service, "name", None),
+                    getattr(service, "deploy_name", None),
+                    getattr(service, "title", None),
+                ):
+                    key = (raw or "").strip().lower()
+                    if key and key not in by_key:
+                        by_key[key] = description
+        except Exception:
+            return groups
+        for group in groups:
+            if group.get("description"):
+                continue
+            for raw in (group.get("service"), group.get("service_name")):
+                text = (raw or "").strip()
+                if not text:
+                    continue
+                found = by_key.get(text.lower())
+                if not found and "__name_" in text:
+                    # systemd unit: allgreen__name_example__env_...
+                    try:
+                        found = by_key.get(text.split("__name_")[1].split("__")[0].lower())
+                    except IndexError:
+                        found = None
+                if found:
+                    group["description"] = found
+                    break
+            else:
+                group.setdefault("description", "")
+        return groups
 
     def _validate_auth(self, auth):
         header = auth.get("auth") if isinstance(auth, dict) else auth
