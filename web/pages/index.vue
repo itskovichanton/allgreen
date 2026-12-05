@@ -179,13 +179,31 @@ const serviceResponseSec = ref(6)
 const outboundSec = ref(10)
 const portSec = ref(10)
 
+function isMachineCard(project: { id: ProjectId; name?: string; service?: string; machine_ip?: string }) {
+    const name = project.name ?? ''
+    if (name.startsWith('🖥')) return true
+    return !project.service && Boolean(project.machine_ip)
+}
+
 function onSelectProject(projectId: ProjectId) {
     const project = projects.value.find((item) => item.id === projectId)
-    if (project?.service) {
+    if (!project) return
+    if (isMachineCard(project) && project.machine_ip) {
+        void navigateTo(`/machines/${encodeURIComponent(project.machine_ip)}`)
+        return
+    }
+    if (project.service) {
         void openLimits(project.service)
         return
     }
     openHistory(projectId)
+}
+
+function openServicePage() {
+    const name = limitsService.value
+    if (!name) return
+    closeLimits()
+    void navigateTo(`/service-info/${encodeURIComponent(name)}`)
 }
 
 async function openLimits(service: string) {
@@ -457,6 +475,10 @@ onUnmounted(() => {
                             <p v-if="limitsError" class="limits-note">{{ limitsError }}</p>
                             <p v-if="limitsNote" class="limits-note">{{ limitsNote }}</p>
                             <div class="limits-actions">
+                                <button type="button" class="limits-btn limits-btn--open" @click="openServicePage">
+                                    <MetaIcon name="chevron-right" />
+                                    Open service
+                                </button>
                                 <button type="submit" class="limits-btn limits-btn--save" :disabled="limitsSaving || limitsLoading || !can('user_cu')">
                                     <MetaIcon name="check" />
                                     {{ limitsSaving ? 'Saving…' : 'Save' }}
@@ -786,6 +808,10 @@ onUnmounted(() => {
     justify-content: flex-end;
     gap: 0.45rem;
     margin-top: 0.25rem;
+}
+
+.limits-btn--open {
+    margin-right: auto;
 }
 
 .limits-btn {

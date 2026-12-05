@@ -13,6 +13,8 @@ export interface Project {
     hasError: boolean
     /** Catalog name when the card belongs to one service. */
     service?: string
+    /** Address of the machine this card is about. */
+    machine_ip?: string
     /** ISO datetime, e.g. 2026-02-22T05:59:05.268486 */
     createdAt?: string
     updatedAt?: string

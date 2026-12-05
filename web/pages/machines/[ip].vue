@@ -273,13 +273,31 @@ watch(ip, () => {
     load()
 })
 
+function onEscapeBack(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || editing.value || teamEditing.value) return
+    if (dialog.value) {
+        if (!dialog.value.busy) closeDialog()
+        return
+    }
+    const target = event.target
+    if (target instanceof HTMLElement) {
+        const tag = target.tagName
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return
+    }
+    event.preventDefault()
+    if (window.history.length > 1) router.back()
+    else void navigateTo('/')
+}
+
 onMounted(() => {
     load()
     refreshTimer = setInterval(load, 60_000)
+    window.addEventListener('keydown', onEscapeBack)
 })
 
 onBeforeUnmount(() => {
     if (refreshTimer) clearInterval(refreshTimer)
+    window.removeEventListener('keydown', onEscapeBack)
 })
 </script>
 

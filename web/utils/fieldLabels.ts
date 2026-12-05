@@ -23,6 +23,11 @@ export const FIELD_LABELS: Record<string, string> = {
     err_response_problem_actual: 'Response problem active',
     response_statuses: 'Response codes',
 
+    // Logger idle (map of channels)
+    idle_ms: 'Idle, ms',
+    idle_too_long: 'Idle too long',
+    limit_sec: 'Limit, s',
+
     // Metrics and percentiles (key-value tables)
     avg: 'Average',
     min: 'Min',

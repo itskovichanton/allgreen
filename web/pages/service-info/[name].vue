@@ -2,6 +2,7 @@
 import type { ServiceDetail } from '~/composables/useServiceDetail'
 
 const route = useRoute()
+const router = useRouter()
 const serviceName = computed(() => decodeURIComponent(String(route.params.name ?? '')))
 const { detail, files, downloading, isLoading, isRefreshing, hasLoadError, notFound, pendingAction, load, runAction, downloadFile, saveInfo, setHealthcheck } = useServiceDetail(serviceName)
 const headerChrome = useHeaderChrome()
@@ -115,13 +116,27 @@ function scheduleFit() {
 
 watch([detail, editing], scheduleFit)
 
+function onEscapeBack(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || editing.value || teamEditing.value) return
+    const target = event.target
+    if (target instanceof HTMLElement) {
+        const tag = target.tagName
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return
+    }
+    event.preventDefault()
+    if (window.history.length > 1) router.back()
+    else void navigateTo('/')
+}
+
 onMounted(() => {
     scheduleFit()
     window.addEventListener('resize', scheduleFit)
+    window.addEventListener('keydown', onEscapeBack)
 })
 onUnmounted(() => {
     headerChrome.showStatus = false
     window.removeEventListener('resize', scheduleFit)
+    window.removeEventListener('keydown', onEscapeBack)
 })
 
 const flag = computed(() => flagEmoji(detail.value?.categoryCode ?? ''))

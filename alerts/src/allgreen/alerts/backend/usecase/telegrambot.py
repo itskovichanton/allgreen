@@ -1,10 +1,10 @@
 import asyncio
 import datetime
 import hashlib
+import html
 import json
 import re
 import threading
-import traceback
 from collections import deque
 from dataclasses import dataclass
 from time import sleep
@@ -314,9 +314,13 @@ class TelegramBotClientImpl(TelegramBotClient):
 
     async def _error_handler(self, update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
         self._logger.error("Exception while handling an update:", exc_info=context.error)
-        tb_list = traceback.format_exception(None, context.error, context.error.__traceback__)
-        tb_string = "".join(tb_list)
-        await self.send_error(text=tb_string)
+        thread = None
+        if isinstance(update, Update) and update.effective_message:
+            thread = update.effective_message.message_thread_id
+        brief = str(context.error).strip() or type(context.error).__name__
+        if len(brief) > 500:
+            brief = brief[:500] + "…"
+        await self.send_error(brief, thread=thread)
 
     def add_callback(self, callback):
         async def handle_button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -388,7 +392,7 @@ class TelegramBotClientImpl(TelegramBotClient):
         return self._application
 
     async def send_error(self, text, thread=None):
-        text = str(text)
+        text = html.escape(str(text))
         if not any(e in text for e in _ignored_errors):
             return await self.send_msg(text, thread=thread, is_error=True, key=text, parse_mode=ParseMode.HTML)
 

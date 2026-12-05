@@ -242,24 +242,41 @@ class DeployControlPanel:
         return await self._execute_deploy_action(actor_username, thread_id, action, args)
 
     async def _exec_action_common_info(self, thread_id, machine, systemd_name):
-        d, machine = await self._find_deploy(systemd_name, machine, thread_id)
+        found = await self._find_deploy(systemd_name, machine, thread_id)
+        if not found:
+            return
+        d, machine = found
         await self._send_deploy_service_info(d, machine, thread_id)
         await self._send_deploy_runner_info(d, machine, thread_id)
 
     async def _exec_action_health(self, action, thread_id, machine, systemd_name):
-        d, machine = await self._find_deploy(systemd_name, machine, thread_id, with_syslog_problems=True)
+        found = await self._find_deploy(systemd_name, machine, thread_id, with_syslog_problems=True)
+        if not found:
+            return
+        d, machine = found
         await self._send_deploy_health(d, thread_id, _calc_checkers(action))
         await self._send_machine_health(thread_id, machine)
         await self._send_deploy_problems_by_syslog(thread_id, machine, d)
 
     async def _find_deploy(self, systemd_name, machine, thread_id, with_syslog_problems=False):
-        d = self.paas.find_deploys(filter=Deploy(systemd_name=systemd_name, machine=Machine(ip=machine)),
-                                   with_machines=True, with_healthcheck=True, with_syslog_problems=with_syslog_problems)
-        if d:
-            return d.deploys[0], d.machines[machine]
+        try:
+            d = self.paas.find_deploys(filter=Deploy(systemd_name=systemd_name, machine=Machine(ip=machine)),
+                                       with_machines=True, with_healthcheck=True,
+                                       with_syslog_problems=with_syslog_problems)
+        except BaseException as ex:
+            await self.tg.send_error(ex, thread=thread_id)
+            return None
+        deploy = d.deploys[0] if d and d.deploys else None
+        machines = (d.machines or {}) if d else {}
+        machine_obj = machines.get(machine)
+        if machine_obj is None and deploy is not None:
+            machine_obj = deploy.machine
+        if deploy is not None and machine_obj is not None:
+            return deploy, machine_obj
 
-        await self.tg.send_msg(f"Could not get service info for {systemd_name}", thread_id,
+        await self.tg.send_msg(f"Could not get service info for {systemd_name}", thread=thread_id,
                                is_error=True, key=f"_find_deploy-failed:{systemd_name}")
+        return None
 
     async def _send_deploy_service_info(self, d: Deploy, m: Machine, thread_id):
         s = d.service

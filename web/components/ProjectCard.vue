@@ -206,16 +206,23 @@ function isMapOfObjects(val: unknown): val is Record<string, Record<string, unkn
     return values.length === 0 || values.every((x) => isPlainObject(x) && !Array.isArray(x))
 }
 
+/** Map whose every value is a flat record, like a logger-idle payload. */
+function isMapOfFlatObjects(val: unknown): val is Record<string, Record<string, unknown>> {
+    if (!isPlainObject(val)) return false
+    const values = Object.values(val)
+    return values.length > 0 && values.every((item) => isFlatObject(item))
+}
+
 /** Map key column name depending on table name */
 const MAP_KEY_COLUMN: Record<string, string> = { stats_by_url: 'url' }
 
 function objectToTableData(
     map: Record<string, Record<string, unknown>>,
-    tableKey: string
+    tableKey: string,
+    keyColumnName = MAP_KEY_COLUMN[tableKey] ?? 'key',
 ): { columns: string[]; rows: unknown[][] } {
     const entries = Object.entries(map)
     if (entries.length === 0) return { columns: [], rows: [] }
-    const keyColumnName = MAP_KEY_COLUMN[tableKey] ?? 'key'
     const keyColumn = translateField(keyColumnName)
     const rawFieldColumns = [...new Set(entries.flatMap(([, v]) => Object.keys(v)))]
     const fieldColumns = rawFieldColumns.map((c) => translateField(c))
@@ -231,6 +238,10 @@ function objectToTableData(
 function processValue(val: unknown): { parts: DisplayPart[]; rest: unknown } {
     if (val === null || typeof val !== 'object') {
         return { parts: [], rest: val }
+    }
+    if (isMapOfFlatObjects(val)) {
+        const { columns, rows } = objectToTableData(val, '', 'name')
+        return { parts: [{ type: 'table', columns, rows }], rest: undefined }
     }
     if (Array.isArray(val)) {
         if (isTableArray(val)) {
@@ -252,6 +263,9 @@ function processValue(val: unknown): { parts: DisplayPart[]; rest: unknown } {
             parts.push({ type: 'table', title: translateField(k), columns, rows })
         } else if (isObjectMap) {
             const { columns, rows } = objectToTableData(v as Record<string, Record<string, unknown>>, k)
+            parts.push({ type: 'table', title: translateField(k), columns, rows })
+        } else if (isMapOfFlatObjects(v)) {
+            const { columns, rows } = objectToTableData(v, k, 'name')
             parts.push({ type: 'table', title: translateField(k), columns, rows })
         } else if (!isTableKey && isArrayTable) {
             const { columns, rows } = arrayToTableData(v as unknown[])
@@ -432,7 +446,23 @@ function timeAgo(iso: string): string {
                             </thead>
                             <tbody>
                                 <tr v-for="(row, ri) in part.rows" :key="ri">
-                                    <td v-for="(cell, ci) in row" :key="ci" class="item-data-table-td">{{ formatTableCell(cell) }}</td>
+                                    <td
+                                        v-for="(cell, ci) in row"
+                                        :key="ci"
+                                        class="item-data-table-td"
+                                        :class="{ 'item-data-table-td--bool': typeof cell === 'boolean' }"
+                                    >
+                                        <span
+                                            v-if="typeof cell === 'boolean'"
+                                            class="item-bool"
+                                            :class="cell ? 'item-bool--yes' : 'item-bool--no'"
+                                            role="img"
+                                            :aria-label="cell ? 'true' : 'false'"
+                                        >
+                                            <MetaIcon :name="cell ? 'check' : 'x'" />
+                                        </span>
+                                        <template v-else>{{ formatTableCell(cell) }}</template>
+                                    </td>
                                 </tr>
                             </tbody>
                         </table>
@@ -657,6 +687,31 @@ function timeAgo(iso: string): string {
     border-bottom: 1px solid rgba(0, 0, 0, 0.04);
     white-space: normal;
     overflow-wrap: anywhere;
+}
+
+.item-data-table-td--bool {
+    text-align: center;
+    width: 1%;
+    white-space: nowrap;
+}
+
+.item-bool {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.item-bool :deep(.meta-icon) {
+    width: 14px;
+    height: 14px;
+}
+
+.item-bool--yes {
+    color: #3d9a54;
+}
+
+.item-bool--no {
+    color: #b0a8a8;
 }
 
 .item-data-table--stack {
