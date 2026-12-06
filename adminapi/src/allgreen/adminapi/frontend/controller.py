@@ -18,6 +18,7 @@ from src.allgreen.adminapi.backend.usecase.search_deploys import SearchDeploysUs
 from src.allgreen.adminapi.backend.usecase.search_services import SearchServicesUseCase
 from src.allgreen.adminapi.backend.usecase.service_health_settings import ServiceHealthSettingsUseCase
 from src.allgreen.adminapi.backend.usecase.service_files import ServiceFilesUseCase
+from src.allgreen.adminapi.backend.usecase.service_links import ServiceLinksUseCase
 from src.allgreen.adminapi.backend.usecase.update_service import UpdateServiceUseCase
 
 
@@ -30,6 +31,7 @@ class Controller:
     get_machine_team_uc: GetMachineTeamUseCase
     search_deploys_uc: SearchDeploysUseCase
     service_files_uc: ServiceFilesUseCase
+    service_links_uc: ServiceLinksUseCase
     execute_deploy_action_uc: ExecuteDeployActionUseCase
     quick_access_uc: QuickAccessUseCase
     get_user_uc: GetUserUseCase
@@ -81,6 +83,14 @@ class Controller:
         return await self.action_runner.run(self.service_files_uc.download,
                                             call={"session": caller.session, "service": service, "name": name},
                                             unbox_call=True)
+
+    async def list_service_links(self, caller: Caller, service: str):
+        return await self.action_runner.run(self.service_links_uc.list_links,
+                                            call={"session": caller.session, "service": service}, unbox_call=True)
+
+    async def replace_service_links(self, caller: Caller, body: dict):
+        return await self.action_runner.run(self.service_links_uc.replace,
+                                            call={"session": caller.session, "body": body}, unbox_call=True)
 
     async def get_user(self, caller: Caller, user_id: int):
         return await self.action_runner.run(self.get_user_uc.get,

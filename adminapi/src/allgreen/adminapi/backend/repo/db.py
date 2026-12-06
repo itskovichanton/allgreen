@@ -16,6 +16,7 @@ from src.allgreen.adminapi.backend.repo.schema import (
     DictUserStatusM,
     QuickAccessM,
     ServiceGroupM,
+    ServiceLinkM,
     ServiceM,
     UserM,
     UserPermissionM,
@@ -69,7 +70,7 @@ class DBImpl(DB):
         )
         _connect(service_database)
         database.create_tables([
-            ServiceGroupM, CategoryM, DictUserPermissionM, DictUserStatusM, ServiceM, UserM,
+            ServiceGroupM, CategoryM, DictUserPermissionM, DictUserStatusM, ServiceM, ServiceLinkM, UserM,
             UserPermissionM, UserServiceRolesM, AuditMsgM, QuickAccessM,
         ], safe=True)
 

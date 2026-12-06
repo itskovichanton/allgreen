@@ -125,6 +125,18 @@ class Server:
                 ),
             )
 
+        @self.fast_api.get("/service/links")
+        async def list_service_links(request: Request, service: str):
+            return self.presenter.present(
+                await self.controller.list_service_links(caller=self.caller(request), service=service),
+            )
+
+        @self.fast_api.put("/service/links")
+        async def replace_service_links(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.replace_service_links(caller=self.caller(request), body=body),
+            )
+
         @self.fast_api.get("/service/team")
         async def get_service_team(request: Request, service):
             return self.presenter.present(

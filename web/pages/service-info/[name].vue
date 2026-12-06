@@ -4,7 +4,7 @@ import type { ServiceDetail } from '~/composables/useServiceDetail'
 const route = useRoute()
 const router = useRouter()
 const serviceName = computed(() => decodeURIComponent(String(route.params.name ?? '')))
-const { detail, files, downloading, isLoading, isRefreshing, hasLoadError, notFound, pendingAction, load, runAction, downloadFile, saveInfo, setHealthcheck } = useServiceDetail(serviceName)
+const { detail, files, links, downloading, isLoading, isRefreshing, hasLoadError, notFound, pendingAction, load, runAction, downloadFile, saveInfo, saveLinks, setHealthcheck } = useServiceDetail(serviceName)
 const headerChrome = useHeaderChrome()
 const { can } = useAccess()
 
@@ -17,6 +17,14 @@ const draftDescription = ref('')
 const draftRepo = ref('')
 const draftTags = ref('')
 const draftLongread = ref('')
+const draftLinks = ref<{ title: string; url: string }[]>([])
+const linksModal = ref(false)
+const modalLinks = ref<{ title: string; url: string }[]>([])
+const linksError = ref('')
+
+function cloneLinks(items: { title: string; url: string }[]) {
+    return items.map((item) => ({ title: item.title, url: item.url }))
+}
 
 function startEdit() {
     const current = detail.value
@@ -26,10 +34,48 @@ function startEdit() {
     draftRepo.value = current.repoUrl
     draftTags.value = current.tags
     draftLongread.value = current.longread
+    draftLinks.value = cloneLinks(links.value)
+    linksModal.value = false
     editing.value = true
 }
 
+function openLinksModal() {
+    modalLinks.value = cloneLinks(draftLinks.value)
+    linksError.value = ''
+    linksModal.value = true
+}
+
+function closeLinksModal() {
+    linksModal.value = false
+    linksError.value = ''
+}
+
+function addLink() {
+    modalLinks.value.push({ title: '', url: '' })
+}
+
+function removeLink(index: number) {
+    modalLinks.value.splice(index, 1)
+}
+
+function applyLinksModal() {
+    const cleaned = modalLinks.value
+        .map((item) => ({ title: item.title.trim(), url: item.url.trim() }))
+        .filter((item) => item.title || item.url)
+    if (cleaned.some((item) => !item.title || !item.url)) {
+        linksError.value = 'Each link needs a title and a URL'
+        return
+    }
+    if (cleaned.some((item) => !/^https?:\/\//i.test(item.url))) {
+        linksError.value = 'A link URL must start with http:// or https://'
+        return
+    }
+    draftLinks.value = cleaned
+    closeLinksModal()
+}
+
 function cancelEdit() {
+    linksModal.value = false
     editing.value = false
 }
 
@@ -57,6 +103,7 @@ async function saveEdit() {
             longread: draftLongread.value,
             tags: draftTags.value,
         })
+        await saveLinks(draftLinks.value)
         editing.value = false
     } catch (e) {
         if (e instanceof Error && (e.message === 'access-denied' || e.name === 'HandledApiError')) return
@@ -117,7 +164,13 @@ function scheduleFit() {
 watch([detail, editing], scheduleFit)
 
 function onEscapeBack(event: KeyboardEvent) {
-    if (event.key !== 'Escape' || editing.value || teamEditing.value) return
+    if (event.key !== 'Escape') return
+    if (linksModal.value) {
+        event.preventDefault()
+        closeLinksModal()
+        return
+    }
+    if (editing.value || teamEditing.value) return
     const target = event.target
     if (target instanceof HTMLElement) {
         const tag = target.tagName
@@ -267,19 +320,37 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                     <span v-else>{{ detail.repoUrl }}</span>
                 </p>
 
-                <div v-if="files.length" class="files">
-                    <h2 class="side-title">Files</h2>
-                    <p v-for="file in files" :key="file.name" class="line">
-                        <MetaIcon name="doc" />
-                        <button
-                            type="button"
-                            class="text-link file-link"
-                            :disabled="downloading === file.name"
-                            @click="downloadFile(file.name)"
-                        >
-                            {{ file.name }}
-                        </button>
-                    </p>
+                <div v-if="files.length || editing || links.length" class="materials">
+                    <div v-if="files.length" class="files">
+                        <h2 class="side-title">Files</h2>
+                        <p v-for="file in files" :key="file.name" class="line">
+                            <MetaIcon name="doc" />
+                            <button
+                                type="button"
+                                class="text-link file-link"
+                                :disabled="downloading === file.name"
+                                @click="downloadFile(file.name)"
+                            >
+                                {{ file.name }}
+                            </button>
+                        </p>
+                    </div>
+
+                    <div v-if="editing || links.length" class="service-links">
+                        <h2 class="side-title">Links</h2>
+                        <button v-if="editing" type="button" class="link-open" @click="openLinksModal">Edit</button>
+                        <template v-else>
+                            <p v-for="item in links" :key="item.url + item.title" class="line">
+                                <MetaIcon name="link" />
+                                <a
+                                    class="text-link"
+                                    :href="item.url"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                >{{ item.title }}</a>
+                            </p>
+                        </template>
+                    </div>
                 </div>
 
                 <div v-if="editing || detail.longread" ref="readmeEl" class="readme">
@@ -475,6 +546,30 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                 </div>
             </aside>
         </div>
+
+        <div v-if="linksModal" class="links-overlay" @click.self="closeLinksModal">
+            <div class="links-modal" role="dialog" aria-modal="true" aria-label="Links">
+                <h2>Links</h2>
+                <p v-if="!modalLinks.length" class="links-empty">No links yet.</p>
+                <div v-for="(item, index) in modalLinks" :key="index" class="link-card">
+                    <label>
+                        <span>Title</span>
+                        <input v-model="item.title" type="text" maxlength="200" placeholder="Discussion">
+                    </label>
+                    <label>
+                        <span>URL</span>
+                        <input v-model="item.url" type="text" maxlength="2000" placeholder="https://">
+                    </label>
+                    <button type="button" class="link-remove" @click="removeLink(index)">Remove</button>
+                </div>
+                <button type="button" class="link-add" @click="addLink">Add link</button>
+                <p v-if="linksError" class="links-error">{{ linksError }}</p>
+                <div class="links-actions">
+                    <button type="button" class="refresh-btn" @click="closeLinksModal">Cancel</button>
+                    <button type="button" class="refresh-btn refresh-btn--save" @click="applyLinksModal">Done</button>
+                </div>
+            </div>
+        </div>
     </main>
 </template>
 
@@ -658,7 +753,135 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
     text-decoration: underline;
 }
 
-.files {
+.materials {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    gap: 1.5rem;
+    align-items: start;
+    margin-top: 1rem;
+}
+
+.files,
+.service-links {
+    min-width: 0;
+    margin-top: 0;
+}
+
+.link-open {
+    margin-top: 0.55rem;
+    padding: 0.35rem 0.75rem;
+    font-family: inherit;
+    font-size: 0.8125rem;
+    font-weight: 300;
+    color: var(--dark);
+    background: #fff;
+    border: 1px solid rgba(0, 0, 0, 0.16);
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.link-open:hover {
+    border-color: rgba(0, 0, 0, 0.32);
+}
+
+.links-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 80;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5rem;
+    background: rgba(20, 24, 20, 0.35);
+}
+
+.links-modal {
+    width: min(36rem, 100%);
+    max-height: min(80vh, 40rem);
+    overflow: auto;
+    padding: 1.15rem 1.25rem 1rem;
+    background: #fff;
+    border-radius: 16px;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.18);
+}
+
+.links-modal h2 {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 500;
+}
+
+.links-empty {
+    margin: 0.8rem 0 0;
+    color: var(--gray);
+    font-size: 0.8125rem;
+    font-weight: 300;
+}
+
+.link-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    margin-top: 0.85rem;
+    padding-top: 0.85rem;
+    border-top: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.link-card label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: 0.75rem;
+    font-weight: 300;
+    color: var(--gray);
+}
+
+.link-card input {
+    width: 100%;
+    padding: 0.5rem 0.65rem;
+    font-family: inherit;
+    font-size: 0.875rem;
+    font-weight: 300;
+    color: var(--dark);
+    background: #fff;
+    border: 1px solid rgba(0, 0, 0, 0.16);
+    border-radius: 8px;
+}
+
+.link-remove,
+.link-add {
+    align-self: flex-start;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-size: 0.8125rem;
+    font-weight: 300;
+    color: #2a6fdb;
+    cursor: pointer;
+}
+
+.link-add {
+    margin-top: 0.9rem;
+}
+
+.link-remove:hover,
+.link-add:hover {
+    color: #1d4fa8;
+    text-decoration: underline;
+}
+
+.links-error {
+    margin: 0.75rem 0 0;
+    color: #e85c4a;
+    font-size: 0.8125rem;
+    font-weight: 300;
+}
+
+.links-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
     margin-top: 1rem;
 }
 

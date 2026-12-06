@@ -83,6 +83,20 @@ class ServiceM(BaseModel):
         table_name = 'service'
 
 
+class ServiceLinkM(BaseModel):
+    id = BigAutoField()
+    service = ForeignKeyField(column_name='service_id', field='id', model=ServiceM, on_delete='CASCADE')
+    title = CharField(max_length=200)
+    url = CharField(max_length=2000)
+    position = IntegerField(default=0)
+
+    class Meta:
+        table_name = 'service_link'
+        indexes = (
+            (('service', 'position'), False),
+        )
+
+
 @entity(User)
 class UserM(BaseModel):
     id = BigAutoField()

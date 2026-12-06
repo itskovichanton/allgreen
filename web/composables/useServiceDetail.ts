@@ -39,6 +39,11 @@ export type ServiceFile = {
     size: number
 }
 
+export type ServiceLink = {
+    title: string
+    url: string
+}
+
 export type TeamMemberCard = {
     name: string
     role: string
@@ -82,6 +87,20 @@ function parseTeam(value: unknown): TeamMemberCard[] {
         }
     }
     return members
+}
+
+function parseLinks(value: unknown): ServiceLink[] {
+    if (!Array.isArray(value)) return []
+    const links: ServiceLink[] = []
+    for (const item of value) {
+        if (!item || typeof item !== 'object') continue
+        const record = item as Record<string, unknown>
+        const title = text(record.title)
+        const url = text(record.url)
+        if (!title || !/^https?:\/\//i.test(url)) continue
+        links.push({ title, url })
+    }
+    return links
 }
 
 function parseFiles(value: unknown): ServiceFile[] {
@@ -204,6 +223,7 @@ export function useServiceDetail(serviceName: Ref<string>) {
 
     const detail = ref<ServiceDetail | null>(null)
     const files = ref<ServiceFile[]>([])
+    const links = ref<ServiceLink[]>([])
     const downloading = ref<string | null>(null)
     const isLoading = ref(false)
     const isRefreshing = ref(false)
@@ -250,6 +270,7 @@ export function useServiceDetail(serviceName: Ref<string>) {
         if (!name) {
             detail.value = null
             files.value = []
+            links.value = []
             notFound.value = true
             isLoading.value = false
             isRefreshing.value = false
@@ -258,6 +279,7 @@ export function useServiceDetail(serviceName: Ref<string>) {
         primeFromCache(name)
         if ((detail.value?.serviceName ?? '').trim().toLowerCase() !== name.toLowerCase()) {
             files.value = []
+            links.value = []
         }
         const silent = Boolean(detail.value)
         isRefreshing.value = silent
@@ -277,7 +299,9 @@ export function useServiceDetail(serviceName: Ref<string>) {
             body: JSON.stringify({ name, short: false }),
         })
         const filesTask = fetchAdmin(`/service/files?${new URLSearchParams({ service: name })}`)
+        const linksTask = fetchAdmin(`/service/links?${new URLSearchParams({ service: name })}`)
         void filesTask.catch(() => {})
+        void linksTask.catch(() => {})
 
         const remember = (next: ServiceDetail) => {
             detail.value = next
@@ -334,6 +358,7 @@ export function useServiceDetail(serviceName: Ref<string>) {
             if (!deploy && !service && !detail.value) {
                 detail.value = null
                 files.value = []
+                links.value = []
                 notFound.value = true
                 detailByName.delete(name.toLowerCase())
                 return
@@ -346,6 +371,16 @@ export function useServiceDetail(serviceName: Ref<string>) {
                 const filesJson = await readJson(filesResponse)
                 if (seq !== requestSeq) return
                 files.value = parseFiles(filesJson?.result ?? filesJson)
+            } catch (e) {
+                if (e instanceof Error && e.message === 'access-denied') throw e
+            }
+
+            try {
+                const linksResponse = await linksTask
+                if (seq !== requestSeq) return
+                const linksJson = await readJson(linksResponse)
+                if (seq !== requestSeq) return
+                links.value = parseLinks(linksJson?.result ?? linksJson)
             } catch (e) {
                 if (e instanceof Error && e.message === 'access-denied') throw e
             }
@@ -437,6 +472,29 @@ export function useServiceDetail(serviceName: Ref<string>) {
         await load()
     }
 
+    async function saveLinks(items: ServiceLink[]) {
+        const name = serviceName.value.trim()
+        if (!name) return
+        const links = items.map((item) => ({
+            title: item.title.trim(),
+            url: item.url.trim(),
+        })).filter((item) => item.title || item.url)
+        const incomplete = links.find((item) => !item.title || !item.url)
+        if (incomplete) {
+            showServerError('Each link needs a title and a URL')
+            const handled = new Error('Each link needs a title and a URL')
+            handled.name = 'HandledApiError'
+            throw handled
+        }
+        const response = await fetchAdmin('/service/links', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, links }),
+        })
+        await readJson(response)
+        await load()
+    }
+
     async function setHealthcheck(enabled: boolean) {
         const current = detail.value
         const unit = current?.systemdName.trim() ?? ''
@@ -456,5 +514,5 @@ export function useServiceDetail(serviceName: Ref<string>) {
         rememberServiceHealth(unit, enabled)
     }
 
-    return { detail, files, downloading, isLoading, isRefreshing, hasLoadError, notFound, pendingAction, load, runAction, downloadFile, saveInfo, setHealthcheck }
+    return { detail, files, links, downloading, isLoading, isRefreshing, hasLoadError, notFound, pendingAction, load, runAction, downloadFile, saveInfo, saveLinks, setHealthcheck }
 }
