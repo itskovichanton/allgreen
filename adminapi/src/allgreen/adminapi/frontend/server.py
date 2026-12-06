@@ -241,6 +241,18 @@ class Server:
             return self.presenter.present(
                 await self.controller.set_service_healthcheck(self.caller(request), body))
 
+        @self.fast_api.put("/links/node")
+        async def save_link_node(request: Request, body: dict = Body(...)):
+            return self.presenter.present(await self.controller.save_link_node(self.caller(request), body))
+
+        @self.fast_api.delete("/links/node")
+        async def clear_link_node(request: Request, place: str):
+            return self.presenter.present(await self.controller.clear_link_node(self.caller(request), place))
+
+        @self.fast_api.get("/links/node/authors")
+        async def link_node_authors(request: Request):
+            return self.presenter.present(await self.controller.link_node_authors(self.caller(request)))
+
         @self.fast_api.get("/user/me")
         async def user_me(request: Request):
             return self.presenter.present(await self.controller.me(self.caller(request)))

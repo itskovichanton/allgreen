@@ -18,6 +18,7 @@ from src.allgreen.adminapi.backend.usecase.search_deploys import SearchDeploysUs
 from src.allgreen.adminapi.backend.usecase.search_services import SearchServicesUseCase
 from src.allgreen.adminapi.backend.usecase.service_health_settings import ServiceHealthSettingsUseCase
 from src.allgreen.adminapi.backend.usecase.service_files import ServiceFilesUseCase
+from src.allgreen.adminapi.backend.usecase.link_nodes import LinkNodesUseCase
 from src.allgreen.adminapi.backend.usecase.service_links import ServiceLinksUseCase
 from src.allgreen.adminapi.backend.usecase.update_service import UpdateServiceUseCase
 
@@ -32,6 +33,7 @@ class Controller:
     search_deploys_uc: SearchDeploysUseCase
     service_files_uc: ServiceFilesUseCase
     service_links_uc: ServiceLinksUseCase
+    link_nodes_uc: LinkNodesUseCase
     execute_deploy_action_uc: ExecuteDeployActionUseCase
     quick_access_uc: QuickAccessUseCase
     get_user_uc: GetUserUseCase
@@ -162,6 +164,18 @@ class Controller:
             call={"session": caller.session, "service": body.get("service"), "enabled": body.get("enabled") is not False},
             unbox_call=True,
         )
+
+    async def save_link_node(self, caller: Caller, body: dict):
+        return await self.action_runner.run(self.link_nodes_uc.save,
+                                            call={"session": caller.session, "body": body}, unbox_call=True)
+
+    async def clear_link_node(self, caller: Caller, place: str):
+        return await self.action_runner.run(self.link_nodes_uc.clear,
+                                            call={"session": caller.session, "place": place}, unbox_call=True)
+
+    async def link_node_authors(self, caller: Caller):
+        return await self.action_runner.run(self.link_nodes_uc.authors,
+                                            call={"session": caller.session}, unbox_call=True)
 
     async def me(self, caller: Caller):
         return await self.action_runner.run(self.manage_users_uc.me,

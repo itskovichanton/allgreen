@@ -282,10 +282,11 @@ export function useServiceLinks() {
                 const key = node.service_name?.trim().toLowerCase() ?? ''
                 const info = key ? byName.get(key) : undefined
                 if (!info) return node
+                const keepLabel = Boolean(node.manual_title)
                 return {
                     ...node,
-                    title: info.title || node.title,
-                    description: info.description || node.description,
+                    title: keepLabel ? node.title : (info.title || node.title),
+                    description: keepLabel ? node.description : (info.description || node.description),
                     category_code: info.categoryCode || node.category_code,
                     category_name: info.categoryName || node.category_name,
                 }
@@ -347,5 +348,13 @@ export function useServiceLinks() {
         rememberLinks()
     }
 
-    return { graph, selectedIds, positions, isLoading, hasLoadError, load, setSelectedIds, setPositions }
+    function patchNode(id: string, patch: Partial<LinkNode>) {
+        graph.value = {
+            ...graph.value,
+            nodes: graph.value.nodes.map((node) => (node.id === id ? { ...node, ...patch } : node)),
+        }
+        rememberLinks()
+    }
+
+    return { graph, selectedIds, positions, isLoading, hasLoadError, load, setSelectedIds, setPositions, patchNode }
 }

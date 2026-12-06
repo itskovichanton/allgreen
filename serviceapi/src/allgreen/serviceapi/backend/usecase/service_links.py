@@ -50,6 +50,11 @@ class LinkNode:
     description: str = None
     contact: LinkContact = None
     available: bool = None
+    # A row in public.nodes. These values replace the scanned title, author, and environment.
+    manual: bool = False
+    manual_title: str = None
+    manual_env: str = None
+    manual_author_id: int = None
 
 
 @dataclass
@@ -464,14 +469,6 @@ def _place_keys(place: str) -> set[str]:
     return {key.lower() for key in keys if key}
 
 
-def _title_is_placeholder(node: LinkNode) -> bool:
-    title = _text(node.title).lower()
-    if not title:
-        return True
-    keys = _place_keys(node.id) | _place_keys(node.address)
-    return title in keys
-
-
 def _contact_from_user(user: PaasUser) -> LinkContact | None:
     if user is None:
         return None
@@ -489,16 +486,22 @@ def _contact_from_user(user: PaasUser) -> LinkContact | None:
     return contact
 
 
-def _apply_manual_node(node: LinkNode, title: str, contact: LinkContact | None, env: str = None):
+def _apply_manual_node(node: LinkNode, title: str, contact: LinkContact | None, env: str = None,
+                       author_id: int = None):
+    """A saved row replaces the scanned title, author, and environment."""
     text = _text(title)
-    if text and _title_is_placeholder(node):
+    node.manual = True
+    node.manual_title = text or None
+    node.manual_env = _text(env) or None
+    node.manual_author_id = int(author_id) if author_id else None
+    if text:
         node.title = text
-    if text and not _text(node.description):
-        node.description = text
-    if contact and not _text(node.author):
+        if not _text(node.description):
+            node.description = text
+    if contact:
         node.author = contact.name or contact.username
         node.contact = contact
-    if _text(env) and not _text(node.env):
+    if _text(env):
         node.env = _text(env)
 
 
@@ -585,19 +588,15 @@ class ServiceLinksUseCaseImpl(ServiceLinksUseCase):
             if not row:
                 continue
             author_id, title, env = row
-            needs_title = bool(_text(title)) and (_title_is_placeholder(node) or not _text(node.description))
-            needs_author = bool(author_id) and not _text(node.author)
-            needs_env = bool(_text(env)) and not _text(node.env)
-            if not needs_title and not needs_author and not needs_env:
-                continue
-            pending.append((
-                node,
-                author_id if needs_author else None,
-                title if needs_title else None,
-                env if needs_env else None,
-            ))
-            if needs_author:
+            pending.append((node, author_id, title, env))
+            if author_id:
                 author_ids.add(int(author_id))
         contacts = {user_id: self._user(user_id) for user_id in author_ids}
         for node, author_id, title, env in pending:
-            _apply_manual_node(node, title, contacts.get(author_id) if author_id else None, env)
+            _apply_manual_node(
+                node,
+                title,
+                contacts.get(int(author_id)) if author_id else None,
+                env,
+                int(author_id) if author_id else None,
+            )

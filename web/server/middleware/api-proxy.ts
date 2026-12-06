@@ -9,6 +9,7 @@ function backend(path: string): string | null {
     const service = internalUrl('SERVICEAPI_INTERNAL_URL', 'http://serviceapi:8081')
     const admin = internalUrl('ADMINAPI_INTERNAL_URL', 'http://adminapi:8082')
     if (path === '/user/auth_with_pin') return service
+    if (path === '/links/node' || path.startsWith('/links/node/')) return admin
     if (path === '/links' || path.startsWith('/links/')) return service
     if (path.startsWith('/checklistapp/')) return service
     if (path.startsWith('/healthcheck/')) return service

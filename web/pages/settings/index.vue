@@ -25,6 +25,7 @@ const PERMISSIONS: { name: string; label: string }[] = [
     { name: 'user_delete', label: 'Delete users' },
     { name: 'read_health', label: 'Open Health' },
     { name: 'links_health', label: 'Open Links' },
+    { name: 'edit_link_nodes', label: 'Edit link cards' },
     { name: 'service_edit', label: 'Edit service pages' },
     { name: 'edit_service_teams', label: 'Edit service teams' },
     { name: 'avatar_set_others', label: 'Set avatars for other users' },

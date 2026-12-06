@@ -11,6 +11,7 @@ const EVERY_UI_PERMISSION = [
     'user_delete',
     'read_health',
     'links_health',
+    'edit_link_nodes',
     'service_edit',
     'edit_service_teams',
     'avatar_set_others',

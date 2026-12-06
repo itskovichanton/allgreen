@@ -34,6 +34,11 @@ export type LinkNode = {
     env?: string
     contact?: LinkContact
     available?: boolean
+    /** A saved row in public.nodes. */
+    manual?: boolean
+    manual_title?: string
+    manual_env?: string
+    manual_author_id?: number
 }
 
 export type LinkEdge = {

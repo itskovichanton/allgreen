@@ -142,6 +142,17 @@ function toggleDeploy(id: string, checked: boolean) {
 }
 
 let refreshTimer: ReturnType<typeof setInterval> | null = null
+const refreshing = ref(false)
+
+async function refreshServices() {
+    if (refreshing.value) return
+    refreshing.value = true
+    try {
+        await load()
+    } finally {
+        refreshing.value = false
+    }
+}
 
 onMounted(() => {
     load()
@@ -191,7 +202,20 @@ onUnmounted(() => {
                         </button>
                     </span>
                 </div>
-                <h2 class="section">Services</h2>
+                <div class="section-row">
+                    <h2 class="section">Services</h2>
+                    <button
+                        type="button"
+                        class="refresh-btn"
+                        :disabled="refreshing"
+                        aria-label="Refresh"
+                        title="Refresh"
+                        @click="refreshServices"
+                    >
+                        <span v-if="refreshing" class="spinner" aria-hidden="true" />
+                        <MetaIcon v-else name="restart" />
+                    </button>
+                </div>
                 <div v-if="categories.length" class="categories" role="group" aria-label="Categories">
                     <button
                         v-for="category in categories"
@@ -427,10 +451,59 @@ onUnmounted(() => {
     border-color: rgba(0, 0, 0, 0.22);
 }
 
+.section-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin: 0 0.15rem 0.65rem 0.35rem;
+}
+
 .section {
-    margin: 0 0.35rem 0.65rem;
+    margin: 0;
     font-size: 0.95rem;
     font-weight: 400;
+}
+
+.refresh-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 1.85rem;
+    height: 1.7rem;
+    padding: 0;
+    color: var(--dark);
+    background: #fff;
+    border: 1px solid rgba(0, 0, 0, 0.14);
+    border-radius: 8px;
+    box-shadow: 0 1px 0 rgba(0, 0, 0, 0.12);
+    cursor: pointer;
+}
+
+.refresh-btn:hover:not(:disabled) {
+    background: #f4fbf3;
+    border-color: #b7dfb4;
+}
+
+.refresh-btn:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.spinner {
+    width: 14px;
+    height: 14px;
+    border: 2px solid rgba(0, 0, 0, 0.15);
+    border-top-color: currentColor;
+    border-radius: 50%;
+    animation: list-spin 0.7s linear infinite;
+}
+
+@keyframes list-spin {
+    to {
+        transform: rotate(360deg);
+    }
 }
 
 .show-dev {
