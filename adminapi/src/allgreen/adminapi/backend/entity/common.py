@@ -131,6 +131,7 @@ class ServiceTeammate:
     email: str = None
     additional_contact: str = None
     telegram_username: str = None
+    has_avatar: bool = False
 
 
 @dataclass

@@ -45,6 +45,8 @@ export type ServiceLink = {
 }
 
 export type TeamMemberCard = {
+    userId: number | null
+    hasAvatar: boolean
     name: string
     role: string
     serviceRole: string
@@ -75,6 +77,8 @@ function parseTeam(value: unknown): TeamMemberCard[] {
             ? record.account as Record<string, unknown>
             : {}
         const member: TeamMemberCard = {
+            userId: typeof account.id === 'number' && Number.isFinite(account.id) ? account.id : null,
+            hasAvatar: record.has_avatar === true,
             name: text(account.name),
             role: text(account.role),
             serviceRole: text(record.service_role),

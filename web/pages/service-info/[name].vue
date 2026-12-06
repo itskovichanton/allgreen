@@ -518,10 +518,12 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                     :key="`${member.name}-${index}`"
                     class="member"
                 >
-                    <p class="member-name">
-                        <MetaIcon name="user" />
-                        <span>{{ member.name || '—' }}</span>
-                    </p>
+                    <div class="member-head">
+                        <UserAvatar v-if="member.userId != null" :user-id="member.userId" :has-avatar="member.hasAvatar" />
+                        <p class="member-name">
+                            <span>{{ member.name || '—' }}</span>
+                        </p>
+                    </div>
                     <p v-if="member.role" class="member-line">role: {{ member.role }}</p>
                     <p v-if="member.serviceRole" class="member-line">service role: {{ member.serviceRole }}</p>
                     <p v-if="member.email" class="member-line">
@@ -1154,6 +1156,12 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
     border: 1px solid rgba(0, 0, 0, 0.14);
     border-radius: 12px;
     background: #fff;
+}
+
+.member-head {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
 }
 
 .member-name {

@@ -13,7 +13,7 @@ from src.allgreen.adminapi.backend.apis.service_api import ServiceApi
 from src.allgreen.adminapi.backend.entity.common import Deploy, SearchServiceQuery, Service, \
     USER_PERMISSION_SERVICE_EDIT
 from src.allgreen.adminapi.backend.repo.machine_catalog import MachineCatalogM
-from src.allgreen.adminapi.backend.repo.schema import CategoryM, ServiceGroupM, ServiceM, UserServiceRolesM
+from src.allgreen.adminapi.backend.repo.schema import CategoryM, ServiceGroupM, ServiceM, UserServiceRolesM, database
 from src.allgreen.adminapi.backend.repo.service import ServiceRepo
 from src.allgreen.adminapi.backend.usecase.check_account_permission import CheckAccountPermissionUseCase
 
@@ -53,6 +53,15 @@ def _tags(value) -> list[str]:
     if len(tags) > _TAGS_MAX:
         raise CoreException(message=f"A service can have at most {_TAGS_MAX} tags")
     return tags
+
+
+def _conflict_message(error: IntegrityError) -> str:
+    detail = str(getattr(error, "orig", error))
+    if "servicem_title" in detail or "(title)" in detail:
+        return "Title is already used by another service"
+    if "repo_url" in detail or "gitlab_url" in detail:
+        return "Repository URL is already used by another service"
+    return "Title or repository URL is already used by another service"
 
 
 def _category_code(value) -> str:
@@ -97,8 +106,9 @@ class UpdateServiceUseCaseImpl(UpdateServiceUseCase):
             else:
                 self._create(session=session, name=name, title=title, description=description,
                              repo_url=repo_url, longread=longread, tags=tags)
-        except IntegrityError:
-            raise CoreException(message="Title or repository URL is already used by another service")
+        except IntegrityError as error:
+            database.rollback()
+            raise CoreException(message=_conflict_message(error))
         clear_singleton_cache(None)
         services = self.service_repo.search_services(SearchServiceQuery(name=name, short=False)) or []
         if not services:

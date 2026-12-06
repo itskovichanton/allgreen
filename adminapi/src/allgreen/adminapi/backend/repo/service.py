@@ -49,12 +49,16 @@ class ServiceRepoImpl(ServiceRepo):
             if service.team is None:
                 service.team = {}
             account = x.userm
+            avatar_key = getattr(account, "avatar_key", None)
+            if isinstance(getattr(account, "__dict__", None), dict):
+                account.__dict__.pop("avatar_key", None)
             service.team[x.user_id] = ServiceTeammate(
                 account=account,
                 service_role=x.user_role,
                 email=_user_field(account, "email"),
                 additional_contact=_user_field(account, "additional_contact"),
                 telegram_username=_user_field(account, "telegram_username"),
+                has_avatar=bool(isinstance(avatar_key, str) and avatar_key.strip()),
             )
 
         for service in r:
@@ -71,7 +75,7 @@ class ServiceRepoImpl(ServiceRepo):
     def _get_teams(self, service_ids):
         return (UserServiceRolesM
                 .select(UserServiceRolesM.service_id, UserServiceRolesM.user_id, UserServiceRolesM.user_role,
-                        *UserM.get_public_fields())
+                        *UserM.get_public_fields(), UserM.avatar_key)
                 .join(UserM, on=(UserM.id == UserServiceRolesM.user_id))
                 .where(UserServiceRolesM.service_id << service_ids))
 

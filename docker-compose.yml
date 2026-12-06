@@ -253,3 +253,10 @@ volumes:
   pgdata:
   glitchtip-pg:
   glitchtip-uploads:
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.221.0.0/16
+          gateway: 10.221.0.1
