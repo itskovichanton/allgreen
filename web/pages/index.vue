@@ -99,19 +99,50 @@ function selectSearchHistoryItem(item: string) {
     searchDropdownOpen.value = false
 }
 
+const FLAG_SRC: Record<string, string> = {
+    az: '/flags/az.svg',
+    kg: '/flags/kg.webp',
+    kz: '/flags/kz.png',
+    ru: '/flags/ru.png',
+}
+
+const selectedCategories = ref<string[]>([])
+
+const categories = computed(() => {
+    const map = new Map<string, string>()
+    for (const item of sortedProjects.value) {
+        const code = (item.category || '').trim().toLowerCase()
+        if (!code || map.has(code)) continue
+        map.set(code, code.toUpperCase())
+    }
+    return [...map.entries()]
+        .map(([code, name]) => ({ code, name, src: FLAG_SRC[code] ?? '' }))
+        .sort((a, b) => a.name.localeCompare(b.name))
+})
+
+function toggleCategory(code: string) {
+    const next = new Set(selectedCategories.value)
+    if (next.has(code)) next.delete(code)
+    else next.add(code)
+    selectedCategories.value = [...next]
+}
+
 /** Project list: every query word must appear in project.name or project.message (order and case ignored) */
 const filteredProjects = computed(() => {
     const source = errorsOnlyEnabled.value
-        ? sortedProjects.value.filter((p) => p.hasError)
+        ? sortedProjects.value.filter((p) => p.hasError || p.hasWarning)
         : sortedProjects.value
+    const chosen = new Set(selectedCategories.value)
     const q = debouncedSearchQuery.value.trim().toLowerCase()
-    if (!q) return source
-    const words = q.split(/\s+/).filter(Boolean)
+    const words = q ? q.split(/\s+/).filter(Boolean) : []
     const nameLower = (p: { name: string; message?: string }) => p.name.toLowerCase()
     const messageLower = (p: { name: string; message?: string }) => (p.message ?? '').toLowerCase()
-    return source.filter((p) =>
-        words.every((word) => nameLower(p).includes(word) || messageLower(p).includes(word))
-    )
+    return source.filter((p) => {
+        const category = (p.category || '').trim().toLowerCase()
+        if (chosen.size > 0 && !chosen.has(category)) return false
+        if (!allowsEnvironment(p.env)) return false
+        return words.every((word) => nameLower(p).includes(word) || messageLower(p).includes(word))
+    })
 })
 
 const headerStatusText = computed(() => {
@@ -392,7 +423,7 @@ onUnmounted(() => {
                         class="voice-toggle-input"
                     />
                     <span class="voice-toggle-switch" aria-hidden="true"></span>
-                    <span class="voice-toggle-label">Errors only</span>
+                    <span class="voice-toggle-label">Problems only</span>
                 </label>
                 </div>
             </div>
@@ -416,8 +447,7 @@ onUnmounted(() => {
                         @blur="onSearchBlur"
                         @keydown="onSearchKeydown"
                     />
-                </div>
-                <div v-if="searchDropdownOpen && searchHistory.length" class="search-dropdown">
+                    <div v-if="searchDropdownOpen && searchHistory.length" class="search-dropdown">
                     <button
                         v-for="item in searchHistory"
                         :key="item"
@@ -427,6 +457,25 @@ onUnmounted(() => {
                     >
                         {{ item }}
                     </button>
+                    </div>
+                </div>
+                <div class="search-tools">
+                    <EnvFilter />
+                    <div v-if="categories.length" class="categories" role="group" aria-label="Categories">
+                        <button
+                            v-for="category in categories"
+                            :key="category.code"
+                            type="button"
+                            class="category-btn"
+                            :class="{ 'category-btn--on': selectedCategories.includes(category.code) }"
+                            :aria-pressed="selectedCategories.includes(category.code)"
+                            :title="category.name"
+                            @click="toggleCategory(category.code)"
+                        >
+                            <img v-if="category.src" :src="category.src" :alt="category.name" />
+                            <span v-else class="category-code">{{ category.code }}</span>
+                        </button>
+                    </div>
                 </div>
             </div>
             <ProjectList
@@ -620,14 +669,69 @@ onUnmounted(() => {
 }
 
 .search-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.65rem;
     margin-bottom: 1rem;
-    position: relative;
 }
 
 .search-input-wrap {
     position: relative;
     display: flex;
     align-items: center;
+    flex: 1 1 auto;
+    min-width: 12rem;
+}
+
+.search-tools {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+    margin-left: auto;
+}
+
+.categories {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.category-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.35rem;
+    height: 2rem;
+    padding: 0;
+    border: 1px solid rgba(0, 0, 0, 0.14);
+    border-radius: 8px;
+    background: #fff;
+    box-shadow: 0 1px 0 rgba(0, 0, 0, 0.12);
+    cursor: pointer;
+}
+
+.category-btn img {
+    width: 1.35rem;
+    height: 0.95rem;
+    object-fit: cover;
+    border-radius: 2px;
+    pointer-events: none;
+}
+
+.category-code {
+    font-size: 0.65rem;
+    font-weight: 400;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--dark);
+}
+
+.category-btn--on {
+    background: rgba(0, 0, 0, 0.06);
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.2);
+    border-color: rgba(0, 0, 0, 0.22);
 }
 
 .search-icon {

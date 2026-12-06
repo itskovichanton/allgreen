@@ -142,11 +142,11 @@ def test_health_search_errors_only_and_the_two_dialogs(signed_in):
         By.XPATH, "//h3[contains(@class,'item-title') and contains(., 'EXAMPLE')]"
     )))
     def errors_box(d):
-        return d.find_element(By.XPATH, "//label[contains(., 'Errors only')]//input")
+        return d.find_element(By.XPATH, "//label[contains(., 'Problems only')]//input")
 
-    driver.find_element(By.XPATH, "//span[normalize-space()='Errors only']").click()
+    driver.find_element(By.XPATH, "//span[normalize-space()='Problems only']").click()
     wait(driver).until(lambda d: errors_box(d).is_selected())
-    driver.find_element(By.XPATH, "//span[normalize-space()='Errors only']").click()
+    driver.find_element(By.XPATH, "//span[normalize-space()='Problems only']").click()
     wait(driver).until(lambda d: not errors_box(d).is_selected())
     service = wait(driver).until(EC.element_to_be_clickable((
         By.XPATH, "//h3[contains(@class,'item-title') and contains(., 'EXAMPLE')]"

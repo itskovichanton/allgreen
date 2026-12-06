@@ -94,6 +94,7 @@ class Item:
     hasError: bool = False
     hasWarning: bool = False
     service: str = ""
+    env: str = ""
     machine_ip: str = ""
     ttl: datetime.timedelta = None
     updatedAt: datetime.datetime = None
@@ -193,6 +194,18 @@ def _get_category(category):
     return categories.get(category) or category
 
 
+def _clean_env(value) -> str:
+    return (value or "").strip().lower()
+
+
+def _deploy_env(deploy: Deploy) -> str:
+    env = _clean_env(getattr(deploy, "env", None))
+    if env:
+        return env
+    machine = getattr(deploy, "machine", None)
+    return _clean_env(getattr(machine, "env", None))
+
+
 def _machine_envs(machines) -> list[str]:
     return sorted({
         (getattr(machine, "env", None) or "").strip().lower()
@@ -227,7 +240,7 @@ class CheckListAppBackendUseCase:
         if paused:
             items = [item for item in items if not _service_paused(item, paused)]
         if errors_only:
-            items = [item for item in items if item.hasError]
+            items = [item for item in items if item.hasError or item.hasWarning]
         checklists = self._with_service_descriptions(self.checklist_history.for_day(datetime.date.today()))
         if paused:
             checklists = [card for card in checklists if not _checklist_paused(card, paused)]
@@ -323,6 +336,7 @@ class CheckListAppBackendUseCase:
         self._push(
             Item(category=deploy.machine.category, name=f"⚙️ {deploy.name}",
                  service=deploy.name or "",
+                 env=_deploy_env(deploy),
                  machine_ip=deploy.machine.ip or "",
                  hasError=True,
                  message=f"{json.dumps(healthcheck_result.result)}\n\nMachine: {deploy.machine.ip} ({deploy.machine.name})",
@@ -333,6 +347,7 @@ class CheckListAppBackendUseCase:
         self._push(
             Item(category=deploy.machine.category, name=f"⚙️ {deploy.name}",
                  service=deploy.name or "",
+                 env=_deploy_env(deploy),
                  machine_ip=deploy.machine.ip or "",
                  hasError=False,
                  message=f"{json.dumps(healthcheck_result)}\n\nMachine: {deploy.machine.ip} ({deploy.machine.name})",
@@ -342,6 +357,7 @@ class CheckListAppBackendUseCase:
     def _push_machine_info(self, machine: Machine, message, has_error):
         self._push(Item(category=machine.category, name=f"🖥  Machine {machine.ip} - [{machine.name}]",
                         machine_ip=machine.ip or "",
+                        env=_clean_env(getattr(machine, "env", None)),
                         hasError=has_error, message=message, id=f"machine-healthcheck:{machine.ip}"))
 
     def _push_deploy_info(self, deploy: Deploy, message, has_error, checker="", has_warning=False):
@@ -349,6 +365,7 @@ class CheckListAppBackendUseCase:
             Item(category=deploy.machine.category,
                  name=f"⚙️ {deploy.name}-{deploy.machine.category} - [{_get_checker_desc(checker)}]",
                  service=deploy.name or "",
+                 env=_deploy_env(deploy),
                  machine_ip=deploy.machine.ip or "",
                  hasError=has_error and not has_warning,
                  hasWarning=has_warning,

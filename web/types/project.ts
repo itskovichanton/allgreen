@@ -17,6 +17,8 @@ export interface Project {
     service?: string
     /** Address of the machine this card is about. */
     machine_ip?: string
+    /** prod, dev, and the other environment names. Empty counts as prod. */
+    env?: string
     /** ISO datetime, e.g. 2026-02-22T05:59:05.268486 */
     createdAt?: string
     updatedAt?: string

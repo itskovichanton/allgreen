@@ -105,7 +105,8 @@ function hasChanged(prev: Project | undefined, next: Project): boolean {
         prev.category !== next.category ||
         prev.message !== next.message ||
         prev.hasError !== next.hasError ||
-        prev.hasWarning !== next.hasWarning
+        prev.hasWarning !== next.hasWarning ||
+        (prev.env || '') !== (next.env || '')
     )
 }
 
@@ -221,6 +222,7 @@ export function useProjects() {
                 remember([
                     ...(Array.isArray(payload?.envs) ? payload.envs : []),
                     ...groups.map((group) => envFromUnit(group.service_name)),
+                    ...data.map((item) => item.env),
                 ])
                 const filterChanged = loadedErrorsOnly !== errorsOnly
                 loadedErrorsOnly = errorsOnly
