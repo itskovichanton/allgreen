@@ -152,9 +152,7 @@ async function runChecks() {
         })
         const json = await response.json().catch(() => ({}))
         if (!response.ok || json?.error) {
-            const msg = json?.error?.message ?? `Error ${response.status}`
-            const reason = json?.error?.reason
-            showServerError(msg, reason ? `Code: ${reason}` : undefined)
+            showServerError(json?.error?.message, json?.error?.reason ?? `Error ${response.status}`)
             return
         }
         pushToast({

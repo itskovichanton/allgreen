@@ -193,17 +193,13 @@ export function useProjects() {
                 if (seq !== fetchSeq) return
 
                 if (response.status === 403 || json?.error?.reason === 'ERRCODE_ACCESS_DENIED') {
-                    const msg = json?.error?.message ?? 'Access denied'
-                    const reason = json?.error?.reason
-                    showServerError(msg, reason ? `Code: ${reason}` : undefined)
+                    showServerError(json?.error?.message, json?.error?.reason ?? 'Access denied')
                     sessionRejected(response, json)
                     if (isFirstLoad) isLoading.value = false
                     return
                 }
                 if (!response.ok) {
-                    const msg = json?.error?.message ?? `Error ${response.status}`
-                    const reason = json?.error?.reason
-                    showServerError(msg, reason ? `Code: ${reason}` : undefined)
+                    showServerError(json?.error?.message, json?.error?.reason ?? `Error ${response.status}`)
                     hasLoadError.value = true
                     const audio = new Audio('/sound/error.wav')
                     await audio.play().catch(() => {})

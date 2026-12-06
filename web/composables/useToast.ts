@@ -58,11 +58,12 @@ export function useToast() {
         setTimeout(() => remove(id), ms)
     }
 
-    /** Server response error (HTTP / JSON error) */
-    function showServerError(message: string, extraDetail?: string) {
+    /** Server response error. The message wins; the reason is used only when there is no message. */
+    function showServerError(message?: string | null, reason?: string | null) {
+        const text = typeof message === 'string' ? message.trim() : ''
+        const code = typeof reason === 'string' ? reason.replace(/^Code:\s*/i, '').trim() : ''
         push({
-            title: message || 'Server error',
-            detail: extraDetail,
+            title: text || code || 'Server error',
             variant: 'error',
         })
     }

@@ -19,24 +19,38 @@ const hasLoadError = ref(false)
 const searchQuery = ref('')
 let refreshTimer: ReturnType<typeof setInterval> | null = null
 
+function title(item: MachineCard) {
+    return item.name || item.hostname || item.ip
+}
+
+function sortKey(item: MachineCard) {
+    return title(item).trim().toLowerCase()
+}
+
+function isInactive(item: MachineCard) {
+    return item.healthcheck_enabled === false
+}
+
 const visible = computed(() => {
     const query = searchQuery.value.trim().toLowerCase()
-    if (!query) return items.value
-    return items.value.filter((item) => {
-        const team = item.team.map((person) => `${person.name} ${person.username} ${person.role}`).join(' ')
-        const haystack = [item.name, item.ip, item.description, item.env, item.category, item.hostname, team]
-            .join(' ')
-            .toLowerCase()
-        return haystack.includes(query)
+    const filtered = !query
+        ? items.value.slice()
+        : items.value.filter((item) => {
+            const team = item.team.map((person) => `${person.name} ${person.username} ${person.role}`).join(' ')
+            const haystack = [item.name, item.ip, item.description, item.env, item.category, item.hostname, team]
+                .join(' ')
+                .toLowerCase()
+            return haystack.includes(query)
+        })
+    return filtered.sort((a, b) => {
+        const inactiveDiff = Number(isInactive(a)) - Number(isInactive(b))
+        if (inactiveDiff !== 0) return inactiveDiff
+        return sortKey(a).localeCompare(sortKey(b), undefined, { sensitivity: 'base' })
     })
 })
 
 function flag(category: string) {
     return FLAG_SRC[category.trim().toLowerCase()] || ''
-}
-
-function title(item: MachineCard) {
-    return item.name || item.hostname || item.ip
 }
 
 function statusLabel(item: MachineCard) {

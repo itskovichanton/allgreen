@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Protocol
 
 from peewee import IntegrityError
@@ -8,8 +9,11 @@ from src.mybootstrap_mvc_itskovichanton.exceptions import CoreException, \
 from src.mybootstrap_pyauth_itskovichanton.entities import Session
 from src.mybootstrap_pyauth_itskovichanton.frontend.controller import GetUserAction
 
-from src.allgreen.adminapi.backend.entity.common import SearchServiceQuery, Service, USER_PERMISSION_SERVICE_EDIT
-from src.allgreen.adminapi.backend.repo.schema import ServiceM
+from src.allgreen.adminapi.backend.apis.service_api import ServiceApi
+from src.allgreen.adminapi.backend.entity.common import Deploy, SearchServiceQuery, Service, \
+    USER_PERMISSION_SERVICE_EDIT
+from src.allgreen.adminapi.backend.repo.machine_catalog import MachineCatalogM
+from src.allgreen.adminapi.backend.repo.schema import CategoryM, ServiceGroupM, ServiceM, UserServiceRolesM
 from src.allgreen.adminapi.backend.repo.service import ServiceRepo
 from src.allgreen.adminapi.backend.usecase.check_account_permission import CheckAccountPermissionUseCase
 
@@ -19,6 +23,7 @@ _REPO_MAX = 500
 _LONGREAD_MAX = 200_000
 _TAG_MAX = 40
 _TAGS_MAX = 24
+_DEFAULT_GROUP = "Services"
 
 
 class UpdateServiceUseCase(Protocol):
@@ -50,11 +55,19 @@ def _tags(value) -> list[str]:
     return tags
 
 
+def _category_code(value) -> str:
+    text = str(value or "").strip().lower()
+    if not text:
+        return "ex"
+    return text[:32]
+
+
 @bean
 class UpdateServiceUseCaseImpl(UpdateServiceUseCase):
     check_permissions_uc: CheckAccountPermissionUseCase
     get_user_action: GetUserAction
     service_repo: ServiceRepo
+    service_api: ServiceApi
 
     def update(self, session: Session, body: dict) -> Service:
         session = self.get_user_action.run(session)
@@ -64,6 +77,7 @@ class UpdateServiceUseCaseImpl(UpdateServiceUseCase):
         description = _text((body or {}).get("description"), _DESCRIPTION_MAX)
         repo_url = _text((body or {}).get("repo_url"), _REPO_MAX)
         longread = _text((body or {}).get("longread"), _LONGREAD_MAX)
+        tags = _tags((body or {}).get("tags"))
         if not name:
             raise CoreException(message="Service name is required")
         if not title:
@@ -71,17 +85,18 @@ class UpdateServiceUseCaseImpl(UpdateServiceUseCase):
         if not repo_url:
             raise CoreException(message="Repository URL is required")
         found = ServiceM.select(ServiceM.id).where(ServiceM.name == name).first()
-        if not found:
-            raise CoreException(message="Service not found",
-                                reason=ERR_REASON_SERVER_RESPONDED_WITH_ERROR_NOT_FOUND)
         try:
-            ServiceM.update(
-                title=title,
-                description=description or None,
-                repo_url=repo_url,
-                longread=longread or None,
-                tags=_tags((body or {}).get("tags")),
-            ).where(ServiceM.name == name).execute()
+            if found:
+                ServiceM.update(
+                    title=title,
+                    description=description or None,
+                    repo_url=repo_url,
+                    longread=longread or None,
+                    tags=tags,
+                ).where(ServiceM.name == name).execute()
+            else:
+                self._create(session=session, name=name, title=title, description=description,
+                             repo_url=repo_url, longread=longread, tags=tags)
         except IntegrityError:
             raise CoreException(message="Title or repository URL is already used by another service")
         clear_singleton_cache(None)
@@ -90,3 +105,79 @@ class UpdateServiceUseCaseImpl(UpdateServiceUseCase):
             raise CoreException(message="Service not found",
                                 reason=ERR_REASON_SERVER_RESPONDED_WITH_ERROR_NOT_FOUND)
         return services[0]
+
+    def _create(self, session: Session, name: str, title: str, description: str, repo_url: str,
+                longread: str, tags: list[str]):
+        category = self._ensure_category(self._category_from_deploy(name))
+        group = self._ensure_group(_DEFAULT_GROUP)
+        created = ServiceM.create(
+            name=name,
+            title=title,
+            description=description or None,
+            repo_url=repo_url,
+            longread=longread or None,
+            tags=tags,
+            deploy_name=name,
+            created_at=date.today(),
+            group=group.id,
+            category=category.id,
+        )
+        user_id = getattr(getattr(session, "user", None), "id", None)
+        if user_id:
+            exists = (UserServiceRolesM
+                      .select()
+                      .where(
+                          (UserServiceRolesM.service_id == created.id)
+                          & (UserServiceRolesM.user_id == user_id)
+                          & (UserServiceRolesM.user_role == "admin")
+                      )
+                      .exists())
+            if not exists:
+                UserServiceRolesM.create(service_id=created.id, user_id=user_id, user_role="admin")
+
+    def _category_from_deploy(self, name: str) -> str:
+        try:
+            listing = self.service_api.search_deploys(Deploy(name=name), with_machines=True)
+        except BaseException:
+            return "ex"
+        deploys = getattr(listing, "deploys", None) or []
+        machines = getattr(listing, "machines", None) or {}
+        for deploy in deploys:
+            deploy_name = getattr(deploy, "name", None) or ""
+            if str(deploy_name).strip().lower() != name.lower():
+                continue
+            machine = getattr(deploy, "machine", None)
+            ip = ""
+            if isinstance(machine, str):
+                ip = machine.strip()
+            elif machine is not None:
+                ip = str(getattr(machine, "ip", "") or "").strip()
+                code = _category_code(getattr(machine, "category", None))
+                if code != "ex":
+                    return code
+            if ip and isinstance(machines, dict):
+                known = machines.get(ip)
+                if known is not None:
+                    code = _category_code(getattr(known, "category", None))
+                    if code != "ex":
+                        return code
+            if ip:
+                row = MachineCatalogM.select(MachineCatalogM.category).where(MachineCatalogM.ip == ip).first()
+                if row and row.category:
+                    return _category_code(row.category)
+        return "ex"
+
+    @staticmethod
+    def _ensure_group(name: str) -> ServiceGroupM:
+        group, _ = ServiceGroupM.get_or_create(name=name)
+        return group
+
+    @staticmethod
+    def _ensure_category(code: str) -> CategoryM:
+        code = _category_code(code)
+        category = CategoryM.select().where(CategoryM.strid == code).first()
+        if category:
+            return category
+        label = code.upper() if len(code) <= 3 else code.capitalize()
+        category, _ = CategoryM.get_or_create(strid=code, defaults={"name": label})
+        return category

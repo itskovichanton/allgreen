@@ -221,16 +221,14 @@ export function useMachines() {
     async function readPayload(response: Response): Promise<unknown> {
         const json = await response.json().catch(() => ({}))
         if (response.status === 403 || json?.error?.reason === 'ERRCODE_ACCESS_DENIED') {
-            const msg = json?.error?.message ?? 'Access denied'
-            const reason = json?.error?.reason
-            showServerError(msg, reason ? `Code: ${reason}` : undefined)
+            const msg = json?.error?.message || json?.error?.reason || 'Access denied'
+            showServerError(json?.error?.message, json?.error?.reason ?? 'Access denied')
             sessionRejected(response, json)
             throw new Error(msg)
         }
         if (!response.ok || json?.error) {
-            const msg = json?.error?.message ?? `Error ${response.status}`
-            const reason = json?.error?.reason
-            showServerError(msg, reason ? `Code: ${reason}` : undefined)
+            const msg = json?.error?.message || json?.error?.reason || `Error ${response.status}`
+            showServerError(json?.error?.message, json?.error?.reason ?? `Error ${response.status}`)
             throw new Error(msg)
         }
         return json?.result ?? json

@@ -313,13 +313,12 @@ export function useServiceLinks() {
             ])
             const linksJson = await linksResponse.json().catch(() => ({}))
             if (linksResponse.status === 403 || linksJson?.error?.reason === 'ERRCODE_ACCESS_DENIED') {
-                showServerError(linksJson?.error?.message ?? 'Access denied')
+                showServerError(linksJson?.error?.message, linksJson?.error?.reason ?? 'Access denied')
                 sessionRejected(linksResponse, linksJson)
                 return
             }
             if (!linksResponse.ok || linksJson?.error) {
-                const reason = linksJson?.error?.reason
-                showServerError(linksJson?.error?.message ?? `Error ${linksResponse.status}`, reason ? `Code: ${reason}` : undefined)
+                showServerError(linksJson?.error?.message, linksJson?.error?.reason ?? `Error ${linksResponse.status}`)
                 if (!silent) hasLoadError.value = true
                 return
             }

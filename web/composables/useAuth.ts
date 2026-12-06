@@ -205,12 +205,12 @@ export function useAuth() {
                 const msg =
                     data?.error?.message ??
                     data?.message ??
-                    data?.error ??
+                    (typeof data?.error === 'string' ? data.error : null) ??
                     (typeof data?.detail === 'string' ? data.detail : null) ??
-                    `Error ${response.status}`
-                const reason = data?.error?.reason
-                showServerError(msg, reason ? `Code: ${reason}` : undefined)
-                return { success: false, error: msg }
+                    ''
+                const reason = data?.error?.reason ?? `Error ${response.status}`
+                showServerError(msg, reason)
+                return { success: false, error: (typeof msg === 'string' && msg.trim()) ? msg : reason }
             }
             const payload = data?.result ?? data
             const jwtFromBody =

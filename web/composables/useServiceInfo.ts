@@ -201,17 +201,13 @@ export function useServiceInfo() {
             if (seq !== requestSeq) return
             const denied = parsed.find(({ response, json }) => response.status === 403 || json?.error?.reason === 'ERRCODE_ACCESS_DENIED')
             if (denied) {
-                const msg = denied.json?.error?.message ?? 'Access denied'
-                const reason = denied.json?.error?.reason
-                showServerError(msg, reason ? `Code: ${reason}` : undefined)
+                showServerError(denied.json?.error?.message, denied.json?.error?.reason ?? 'Access denied')
                 sessionRejected(denied.response, denied.json)
                 return
             }
             const failed = parsed.find(({ response, json }) => !response.ok || json?.error)
             if (failed) {
-                const msg = failed.json?.error?.message ?? `Error ${failed.response.status}`
-                const reason = failed.json?.error?.reason
-                showServerError(msg, reason ? `Code: ${reason}` : undefined)
+                showServerError(failed.json?.error?.message, failed.json?.error?.reason ?? `Error ${failed.response.status}`)
                 hasLoadError.value = true
                 return
             }

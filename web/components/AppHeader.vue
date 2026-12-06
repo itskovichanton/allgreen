@@ -22,6 +22,38 @@ const onSettings = computed(() => route.path === '/settings' || route.path.start
 
 const userMenuOpen = ref(false)
 const userMenuWrapRef = ref<HTMLElement | null>(null)
+const navRef = ref<HTMLElement | null>(null)
+const indicatorReady = ref(false)
+const indicatorStyle = ref({ left: '0px', top: '0px', width: '0px', opacity: '0' })
+let indicatorFrame = 0
+
+function updateNavIndicator() {
+    const nav = navRef.value
+    if (!nav) return
+    const active = nav.querySelector<HTMLElement>('.app-nav-link.router-link-exact-active, .app-nav-link--current')
+    if (!active) {
+        indicatorStyle.value = { left: '0px', top: '0px', width: '0px', opacity: '0' }
+        return
+    }
+    const navBox = nav.getBoundingClientRect()
+    const linkBox = active.getBoundingClientRect()
+    indicatorStyle.value = {
+        left: `${linkBox.left - navBox.left + nav.scrollLeft}px`,
+        top: `${linkBox.bottom - navBox.top - 2}px`,
+        width: `${linkBox.width}px`,
+        opacity: '1',
+    }
+    if (!indicatorReady.value) {
+        requestAnimationFrame(() => {
+            indicatorReady.value = true
+        })
+    }
+}
+
+function scheduleNavIndicator() {
+    cancelAnimationFrame(indicatorFrame)
+    indicatorFrame = requestAnimationFrame(updateNavIndicator)
+}
 
 function toggleUserMenu() {
     userMenuOpen.value = !userMenuOpen.value
@@ -47,11 +79,29 @@ function onDocClick(e: MouseEvent) {
     if (!el.contains(e.target as Node)) closeUserMenu()
 }
 
+watch(
+    () => [route.fullPath, can('read_health'), can('links_health'), onSettings.value] as const,
+    async () => {
+        if (onSettings.value) {
+            indicatorReady.value = false
+            indicatorStyle.value = { left: '0px', top: '0px', width: '0px', opacity: '0' }
+            return
+        }
+        await nextTick()
+        scheduleNavIndicator()
+    },
+    { immediate: true },
+)
+
 onMounted(() => {
     document.addEventListener('click', onDocClick)
+    window.addEventListener('resize', scheduleNavIndicator)
+    scheduleNavIndicator()
 })
 onUnmounted(() => {
     document.removeEventListener('click', onDocClick)
+    window.removeEventListener('resize', scheduleNavIndicator)
+    cancelAnimationFrame(indicatorFrame)
 })
 </script>
 
@@ -115,7 +165,7 @@ onUnmounted(() => {
                     {{ statusText }}
                 </span>
             </div>
-            <nav v-if="!onSettings" class="app-nav" aria-label="Sections">
+            <nav v-if="!onSettings" ref="navRef" class="app-nav" aria-label="Sections">
                 <NuxtLink v-if="can('read_health')" to="/" class="app-nav-link">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13a8 8 0 1 0 16 0"/><path d="M12 13V7"/><path d="M12 13l4 2"/></svg>
                     Health
@@ -136,6 +186,12 @@ onUnmounted(() => {
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 12a5 5 0 0 1 0-7l1-1a5 5 0 0 1 7 7l-1 1"/><path d="M15 12a5 5 0 0 1 0 7l-1 1a5 5 0 0 1-7-7l1-1"/></svg>
                     Links
                 </NuxtLink>
+                <span
+                    class="app-nav-indicator"
+                    :class="{ 'app-nav-indicator--ready': indicatorReady }"
+                    :style="indicatorStyle"
+                    aria-hidden="true"
+                />
             </nav>
         </div>
     </header>
@@ -155,6 +211,7 @@ onUnmounted(() => {
 }
 
 .app-nav {
+    position: relative;
     grid-column: 1 / -1;
     display: flex;
     justify-content: center;
@@ -164,6 +221,8 @@ onUnmounted(() => {
 }
 
 .app-nav-link {
+    position: relative;
+    z-index: 1;
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
@@ -172,7 +231,6 @@ onUnmounted(() => {
     color: var(--gray);
     text-decoration: none;
     padding-bottom: 0.28rem;
-    border-bottom: 2px solid transparent;
 }
 
 .app-nav-link svg {
@@ -188,7 +246,24 @@ onUnmounted(() => {
 .app-nav-link.router-link-exact-active,
 .app-nav-link--current {
     color: var(--dark);
-    border-bottom-color: #3cae3a;
+}
+
+.app-nav-indicator {
+    position: absolute;
+    height: 2px;
+    border-radius: 999px;
+    background: #3cae3a;
+    pointer-events: none;
+    opacity: 0;
+    transform: translateZ(0);
+}
+
+.app-nav-indicator--ready {
+    transition:
+        left 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+        top 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+        width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.18s ease;
 }
 
 .header-left {

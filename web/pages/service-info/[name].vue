@@ -328,7 +328,10 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                 </p>
                 <p v-if="detail.machine" class="line">
                     <MetaIcon name="server" />
-                    <span>machine: {{ detail.machine }}</span>
+                    <span>
+                        machine:
+                        <NuxtLink class="text-link" :to="`/machines/${encodeURIComponent(detail.machine)}`">{{ detail.machine }}</NuxtLink>
+                    </span>
                 </p>
                 <p v-if="detail.adminUrl" class="line">
                     <MetaIcon name="link" />

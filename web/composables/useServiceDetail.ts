@@ -216,16 +216,13 @@ export function useServiceDetail(serviceName: Ref<string>) {
     async function readJson(response: Response): Promise<Record<string, unknown>> {
         const json = await response.json().catch(() => ({}))
         if (response.status === 403 || json?.error?.reason === 'ERRCODE_ACCESS_DENIED') {
-            const msg = json?.error?.message ?? 'Access denied'
-            const reason = json?.error?.reason
-            showServerError(msg, reason ? `Code: ${reason}` : undefined)
+            showServerError(json?.error?.message, json?.error?.reason ?? 'Access denied')
             sessionRejected(response, json)
             throw new Error('access-denied')
         }
         if (!response.ok || json?.error) {
-            const msg = json?.error?.message ?? `Error ${response.status}`
-            const reason = json?.error?.reason
-            showServerError(msg, reason ? `Code: ${reason}` : undefined)
+            const msg = (json?.error?.message || json?.error?.reason || `Error ${response.status}`) as string
+            showServerError(json?.error?.message, json?.error?.reason ?? `Error ${response.status}`)
             const handled = new Error(msg)
             handled.name = 'HandledApiError'
             throw handled
