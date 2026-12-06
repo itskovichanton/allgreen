@@ -382,6 +382,13 @@ function formatTableCell(cell: unknown): unknown {
     return cell
 }
 
+/** Error stays red. A warn() check is amber even when the payload was stored with hasError. */
+const tone = computed<'error' | 'warning' | 'ok'>(() => {
+    if (props.project.hasWarning) return 'warning'
+    if (props.project.hasError) return 'error'
+    return 'ok'
+})
+
 /** "just now" / "Ns ago" / "Nm ago" / "Nh ago" from an API timestamp (naive = UTC). */
 function timeAgo(iso: string): string {
     const d = parseApiDate(iso)
@@ -395,9 +402,11 @@ function timeAgo(iso: string): string {
         class="item"
         :class="{
             'item--updated': isUpdated,
-            'item--updated--error': isUpdated && project.hasError,
-            'item--updated--ok': isUpdated && !project.hasError,
-            'item--error': project.hasError,
+            'item--updated--error': isUpdated && tone === 'error',
+            'item--updated--warning': isUpdated && tone === 'warning',
+            'item--updated--ok': isUpdated && tone === 'ok',
+            'item--error': tone === 'error',
+            'item--warning': tone === 'warning',
             'item--expanded': expanded,
         }"
         role="button"
@@ -429,7 +438,7 @@ function timeAgo(iso: string): string {
             </div>
             <div v-if="hasMessageContent" class="item-message item-message--block" :class="{ 'item-message--expanded': expanded }" @click.stop>
                 <template v-for="(part, pidx) in messageDisplayParts" :key="pidx">
-                    <span v-if="part.type === 'text'" class="item-message-text" :class="{ 'item-message--error': project.hasError }">{{ part.value }}</span>
+                    <span v-if="part.type === 'text'" class="item-message-text" :class="{ 'item-message--error': tone === 'error', 'item-message--warning': tone === 'warning' }">{{ part.value }}</span>
                     <div v-else-if="part.type === 'table'" class="item-data-table-wrap">
                         <div v-if="part.title" class="item-data-table-title">{{ part.title }}</div>
                         <table
@@ -503,6 +512,14 @@ function timeAgo(iso: string): string {
     background: rgba(232, 92, 74, 0.1);
 }
 
+.item--warning {
+    background: rgba(196, 132, 26, 0.16);
+}
+
+.item--warning:hover {
+    background: rgba(196, 132, 26, 0.16);
+}
+
 .item--updated--error {
     background: rgba(232, 92, 74, 0.06);
 }
@@ -513,6 +530,19 @@ function timeAgo(iso: string): string {
     inset: 0;
     border-radius: 12px;
     animation: highlight-pulse-error 4.5s ease-in-out forwards;
+    pointer-events: none;
+}
+
+.item--updated--warning {
+    background: rgba(196, 132, 26, 0.1);
+}
+
+.item--updated--warning::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 12px;
+    animation: highlight-pulse-warning 4.5s ease-in-out forwards;
     pointer-events: none;
 }
 
@@ -617,6 +647,11 @@ function timeAgo(iso: string): string {
 
 .item-message--error {
     color: #e85c4a;
+    font-weight: 300;
+}
+
+.item-message--warning {
+    color: #8a5a00;
     font-weight: 300;
 }
 
@@ -784,6 +819,18 @@ function timeAgo(iso: string): string {
     }
     50% {
         box-shadow: 0 0 0 8px rgba(232, 92, 74, 0);
+    }
+    100% {
+        box-shadow: none;
+    }
+}
+
+@keyframes highlight-pulse-warning {
+    0% {
+        box-shadow: 0 0 0 0 rgba(196, 132, 26, 0.28);
+    }
+    50% {
+        box-shadow: 0 0 0 8px rgba(196, 132, 26, 0);
     }
     100% {
         box-shadow: none;

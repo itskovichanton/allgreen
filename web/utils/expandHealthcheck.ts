@@ -75,10 +75,35 @@ function formatOutput(output: unknown): string {
     }
 }
 
+const WARNING_PREFIX = /^\s*warning:\s*/i
+
+/** `warn()` prefixes the check text with `warning:`. `warning:ok` is a healthy sentinel. */
+export function presentCheckText(text: string): { warning: boolean; text: string } {
+    const match = WARNING_PREFIX.exec(text)
+    if (!match) return { warning: false, text }
+    const body = text.slice(match[0].length)
+    if (body.trim().toLowerCase() === 'ok') return { warning: false, text: body }
+    return { warning: true, text: body }
+}
+
+function withSeverity(item: Project, message: string, warning: boolean, failed: boolean): Project {
+    return {
+        ...item,
+        message,
+        hasWarning: warning,
+        hasError: warning ? false : failed,
+    }
+}
+
 function expandHealthcheckItem(item: Project): Project[] {
     if (typeof item.message !== 'string' || item.message.trim() === '') return [item]
     const extracted = extractHealthcheck(item.message)
-    if (!extracted) return [item]
+    if (!extracted) {
+        const presented = presentCheckText(item.message)
+        const warning = presented.warning || item.hasWarning === true
+        if (!warning && presented.text === item.message) return [item]
+        return [withSeverity(item, presented.text, warning, item.hasError)]
+    }
 
     const { report, suffix } = extracted
     const visible = report.results.filter((result) => result.checker !== '_important_moments')
@@ -97,18 +122,23 @@ function expandHealthcheckItem(item: Project): Project[] {
         const total = totals.get(result.checker) ?? 1
         const checkerLabel = total > 1 ? `${result.checker} (${n + 1})` : result.checker
         const name = baseName ? `${baseName} · ${checkerLabel}` : checkerLabel
-        const message = [formatOutput(result.output), suffix].filter((part) => part.trim() !== '').join('\n\n')
-        return {
-            ...item,
-            id: `${item.id}::${result.checker}::${n}`,
-            name,
+        const presented = presentCheckText(formatOutput(result.output))
+        const warning = presented.warning
+        const message = [presented.text, suffix].filter((part) => part.trim() !== '').join('\n\n')
+        return withSeverity(
+            {
+                ...item,
+                id: `${item.id}::${result.checker}::${n}`,
+                name,
+            },
             message,
-            hasError: result.passed === false,
-        }
+            warning,
+            result.passed === false,
+        )
     })
 }
 
-/** One get_items entry with results[] → separate card per check. Red only when passed: false. */
+/** One get_items entry with results[] → separate card per check. Error when passed is false, warning when the output starts with `warning:`. */
 export function expandHealthcheckItems(items: Project[] | null | undefined): Project[] {
     if (!Array.isArray(items)) return []
     return items.flatMap(expandHealthcheckItem)

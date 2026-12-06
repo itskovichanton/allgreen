@@ -92,6 +92,7 @@ class Item:
     message: str
     category: str
     hasError: bool = False
+    hasWarning: bool = False
     service: str = ""
     machine_ip: str = ""
     ttl: datetime.timedelta = None
@@ -343,13 +344,14 @@ class CheckListAppBackendUseCase:
                         machine_ip=machine.ip or "",
                         hasError=has_error, message=message, id=f"machine-healthcheck:{machine.ip}"))
 
-    def _push_deploy_info(self, deploy: Deploy, message, has_error, checker=""):
+    def _push_deploy_info(self, deploy: Deploy, message, has_error, checker="", has_warning=False):
         self._push(
             Item(category=deploy.machine.category,
                  name=f"⚙️ {deploy.name}-{deploy.machine.category} - [{_get_checker_desc(checker)}]",
                  service=deploy.name or "",
                  machine_ip=deploy.machine.ip or "",
-                 hasError=has_error,
+                 hasError=has_error and not has_warning,
+                 hasWarning=has_warning,
                  message=f"{message}\n\nMachine: {deploy.machine.ip} ({deploy.machine.name})",
                  id=f"deploy-healthcheck:{deploy.systemd_name}-{checker}"),
         )
@@ -372,7 +374,13 @@ class CheckListAppBackendUseCase:
             output = w['output']
             output = output[output.index("warning:") + 8:].strip()
             if output and output != 'ok':
-                self._push_deploy_info(deploy, message=output, has_error=True, checker=checker)
+                self._push_deploy_info(
+                    deploy,
+                    message=f"warning:{output}",
+                    has_error=False,
+                    checker=checker,
+                    has_warning=True,
+                )
 
     def _on_healthcheck_normal(self, deploy: Deploy, data: dict):
         checker: str = data['checker']

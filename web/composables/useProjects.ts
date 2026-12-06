@@ -25,7 +25,11 @@ function describeProjectChange(prev: Project | undefined, next: Project): string
     if (next.hasError && !prev.hasError) {
         return message ? `${next.name}: ${message}` : `${next.name}: error`
     }
+    if (next.hasWarning && !prev.hasWarning) {
+        return message ? `${next.name}: ${message}` : `${next.name}: warning`
+    }
     if (!next.hasError && prev.hasError) return `${next.name}: error cleared`
+    if (!next.hasWarning && prev.hasWarning) return `${next.name}: warning cleared`
     if (prev.message !== next.message) {
         return message ? `${next.name}: ${message}` : `${next.name}: message changed`
     }
@@ -81,7 +85,8 @@ function noteChecklistOverdue(groups: ServiceChecklists[], sound: boolean, alrea
 
 const sortedProjects = computed(() => {
     return [...projects.value].sort((a, b) => {
-        if (a.hasError !== b.hasError) return a.hasError ? -1 : 1
+        const rank = (p: Project) => (p.hasError ? 0 : p.hasWarning ? 1 : 2)
+        if (rank(a) !== rank(b)) return rank(a) - rank(b)
         const aChanged = updatedIds.value.has(a.id)
         const bChanged = updatedIds.value.has(b.id)
         if (aChanged !== bChanged) return aChanged ? -1 : 1
@@ -99,7 +104,8 @@ function hasChanged(prev: Project | undefined, next: Project): boolean {
         prev.name !== next.name ||
         prev.category !== next.category ||
         prev.message !== next.message ||
-        prev.hasError !== next.hasError
+        prev.hasError !== next.hasError ||
+        prev.hasWarning !== next.hasWarning
     )
 }
 

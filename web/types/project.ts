@@ -11,6 +11,8 @@ export interface Project {
     category: string
     message: string
     hasError: boolean
+    /** Check output was passed through warn() (`warning:`). Not an error. */
+    hasWarning?: boolean
     /** Catalog name when the card belongs to one service. */
     service?: string
     /** Address of the machine this card is about. */
