@@ -796,6 +796,7 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
 }
 
 .links-modal {
+    box-sizing: border-box;
     width: min(36rem, 100%);
     max-height: min(80vh, 40rem);
     overflow: auto;
@@ -831,13 +832,17 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
     display: flex;
     flex-direction: column;
     gap: 0.25rem;
+    min-width: 0;
     font-size: 0.75rem;
     font-weight: 300;
     color: var(--gray);
 }
 
 .link-card input {
+    box-sizing: border-box;
     width: 100%;
+    min-width: 0;
+    max-width: 100%;
     padding: 0.5rem 0.65rem;
     font-family: inherit;
     font-size: 0.875rem;
