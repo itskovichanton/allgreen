@@ -4,7 +4,12 @@ import type { ServiceDetail } from '~/composables/useServiceDetail'
 const route = useRoute()
 const router = useRouter()
 const serviceName = computed(() => decodeURIComponent(String(route.params.name ?? '')))
-const { detail, files, links, downloading, isLoading, isRefreshing, hasLoadError, notFound, pendingAction, load, runAction, downloadFile, saveInfo, saveLinks, setHealthcheck } = useServiceDetail(serviceName)
+const machine = computed(() => {
+    const raw = route.query.machine
+    const value = Array.isArray(raw) ? raw[0] : raw
+    return decodeURIComponent(String(value ?? '')).trim()
+})
+const { detail, files, links, downloading, isLoading, isRefreshing, hasLoadError, notFound, pendingAction, load, runAction, downloadFile, saveInfo, saveLinks, setHealthcheck } = useServiceDetail(serviceName, machine)
 const headerChrome = useHeaderChrome()
 const { can } = useAccess()
 
@@ -116,7 +121,7 @@ useHead(computed(() => ({
     title: detail.value?.title || serviceName.value || 'Service',
 })))
 
-watch(serviceName, () => {
+watch([serviceName, machine], () => {
     editing.value = false
     load()
 }, { immediate: true })
@@ -397,11 +402,13 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                     <MetaIcon name="gear" />
                     <span class="break">OS unit: {{ detail.systemdName }}</span>
                 </p>
-                <p v-if="detail.machine" class="line">
+                <p v-if="detail.machine || detail.machineName" class="line">
                     <MetaIcon name="server" />
                     <span>
                         machine:
-                        <NuxtLink class="text-link" :to="`/machines/${encodeURIComponent(detail.machine)}`">{{ detail.machine }}</NuxtLink>
+                        <template v-if="detail.machineName && detail.machineName !== detail.machine">{{ detail.machineName }}</template>
+                        <template v-if="detail.machineName && detail.machineName !== detail.machine && detail.machine"> · </template>
+                        <NuxtLink v-if="detail.machine" class="text-link" :to="`/machines/${encodeURIComponent(detail.machine)}`">{{ detail.machine }}</NuxtLink>
                     </span>
                 </p>
                 <p v-if="detail.adminUrl" class="line">

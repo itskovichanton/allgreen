@@ -18,9 +18,37 @@ help:
 	@echo "make test               all three"
 
 config:
-	PGHOST=localhost PGPASSWORD=allgreen $(PYTHON) deploy/render_config.py serviceapi serviceapi/config.yml
-	PGHOST=localhost PGPASSWORD=allgreen $(PYTHON) deploy/render_config.py adminapi adminapi/config.yml
-	PGHOST=localhost REDIS_HOST=localhost $(PYTHON) deploy/render_config.py alerts alerts/config.yml
+	set -a; [ -f .env ] && . ./.env; set +a; \
+	PGHOST=localhost PGPORT=15432 REDIS_HOST=localhost REDIS_PORT=6380 \
+	ADMINAPI_URL=http://127.0.0.1:8082 \
+	SERVICEAPI_URL=http://127.0.0.1:8081 \
+	ALERTS_URL=http://127.0.0.1:8084 \
+	S3_ENDPOINT=$${S3_ENDPOINT:-http://127.0.0.1:9000} \
+	S3_ACCESS_KEY=$${S3_ACCESS_KEY:-allgreen} \
+	S3_SECRET_KEY=$${S3_SECRET_KEY:-$${ALLGREEN_PASSWORD:-allgreen}} \
+	PGPASSWORD=$${ALLGREEN_PASSWORD:-allgreen} \
+	SERVICEAPI_AUTH_PASSWORD=$${ALLGREEN_PASSWORD:-allgreen} \
+	ADMINAPI_AUTH_PASSWORD=$${ALLGREEN_PASSWORD:-allgreen} \
+	AGENT_PASSWORD=$${AGENT_PASSWORD:-$${ALLGREEN_PASSWORD:-allgreen}} \
+	$(PYTHON) deploy/render_config.py serviceapi serviceapi/config.yml && \
+	PGHOST=localhost PGPORT=15432 REDIS_HOST=localhost REDIS_PORT=6380 \
+	ADMINAPI_URL=http://127.0.0.1:8082 \
+	SERVICEAPI_URL=http://127.0.0.1:8081 \
+	ALERTS_URL=http://127.0.0.1:8084 \
+	S3_ENDPOINT=$${S3_ENDPOINT:-http://127.0.0.1:9000} \
+	S3_ACCESS_KEY=$${S3_ACCESS_KEY:-allgreen} \
+	S3_SECRET_KEY=$${S3_SECRET_KEY:-$${ALLGREEN_PASSWORD:-allgreen}} \
+	PGPASSWORD=$${ALLGREEN_PASSWORD:-allgreen} \
+	SERVICEAPI_AUTH_PASSWORD=$${ALLGREEN_PASSWORD:-allgreen} \
+	ADMINAPI_AUTH_PASSWORD=$${ALLGREEN_PASSWORD:-allgreen} \
+	$(PYTHON) deploy/render_config.py adminapi adminapi/config.yml && \
+	PGHOST=localhost PGPORT=15432 REDIS_HOST=localhost REDIS_PORT=6380 \
+	ADMINAPI_URL=http://127.0.0.1:8082 \
+	SERVICEAPI_URL=http://127.0.0.1:8081 \
+	PGPASSWORD=$${ALLGREEN_PASSWORD:-allgreen} \
+	SERVICEAPI_AUTH_PASSWORD=$${ALLGREEN_PASSWORD:-allgreen} \
+	ADMINAPI_AUTH_PASSWORD=$${ALLGREEN_PASSWORD:-allgreen} \
+	$(PYTHON) deploy/render_config.py alerts alerts/config.yml
 
 framework:
 	rm -rf .build/framework
@@ -70,7 +98,7 @@ dev-db:
 	docker compose up -d postgres redis migrate glitchtip-db glitchtip
 
 web:
-	cd web && npm install && npm run dev
+	zsh deploy/dev-ui.sh
 
 test-unit:
 	$(PYTHON) -m pytest tests/unit -m unit

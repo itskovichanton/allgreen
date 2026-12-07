@@ -25,7 +25,11 @@ const router = useRouter()
 function openService() {
     const name = props.item.serviceName
     if (!name) return
-    router.push(`/service-info/${encodeURIComponent(name)}`)
+    const machine = props.item.machine.trim()
+    router.push({
+        path: `/service-info/${encodeURIComponent(name)}`,
+        query: machine ? { machine } : {},
+    })
 }
 
 const portText = computed(() => {
@@ -72,13 +76,19 @@ function flagEmoji(code: string): string {
                 </svg>
                 <span>{{ item.description }}</span>
             </p>
-            <p v-if="item.env" class="card-line">
+            <p v-if="item.env || item.machine" class="card-line">
                 <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <polygon points="12 2 2 7 12 12 22 7 12 2"/>
                     <polyline points="2 17 12 22 22 17"/>
                     <polyline points="2 12 12 17 22 12"/>
                 </svg>
-                <span>environment: {{ item.env }}</span>
+                <span>
+                    <template v-if="item.env">environment: {{ item.env }}</template>
+                    <template v-if="item.env && (item.machineName || item.machine)"> · </template>
+                    <template v-if="item.machineName && item.machineName !== item.machine">{{ item.machineName }}</template>
+                    <template v-if="item.machineName && item.machineName !== item.machine && item.machine"> · </template>
+                    <template v-if="item.machine">{{ item.machine }}</template>
+                </span>
             </p>
             <p v-if="item.author" class="card-line">
                 <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">

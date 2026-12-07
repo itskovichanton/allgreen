@@ -6,9 +6,15 @@ from src.mybootstrap_ioc_itskovichanton.ioc import bean
 from src.mybootstrap_pyauth_itskovichanton.backend.auth import Authentificator, PasswordValidator
 from src.mybootstrap_pyauth_itskovichanton.entities import User
 
+from src.allgreen.adminapi.backend.entity.common import (
+    USER_PERMISSION_OPERATE_DEPLOYS,
+    USER_PERMISSION_SERVICE_ACTIONS,
+)
 from src.allgreen.adminapi.backend.repo.db import DB
+from src.allgreen.adminapi.backend.repo.schema import DictUserPermissionM, UserM, UserPermissionM
 from src.allgreen.adminapi.backend.repo.user import DBUserRepoImpl
 from src.allgreen.adminapi.frontend.server import Server
+from src.allgreen.greeny import DEFAULT_GREENY_PASSWORD, GREENY_NAME, GREENY_ROLE, GREENY_USERNAME
 
 
 @dataclass
@@ -17,7 +23,7 @@ class _Auth:
     password: str = ""
 
 
-@bean(auth=("auth", _Auth, _Auth()))
+@bean(auth=("auth", _Auth, _Auth()), greeny_password=("greeny.password", str, DEFAULT_GREENY_PASSWORD))
 class AdminApiApp(Application):
     server: Server
     db: DB
@@ -33,4 +39,39 @@ class AdminApiApp(Application):
             # later login fail once the startup session expires.
             secret = self.password_validator.generate_hash(self.auth.password)
             self.auther.register(User(username=self.auth.username, password=secret), idempotent=True)
+        self._ensure_greeny()
         self.server.start()
+
+    def _ensure_greeny(self):
+        """Строка в списке пользователей и права на стоп/рестарт. Пароль живёт рядом, в карточке его нет."""
+        row = UserM.get_or_none(UserM.username == GREENY_USERNAME)
+        if row is None:
+            row = UserM.create(
+                username=GREENY_USERNAME,
+                name=GREENY_NAME,
+                email="greeny@allgreen.local",
+                role=GREENY_ROLE,
+                telegram_username=GREENY_USERNAME,
+                status=1,
+            )
+        elif row.deleted_at is not None:
+            row.deleted_at = None
+            row.role = GREENY_ROLE
+            row.save()
+        for name in (USER_PERMISSION_SERVICE_ACTIONS, USER_PERMISSION_OPERATE_DEPLOYS):
+            perm = DictUserPermissionM.get_or_none(DictUserPermissionM.name == name)
+            if perm is None:
+                continue
+            exists = UserPermissionM.select().where(
+                (UserPermissionM.user_id == row.id) & (UserPermissionM.permission_id == perm.id)
+            ).first()
+            if exists is None:
+                UserPermissionM.insert(user_id=row.id, permission_id=perm.id).execute()
+        secret = self.password_validator.generate_hash(self.greeny_password or DEFAULT_GREENY_PASSWORD)
+        self.user_repo.put(User(
+            username=GREENY_USERNAME,
+            name=GREENY_NAME,
+            role=GREENY_ROLE,
+            password=secret,
+            slug="service",
+        ))

@@ -22,6 +22,10 @@ export type ServiceCardModel = {
     listening: boolean | null
     url: string
     systemdName: string
+    /** Host address. Same service name on another host is a different row. */
+    machine: string
+    /** Catalog name of that host. The service page accepts this or the address. */
+    machineName: string
     healthcheckEnabled: boolean
     searchText: string
 }
@@ -48,10 +52,25 @@ function collectText(value: unknown, out: string[]) {
     }
 }
 
+export function machineAddress(machine: DeployInfo['machine']): { ip: string; name: string } {
+    if (!machine) return { ip: '', name: '' }
+    if (typeof machine === 'string') {
+        const value = machine.trim()
+        if (!value) return { ip: '', name: '' }
+        return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(value) ? { ip: value, name: '' } : { ip: '', name: value }
+    }
+    return { ip: asText(machine.ip), name: asText(machine.name) }
+}
+
 function machineText(machine: DeployInfo['machine']): string {
-    if (!machine) return ''
-    if (typeof machine === 'string') return machine.trim()
-    return asText(machine.ip) || asText(machine.name)
+    const address = machineAddress(machine)
+    return address.ip || address.name
+}
+
+export function matchesMachine(ip: string, name: string, host: string): boolean {
+    const wanted = host.trim().toLowerCase()
+    if (!wanted) return true
+    return ip.trim().toLowerCase() === wanted || name.trim().toLowerCase() === wanted
 }
 
 export function isPortListening(status: string): boolean | null {
@@ -72,11 +91,17 @@ export function toServiceCard(raw: DeployInfo, index: number): ServiceCardModel 
     const url = asText(raw.internal_url) || asText(raw.url)
     const texts: string[] = []
     collectText(raw, texts)
-    const machine = machineText(raw.machine)
+    const address = machineAddress(raw.machine)
+    const machine = address.ip || address.name
+    const machineName = address.name
     if (machine) texts.push(machine)
+    if (machineName && machineName !== machine) texts.push(machineName)
 
+    const systemdName = asText(raw.systemd_name)
+    const port = asText(raw.port)
+    const identity = [systemdName || name, machine, port].filter(Boolean).join('@')
     return {
-        key: asText(raw.systemd_name) || `${name}:${machine}:${asText(raw.port)}:${index}`,
+        key: identity || String(index),
         title,
         serviceName: name,
         name: name && name !== title ? name : '',
@@ -88,11 +113,13 @@ export function toServiceCard(raw: DeployInfo, index: number): ServiceCardModel 
         category: asText(service?.category?.name),
         categoryCode,
         categoryName,
-        port: asText(raw.port),
+        port,
         portStatus,
         listening: isPortListening(portStatus),
         url,
-        systemdName: asText(raw.systemd_name),
+        systemdName,
+        machine,
+        machineName,
         healthcheckEnabled: raw.healthcheck_enabled !== false,
         searchText: texts.join('\n').toLowerCase(),
     }
@@ -111,7 +138,7 @@ export function extractDeploys(data: unknown): DeployInfo[] {
     return []
 }
 
-const LIST_CACHE_KEY = 'allgreen-service-info-list'
+const LIST_CACHE_KEY = 'allgreen-service-info-list-v3'
 
 type ListCache = {
     items: ServiceCardModel[]
@@ -149,21 +176,45 @@ const hasLoadError = ref(false)
 const lastUpdateTime = ref<Date | null>(storedList ? new Date(storedList.updatedAt) : null)
 let requestSeq = 0
 
-export function rememberServiceHealth(systemdName: string, enabled: boolean) {
+export function rememberServiceHealth(systemdName: string, enabled: boolean, machine = '') {
     const unit = systemdName.trim()
+    const host = machine.trim().toLowerCase()
     if (!unit) return
     const next = items.value.map((item) => (
-        item.systemdName === unit ? { ...item, healthcheckEnabled: enabled } : item
+        item.systemdName === unit && matchesMachine(item.machine, item.machineName || '', host)
+            ? { ...item, healthcheckEnabled: enabled }
+            : item
     ))
     items.value = next
     writeListCache(next, new Date())
 }
 
-export function cachedServiceCard(name: string): ServiceCardModel | null {
+export function cachedServiceCard(name: string, machine = ''): ServiceCardModel | null {
     const key = name.trim().toLowerCase()
+    const host = machine.trim().toLowerCase()
     if (!key) return null
     const matches = items.value.filter((item) => item.serviceName.toLowerCase() === key)
-    return matches.find((item) => item.listening === true) ?? matches[0] ?? null
+    const onHost = host
+        ? matches.filter((item) => matchesMachine(item.machine, item.machineName || '', host))
+        : matches
+    if (host) return onHost[0] ?? null
+    return onHost.find((item) => item.listening === true) ?? onHost[0] ?? null
+}
+
+function compareText(left: string, right: string) {
+    return left.localeCompare(right, 'en', { sensitivity: 'base', numeric: true })
+}
+
+/** Catalog identity only. Reachability must not move a row between refreshes. */
+export function compareServiceCards(left: ServiceCardModel, right: ServiceCardModel) {
+    return compareText(left.title, right.title)
+        || compareText(left.serviceName, right.serviceName)
+        || compareText(left.env, right.env)
+        || compareText(left.machineName || '', right.machineName || '')
+        || compareText(left.machine, right.machine)
+        || compareText(left.port, right.port)
+        || compareText(left.systemdName, right.systemdName)
+        || compareText(left.key, right.key)
 }
 
 export function useServiceInfo() {
@@ -231,6 +282,7 @@ export function useServiceInfo() {
             })
             remember(discovered)
             const updatedAt = new Date()
+            next.sort(compareServiceCards)
             items.value = next
             lastUpdateTime.value = updatedAt
             writeListCache(next, updatedAt)

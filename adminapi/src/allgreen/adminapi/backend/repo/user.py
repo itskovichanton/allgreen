@@ -21,13 +21,15 @@ class DBUserRepoImpl(DBUserRepo):
         self._service_users: dict[str, User] = {}
 
     def put(self, a: User):
-        # Sign-in calls put() for every account. Only accounts that are not in the
-        # catalog belong here: permission checks treat this map as a service account.
+        # Password is kept even for a catalog row: the users table has no password
+        # column, and Basic auth (healthcheck, restarts) still has to log in.
+        # A catalog id stays an int, so permission checks do not treat it as a
+        # bypass service account.
         if not a.username:
             return
-        if UserM.select(UserM.id).where(UserM.username == a.username).first():
-            return
-        self._service_users[a.username] = a
+        catalog = UserM.select(UserM.id).where(UserM.username == a.username).first()
+        if a.password or not catalog:
+            self._service_users[a.username] = a
 
     def find(self, criteria: User) -> User:
         if not criteria.username:
@@ -41,7 +43,11 @@ class DBUserRepoImpl(DBUserRepo):
             # Only a catalog row is a peewee model. The decorator would also
             # rewrite the in-memory service account into an empty model, and
             # the next password check then crashes.
-            return convert_to_real_entity(row)
+            user = convert_to_real_entity(row)
+            cached = self._service_users.get(criteria.username)
+            if cached and cached.password and not getattr(user, "password", None):
+                user.password = cached.password
+            return user
         return self._service_users.get(criteria.username)
 
     def find_public(self, user_id: int) -> UserProfile | None:

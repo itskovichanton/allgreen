@@ -152,7 +152,12 @@ function openService(payload: { event?: MouseEvent; node: { data: LinkNode } }) 
     if (target instanceof Element && target.closest('.box-edit')) return
     const name = payload.node.data.service_name?.trim()
     if (!name || payload.node.data.kind !== 'service') return
-    router.push(`/service-info/${encodeURIComponent(name)}`)
+    const host = payload.node.data.address.split(':')[0]?.trim() ?? ''
+    const machine = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) ? host : ''
+    router.push({
+        path: `/service-info/${encodeURIComponent(name)}`,
+        query: machine ? { machine } : {},
+    })
 }
 
 type LinkAuthor = {

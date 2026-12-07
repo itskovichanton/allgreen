@@ -19,7 +19,7 @@ DEPLOY_ACTION_STATUS_FAILED = "failed"
 
 class DeployControllerUseCase(Protocol):
 
-    def execute(self, deploy: Deploy | str, action: str, machine: Machine | str):
+    def execute(self, deploy: Deploy | str, action: str, machine: Machine | str, actor: str = None, reason: str = None):
         ...
 
 
@@ -28,7 +28,7 @@ class DeployControllerUseCaseImpl(DeployControllerUseCase):
     agent: Agent
     list_deploys_uc: ListDeploysUseCase
 
-    def execute(self, deploy: Deploy | str, action: str, machine: Machine | str):
+    def execute(self, deploy: Deploy | str, action: str, machine: Machine | str, actor: str = None, reason: str = None):
 
         if action not in (DEPLOY_ACTION_RESTART, DEPLOY_ACTION_STOP):
             raise CoreException(message=f"Action {action} is not supported", reason=ERR_REASON_VALIDATION)
@@ -51,7 +51,7 @@ class DeployControllerUseCaseImpl(DeployControllerUseCase):
         event = EVENT_DEPLOY_RESTARTED if action == DEPLOY_ACTION_RESTART else EVENT_DEPLOY_STOPPED
 
         event_bus.emit(event, deploy=deploy, action=action, machine=machine,
-                       status=DEPLOY_ACTION_STATUS_STARTED, threads=True)
+                       status=DEPLOY_ACTION_STATUS_STARTED, actor=actor, reason=reason, threads=True)
         r = None
         try:
             if action == DEPLOY_ACTION_RESTART:
@@ -59,10 +59,10 @@ class DeployControllerUseCaseImpl(DeployControllerUseCase):
             elif action == DEPLOY_ACTION_STOP:
                 r = self.agent.stop_service(ip=machine_ip, service=deploy.systemd_name)
             event_bus.emit(event, deploy=deploy, action=action, machine=machine, status=DEPLOY_ACTION_STATUS_DONE,
-                           threads=True)
+                           actor=actor, reason=reason, threads=True)
         except BaseException as ex:
             event_bus.emit(event, deploy=deploy, action=action, machine=machine, status=DEPLOY_ACTION_STATUS_FAILED,
-                           threads=True, err=ex)
+                           threads=True, err=ex, actor=actor, reason=reason)
             raise ex
 
         return r

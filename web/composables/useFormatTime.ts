@@ -43,6 +43,7 @@ export function useFormatTime() {
     }
 
     function startTickInterval() {
+        if (!import.meta.client) return 0
         server.ensureTick()
         if (!timer) {
             timer = setInterval(() => {

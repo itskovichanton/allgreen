@@ -56,7 +56,7 @@ add_migration() {
     return
   fi
   awk -v file="$file" -v db="$db" '
-    $0 == "  serviceapi:" && !done {
+    $0 == "  minio:" && !done {
       print "        psql -h \"$$PGHOST\" -p \"$$PGPORT\" -U \"$$PGUSER\" -d " db " -v ON_ERROR_STOP=1 \\"
       print "          -f /opt/allgreen/deploy/postgres/migrations/" file
       print ""
@@ -83,6 +83,14 @@ add_migration 010_allgreen_admin.sql
 add_migration 011_allgreen_admin.sql
 add_migration 012_allgreen.sql allgreen
 add_migration 013_allgreen.sql allgreen
+add_migration 014_allgreen.sql allgreen
+add_migration 015_allgreen.sql allgreen
+add_migration 016_allgreen.sql allgreen
+add_migration 018_allgreen.sql allgreen
+add_migration 017_allgreen_admin.sql
+add_migration 019_allgreen_admin.sql
+add_migration 020_allgreen.sql allgreen
+add_migration 020_allgreen_admin.sql
 if grep -q 'EMAIL_URL: consolemail://$' docker-compose.yml; then
   awk '{gsub(/EMAIL_URL: consolemail:\/\//, "EMAIL_URL: ${GLITCHTIP_EMAIL_URL:-consolemail://}")} {print}' \
     docker-compose.yml > docker-compose.yml.new

@@ -1,5 +1,5 @@
 import type { DeployInfo, DeployService } from '~/types/deploy'
-import { cachedServiceCard, extractDeploys, isPortListening, rememberServiceHealth, type ServiceCardModel } from '~/composables/useServiceInfo'
+import { cachedServiceCard, extractDeploys, isPortListening, machineAddress, matchesMachine, rememberServiceHealth, type ServiceCardModel } from '~/composables/useServiceInfo'
 
 export type ServiceDetail = {
     serviceName: string
@@ -18,6 +18,7 @@ export type ServiceDetail = {
     adminUrl: string
     systemdName: string
     machine: string
+    machineName: string
     longread: string
     tags: string
     port: string
@@ -59,12 +60,6 @@ function text(value: unknown): string {
     if (typeof value === 'string') return value.trim()
     if (typeof value === 'number' && Number.isFinite(value)) return String(value)
     return ''
-}
-
-function machineText(machine: DeployInfo['machine']): string {
-    if (!machine) return ''
-    if (typeof machine === 'string') return machine.trim()
-    return text(machine.ip) || text(machine.name)
 }
 
 function parseTeam(value: unknown): TeamMemberCard[] {
@@ -143,6 +138,7 @@ function buildDetail(name: string, deploy: DeployInfo | null, service: DeploySer
     const title = text(merged?.title) || text(deploy?.name) || name
     const serviceName = text(deploy?.name) || text(merged?.name) || name
     const portStatus = text(deploy?.port_status)
+    const address = machineAddress(deploy?.machine)
     return {
         serviceName,
         title,
@@ -159,7 +155,8 @@ function buildDetail(name: string, deploy: DeployInfo | null, service: DeploySer
         sentryUrl: '',
         adminUrl: text(deploy?.internal_url) || text(deploy?.url),
         systemdName: text(deploy?.systemd_name),
-        machine: machineText(deploy?.machine),
+        machine: address.ip || address.name,
+        machineName: address.name,
         longread: text(merged?.longread),
         tags: Array.isArray(merged?.tags) ? merged.tags.map((tag) => text(tag)).filter(Boolean).join(', ') : '',
         port: text(deploy?.port),
@@ -179,6 +176,10 @@ function buildDetail(name: string, deploy: DeployInfo | null, service: DeploySer
 
 const detailByName = new Map<string, ServiceDetail>()
 
+function detailKey(name: string, machine = '') {
+    return `${name.trim().toLowerCase()}\n${machine.trim().toLowerCase()}`
+}
+
 function detailFromCard(card: ServiceCardModel): ServiceDetail {
     return {
         serviceName: card.serviceName,
@@ -195,8 +196,9 @@ function detailFromCard(card: ServiceCardModel): ServiceDetail {
         repoUrl: '',
         sentryUrl: '',
         adminUrl: card.url,
-        systemdName: '',
-        machine: '',
+        systemdName: card.systemdName,
+        machine: card.machine,
+        machineName: card.machineName || '',
         longread: '',
         tags: '',
         port: card.port,
@@ -214,13 +216,24 @@ function detailFromCard(card: ServiceCardModel): ServiceDetail {
     }
 }
 
-function cachedDetail(name: string): ServiceDetail | null {
+function cachedDetail(name: string, machine = ''): ServiceDetail | null {
     const key = name.trim().toLowerCase()
     if (!key) return null
-    return detailByName.get(key) ?? null
+    return detailByName.get(detailKey(name, machine)) ?? null
 }
 
-export function useServiceDetail(serviceName: Ref<string>) {
+function pickDeploy(matched: DeployInfo[], machine: string): DeployInfo | null {
+    const host = machine.trim().toLowerCase()
+    const pool = host
+        ? matched.filter((item) => {
+            const address = machineAddress(item.machine)
+            return matchesMachine(address.ip, address.name, host)
+        })
+        : matched
+    return pool.find((item) => isPortListening(text(item.port_status)) === true) ?? pool[0] ?? null
+}
+
+export function useServiceDetail(serviceName: Ref<string>, machine: Ref<string>) {
     const { fetchAdmin } = useAdminApi()
     const { sessionRejected } = useAuth()
     const { showServerError, showRequestFailed } = useToast()
@@ -254,22 +267,29 @@ export function useServiceDetail(serviceName: Ref<string>) {
         return json
     }
 
-    function primeFromCache(name: string) {
-        const known = cachedDetail(name) ?? (() => {
-            const card = cachedServiceCard(name)
+    function sameDeploy(current: ServiceDetail | null, name: string, host: string) {
+        if (!current) return false
+        if (current.serviceName.trim().toLowerCase() !== name.toLowerCase()) return false
+        if (!host) return true
+        return matchesMachine(current.machine, current.machineName, host)
+    }
+
+    function primeFromCache(name: string, host: string) {
+        const known = cachedDetail(name, host) ?? (() => {
+            const card = cachedServiceCard(name, host)
             return card ? detailFromCard(card) : null
         })()
-        const currentName = detail.value?.serviceName.trim().toLowerCase() ?? ''
         if (known) {
-            if (currentName !== name.toLowerCase()) detail.value = known
+            if (!sameDeploy(detail.value, name, host)) detail.value = known
             notFound.value = false
             return
         }
-        if (currentName && currentName !== name.toLowerCase()) detail.value = null
+        if (detail.value && !sameDeploy(detail.value, name, host)) detail.value = null
     }
 
     async function load() {
         const name = serviceName.value.trim()
+        const host = machine.value.trim()
         const seq = ++requestSeq
         if (!name) {
             detail.value = null
@@ -280,8 +300,8 @@ export function useServiceDetail(serviceName: Ref<string>) {
             isRefreshing.value = false
             return
         }
-        primeFromCache(name)
-        if ((detail.value?.serviceName ?? '').trim().toLowerCase() !== name.toLowerCase()) {
+        primeFromCache(name, host)
+        if (!sameDeploy(detail.value, name, host)) {
             files.value = []
             links.value = []
         }
@@ -309,7 +329,12 @@ export function useServiceDetail(serviceName: Ref<string>) {
 
         const remember = (next: ServiceDetail) => {
             detail.value = next
-            detailByName.set(name.toLowerCase(), next)
+            const keys = new Set<string>()
+            if (host) keys.add(host)
+            if (next.machine) keys.add(next.machine)
+            if (next.machineName) keys.add(next.machineName)
+            if (!keys.size) keys.add('')
+            for (const key of keys) detailByName.set(detailKey(name, key), next)
             notFound.value = false
             hasLoadError.value = false
             isLoading.value = false
@@ -326,13 +351,14 @@ export function useServiceDetail(serviceName: Ref<string>) {
                 if (service) {
                     const next = buildDetail(name, null, service)
                     const prev = detail.value
-                    if (prev && prev.serviceName.trim().toLowerCase() === name.toLowerCase()) {
+                    if (sameDeploy(prev, name, host)) {
                         next.env = prev.env || next.env
                         next.serviceType = prev.serviceType || next.serviceType
                         next.author = prev.author || next.author
                         next.adminUrl = prev.adminUrl || next.adminUrl
                         next.systemdName = prev.systemdName
                         next.machine = prev.machine
+                        next.machineName = prev.machineName
                         next.port = prev.port
                         next.portStatus = prev.portStatus
                         next.listening = prev.listening
@@ -342,6 +368,10 @@ export function useServiceDetail(serviceName: Ref<string>) {
                         next.runActive = prev.runActive
                         next.runLoad = prev.runLoad
                         next.healthcheckEnabled = prev.healthcheckEnabled
+                    }
+                    if (host && !matchesMachine(next.machine, next.machineName, host)) {
+                        if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) next.machine = host
+                        else next.machineName = host
                     }
                     remember(next)
                 }
@@ -358,16 +388,22 @@ export function useServiceDetail(serviceName: Ref<string>) {
                 const itemName = text(item.name) || text(item.service?.name)
                 return itemName.toLowerCase() === name.toLowerCase()
             })
-            const deploy = matched.find((item) => isPortListening(text(item.port_status)) === true) ?? matched[0] ?? null
-            if (!deploy && !service && !detail.value) {
+            const deploy = pickDeploy(matched, host)
+            if (deploy) {
+                remember(buildDetail(name, deploy, service))
+            } else if (!service && !detail.value) {
                 detail.value = null
                 files.value = []
                 links.value = []
                 notFound.value = true
-                detailByName.delete(name.toLowerCase())
+                detailByName.delete(detailKey(name, host))
                 return
+            } else if (service && !sameDeploy(detail.value, name, host)) {
+                const next = buildDetail(name, null, service)
+                if (host && /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) next.machine = host
+                else if (host) next.machineName = host
+                remember(next)
             }
-            if (deploy || service) remember(buildDetail(name, deploy, service))
 
             try {
                 const filesResponse = await filesTask
@@ -514,8 +550,8 @@ export function useServiceDetail(serviceName: Ref<string>) {
         await readJson(response)
         const next = { ...current, healthcheckEnabled: enabled }
         detail.value = next
-        detailByName.set(current.serviceName.trim().toLowerCase(), next)
-        rememberServiceHealth(unit, enabled)
+        detailByName.set(detailKey(current.serviceName, current.machine), next)
+        rememberServiceHealth(unit, enabled, current.machine)
     }
 
     return { detail, files, links, downloading, isLoading, isRefreshing, hasLoadError, notFound, pendingAction, load, runAction, downloadFile, saveInfo, saveLinks, setHealthcheck }

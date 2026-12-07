@@ -71,14 +71,14 @@ def serviceapi() -> dict:
         "pgdb": pg(env("SERVICEAPI_DB", "allgreen")),
         "redis": redis(),
         "adminapi": {
-            "url": env("ADMINAPI_URL", "http://adminapi:8082"),
+            "url": env("ADMINAPI_URL", "http://127.0.0.1:8082"),
             "s2s": {
                 "username": env("ADMINAPI_AUTH_USER", "adminapi"),
                 "password": env("ADMINAPI_AUTH_PASSWORD", "allgreen"),
             },
         },
         "alerts": {
-            "url": env("ALERTS_URL", "http://alerts:8084"),
+            "url": env("ALERTS_URL", "http://127.0.0.1:8084"),
             "enabled": flag("ALERTS_ENABLED", "false"),
         },
         "agent": {
@@ -119,13 +119,13 @@ def adminapi() -> dict:
         "pgdb": pg(env("ADMINAPI_DB", "allgreen_admin")),
         "redis": redis(),
         "serviceapi": {
-            "url": env("SERVICEAPI_URL", "http://serviceapi:8081"),
+            "url": env("SERVICEAPI_URL", "http://127.0.0.1:8081"),
             "s2s": {
                 "username": env("SERVICEAPI_AUTH_USER", "serviceapi"),
                 "password": env("SERVICEAPI_AUTH_PASSWORD", "allgreen"),
             },
         },
-        "alerts": {"url": env("ALERTS_URL", "http://alerts:8084")},
+        "alerts": {"url": env("ALERTS_URL", "http://127.0.0.1:8084")},
         "s3": {
             "endpoint": env("S3_ENDPOINT", ""),
             "access_key": env("S3_ACCESS_KEY", ""),
@@ -150,14 +150,14 @@ def alerts() -> dict:
         },
         "redis": redis(),
         "adminapi": {
-            "url": env("ADMINAPI_URL", "http://adminapi:8082"),
+            "url": env("ADMINAPI_URL", "http://127.0.0.1:8082"),
             "s2s": {
                 "username": env("ADMINAPI_AUTH_USER", "adminapi"),
                 "password": env("ADMINAPI_AUTH_PASSWORD", "allgreen"),
             },
         },
         "paas": {
-            "url": env("SERVICEAPI_URL", "http://serviceapi:8081"),
+            "url": env("SERVICEAPI_URL", "http://127.0.0.1:8081"),
             "s2s": {
                 "username": env("SERVICEAPI_AUTH_USER", "serviceapi"),
                 "password": env("SERVICEAPI_AUTH_PASSWORD", "allgreen"),
@@ -176,7 +176,7 @@ def example() -> dict:
         "app": {"version": env("APP_VERSION", "1.0.0"), "name": "allgreen-example"},
         "server": {"host": "0.0.0.0", "port": int(env("EXAMPLE_PORT", "8090"))},
         "redis": redis(),
-        "adminapi": {"url": env("ADMINAPI_URL", "http://adminapi:8082")},
+        "adminapi": {"url": env("ADMINAPI_URL", "http://127.0.0.1:8082")},
         "ui": {
             "title": "Example",
             "developer": "Anton Itskovich (https://github.com/itskovichanton/)",
@@ -191,7 +191,7 @@ def adminui() -> dict:
     return {
         "app": {"version": env("APP_VERSION", "1.0.0"), "name": "allgreen-adminui"},
         "server": {"host": "0.0.0.0", "port": int(env("ADMINUI_PORT", "8550"))},
-        "adminapi": {"url": env("ADMINAPI_URL", "http://adminapi:8082")},
+        "adminapi": {"url": env("ADMINAPI_URL", "http://127.0.0.1:8082")},
         "ui": {
             "title": "Allgreen",
             "developer": "Anton Itskovich (https://github.com/itskovichanton/)",

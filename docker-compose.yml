@@ -7,6 +7,8 @@ services:
       POSTGRES_DB: allgreen
     volumes:
       - pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:15432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U allgreen -d allgreen"]
       interval: 5s
@@ -15,6 +17,8 @@ services:
 
   redis:
     image: redis:7-alpine
+    ports:
+      - "127.0.0.1:6380:6379"
 
   migrate:
     image: monako9255/allgreen-serviceapi:${TAG:-latest}

@@ -154,7 +154,12 @@ class TelegramBotClientImpl(TelegramBotClient):
         self._logger = self.logger_service.get_file_logger("tgtg")
         token = (self.cfg.token or "").strip()
         if token and token != "change-me":
-            self.apply(token, None, {})
+            try:
+                self.apply(token, None, {})
+            except BaseException:
+                # A timeout here used to kill the process before the HTTP server
+                # listened. The settings watcher retries the same token.
+                self._logger.exception("telegram is not reachable; the alerts API will start without the bot")
 
     def set_work_group(self, chat_id, threads: dict | None):
         parsed_chat = int(chat_id) if str(chat_id or "").strip() else None

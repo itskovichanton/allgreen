@@ -187,9 +187,12 @@ class Alerts:
                                  deploy=deploy,
                                  level=1)
 
-    def _on_deploy_action_finished(self, deploy: Deploy, action: str, machine: Machine | str, status: str, err=None):
+    def _on_deploy_action_finished(self, deploy: Deploy, action: str, machine: Machine | str, status: str, err=None,
+                                   actor=None, reason=None):
+        who = f"\nBy: {actor}" if actor else ""
+        why = f"\nReason: {reason}" if reason else ""
         self.send_to_deploy_team(subject=f"Action '{_get_action(action)}' on deploy '{deploy.get_name()}'",
-                                 message=f"Action status: {_get_status(status)}\nError: {err}\n\nMachine: {machine.ip}",
+                                 message=f"Action status: {_get_status(status)}\nError: {err}{who}{why}\n\nMachine: {machine.ip}",
                                  deploy=deploy,
                                  level=1)
 

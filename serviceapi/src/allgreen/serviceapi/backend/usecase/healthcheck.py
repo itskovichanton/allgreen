@@ -26,6 +26,7 @@ from src.allgreen.serviceapi.backend.usecase.deploy_reanimator import DeployRean
 from src.allgreen.serviceapi.backend.usecase.healthcheck_settings import HealthcheckSettings
 from src.allgreen.serviceapi.backend.usecase.list_deploys import ListDeploysUseCase
 from src.allgreen.serviceapi.backend.usecase.list_machines import ListMachinesUseCase
+from src.allgreen.greeny import DEFAULT_GREENY_PASSWORD, GREENY_USERNAME
 from src.allgreen.serviceapi.common.events import event_bus, EVENT_DEPLOY_HEALTHCHECK_BAD, EVENT_DEPLOY_HEALTHCHECK_FIXED, \
     EVENT_MACHINE_HEALTHCHECK_BAD, EVENT_MACHINE_HEALTHCHECK_FIXED, EVENT_MACHINE_DISK_OVER_USED, \
     EVENT_MACHINE_UNAVAILABLE, EVENT_MACHINE_CPU_OVER_USED, EVENT_MACHINE_RAM_OVER_USED, \
@@ -139,7 +140,7 @@ def _prepare_url(a, ip):
 _DEPLOY_CHECK_WORKERS = 4
 
 
-@bean(config=("healthcheck", _Config, _Config()))
+@bean(config=("healthcheck", _Config, _Config()), greeny_password=("greeny.password", str, DEFAULT_GREENY_PASSWORD))
 class HealthcheckUseCase:
     list_deploys_uc: ListDeploysUseCase
     list_machines_uc: ListMachinesUseCase
@@ -175,8 +176,12 @@ class HealthcheckUseCase:
             return session
         logger = self.logger_service.get_file_logger("outgoing_http_healthcheck")
         session = SessionWithStats("healthcheck", logger)
-        if self.config.auth.username:
-            session.auth = (self.config.auth.username, self.config.auth.password)
+        username = (self.config.auth.username or "").strip()
+        password = self.config.auth.password or ""
+        if not username:
+            username = GREENY_USERNAME
+            password = password or self.greeny_password or DEFAULT_GREENY_PASSWORD
+        session.auth = (username, password)
         session.timeout = (30, 30)
         self._http_local.session = session
         return session

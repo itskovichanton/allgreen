@@ -24,7 +24,7 @@ function title(item: MachineCard) {
 }
 
 function sortKey(item: MachineCard) {
-    return title(item).trim().toLowerCase()
+    return (item.name || item.ip).trim().toLowerCase()
 }
 
 function isInactive(item: MachineCard) {
@@ -45,7 +45,9 @@ const visible = computed(() => {
     return filtered.sort((a, b) => {
         const inactiveDiff = Number(isInactive(a)) - Number(isInactive(b))
         if (inactiveDiff !== 0) return inactiveDiff
-        return sortKey(a).localeCompare(sortKey(b), undefined, { sensitivity: 'base' })
+        const byName = sortKey(a).localeCompare(sortKey(b), 'en', { sensitivity: 'base', numeric: true })
+        if (byName !== 0) return byName
+        return a.ip.localeCompare(b.ip, 'en', { numeric: true })
     })
 })
 
@@ -101,8 +103,16 @@ onBeforeUnmount(() => {
             <h1>Machines</h1>
             <div class="toolbar-actions">
                 <NuxtLink v-if="canSettings" to="/settings?tab=machines" class="refresh">Edit</NuxtLink>
-                <button type="button" class="refresh" :disabled="isRefreshing" @click="load(true)">
-                    {{ isRefreshing ? 'Refreshing…' : 'Refresh' }}
+                <button
+                    type="button"
+                    class="icon-btn"
+                    :disabled="isRefreshing"
+                    aria-label="Refresh"
+                    title="Refresh"
+                    @click="load(true)"
+                >
+                    <span v-if="isRefreshing" class="spinner" aria-hidden="true" />
+                    <MetaIcon v-else name="restart" />
                 </button>
             </div>
         </div>
@@ -240,6 +250,45 @@ h1 {
 .refresh:hover:not(:disabled) {
     background: #f4fbf3;
     border-color: #b7dfb4;
+}
+
+.icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.15rem;
+    height: 2.15rem;
+    padding: 0;
+    border: 1px solid rgba(0, 0, 0, 0.14);
+    border-radius: 10px;
+    background: #fff;
+    color: inherit;
+    cursor: pointer;
+}
+
+.icon-btn:hover:not(:disabled) {
+    background: #f4fbf3;
+    border-color: #b7dfb4;
+}
+
+.icon-btn:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.spinner {
+    width: 14px;
+    height: 14px;
+    border: 2px solid rgba(0, 0, 0, 0.15);
+    border-top-color: currentColor;
+    border-radius: 50%;
+    animation: machines-spin 0.7s linear infinite;
+}
+
+@keyframes machines-spin {
+    to {
+        transform: rotate(360deg);
+    }
 }
 
 .grid {

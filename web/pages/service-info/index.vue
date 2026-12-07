@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { compareServiceCards } from '~/composables/useServiceInfo'
+
 useHead({ title: 'Services' })
 
 const headerChrome = useHeaderChrome()
@@ -62,7 +64,7 @@ const filteredItems = computed(() => {
         if (selected.size > 0 && !selected.has(item.categoryCode.trim().toLowerCase())) return false
         if (!allowsEnvironment(item.env)) return false
         return words.every((word) => item.searchText.includes(word))
-    })
+    }).sort(compareServiceCards)
 })
 
 const pageCount = computed(() => Math.max(1, Math.ceil(filteredItems.value.length / PAGE_SIZE)))

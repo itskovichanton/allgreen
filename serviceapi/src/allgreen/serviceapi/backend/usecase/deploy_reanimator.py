@@ -6,7 +6,8 @@ from src.allgreen.apis.common.hc.backend.hc import HealthCheckUsecase
 from src.mybootstrap_core_itskovichanton.redis_service import RedisService
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
 
-from src.allgreen.serviceapi.backend.entity.common import Deploy, HealthcheckResult
+from src.allgreen.greeny import GREENY_USERNAME
+from src.allgreen.serviceapi.backend.entity.common import Deploy, HealthcheckResult, is_failed
 from src.allgreen.serviceapi.backend.usecase.deploy_actions import DeployControllerUseCase, DEPLOY_ACTION_RESTART
 from src.allgreen.serviceapi.common.events import EVENT_DEPLOY_HEALTHCHECK_BAD, add_event
 
@@ -20,6 +21,23 @@ class _RestartStat:
     at: str = None
     last_elapsed: int = None
     min_elapsed: int = None
+
+
+def _restart_reason(healthcheck_result: HealthcheckResult) -> str:
+    payload = healthcheck_result.result if healthcheck_result and isinstance(healthcheck_result.result, dict) else {}
+    parts = []
+    for item in payload.get("results") or []:
+        if not isinstance(item, dict):
+            continue
+        output = item.get("output")
+        if not isinstance(output, str):
+            output = "" if output is None else str(output)
+        if is_failed({**item, "output": output}):
+            parts.append(f"{item.get('checker')}: {output}")
+    err = (payload.get("error") or {}).get("message") if isinstance(payload.get("error"), dict) else None
+    if err and not parts:
+        parts.append(str(err))
+    return "; ".join(parts) or "healthcheck failed"
 
 
 def _backoff_sec(restarts_done: int) -> int:
@@ -47,8 +65,13 @@ class DeployReanimatorUseCase:
         nv.at = datetime.datetime.now().isoformat()
         nv.count += 1
         self._last_restarts.set(deploy.systemd_name, nv)
-        self.list_controller_uc.execute(deploy=deploy, action=DEPLOY_ACTION_RESTART,
-                                        machine=deploy.machine)
+        self.list_controller_uc.execute(
+            deploy=deploy,
+            action=DEPLOY_ACTION_RESTART,
+            machine=deploy.machine,
+            actor=GREENY_USERNAME,
+            reason=_restart_reason(healthcheck_result),
+        )
 
     def init(self, **kwargs):
         self._last_restarts = self.rds.make_map(value_class=_RestartStat, hname="deploy_reanimator")

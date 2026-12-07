@@ -18,7 +18,7 @@ export function noteServerNow(value: unknown) {
 
 export function useServerClock() {
     function ensureTick() {
-        if (timer) return
+        if (!import.meta.client || timer) return
         nowTick.value = currentMs()
         timer = setInterval(() => {
             nowTick.value = currentMs()
