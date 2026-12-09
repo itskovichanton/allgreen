@@ -748,6 +748,7 @@ watch(() => props.tv, async (on) => {
                                 </span>
                                 <span class="tl-card-copy">
                                     <span class="tl-card-action">{{ item.step.action || item.step.name }}</span>
+                                    <span v-if="item.step.result" class="tl-card-result">{{ item.step.result }}</span>
                                     <span v-if="column.showChecklist" class="tl-card-list">{{ item.checklistTitle }}</span>
                                 </span>
                                 <span class="tl-card-time">{{ item.expected }}</span>
@@ -797,6 +798,7 @@ watch(() => props.tv, async (on) => {
                             </span>
                             <span class="tl-card-copy">
                                 <span class="tl-card-action">{{ item.step.action || item.step.name }}</span>
+                                <span v-if="item.step.result" class="tl-card-result">{{ item.step.result }}</span>
                                 <span v-if="column.showChecklist" class="tl-card-list">{{ item.checklistTitle }}</span>
                                 <span class="tl-card-time">{{ cardTime(item) }}</span>
                             </span>
@@ -1432,6 +1434,7 @@ watch(() => props.tv, async (on) => {
     white-space: nowrap;
 }
 
+.tl-card-result,
 .tl-card-list {
     color: var(--gray);
     font-size: 0.7rem;
