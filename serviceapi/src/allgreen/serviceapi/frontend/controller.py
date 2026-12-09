@@ -99,6 +99,13 @@ class Controller:
 
         return await self.action_runner.run(run)
 
+    async def run_service_healthcheck(self, service: str, auth: str):
+        def run(_arg):
+            self.checklist_app_uc._validate_auth(auth)
+            return self.healthcheck.run_service(service)
+
+        return await self.action_runner.run(run)
+
     async def set_service_healthcheck(self, body: dict):
         body = body or {}
         return await self.action_runner.run(

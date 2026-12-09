@@ -25,6 +25,7 @@ from src.allgreen.serviceapi.common.events import EVENT_MACHINE_HEALTHCHECK_BAD,
     EVENT_MACHINE_CPU_OVER_USED, \
     EVENT_MACHINE_UNAVAILABLE, EVENT_MACHINE_HEALTHCHECK_UPDATED, EVENT_DEPLOY_HEALTHCHECK_WARNING, \
     EVENT_DEPLOY_HEALTHCHECK_WARNING_FIXED, EVENT_DEPLOY_HEALTHCHECK_BAD, EVENT_DEPLOY_HEALTHCHECK_FIXED, \
+    EVENT_DEPLOY_HEALTHCHECK_COMPLETED, \
     EVENT_DEPLOY_HEALTHCHECK_NORMAL, EVENT_DEPLOY_ERRORS_RECEIVED
 
 
@@ -332,16 +333,30 @@ class CheckListAppBackendUseCase:
         """A new error card was stored. Notification stays in the list itself."""
         return
 
-    def _on_deploy_healthcheck_bad(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
+    def _deploy_card_id(self, deploy: Deploy) -> str:
+        return f"deploy-healthcheck:{deploy.systemd_name}-hc"
+
+    def _publish_deploy_card(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
+        """Rewrite the health card from the latest result. Alerts stay on the 10-minute gate."""
+        failed = bool(healthcheck_result.get_fails())
+        card_id = self._deploy_card_id(deploy)
+        if not failed and hash(card_id) not in self._items:
+            return
         self._push(
             Item(category=deploy.machine.category, name=f"⚙️ {deploy.name}",
                  service=deploy.name or "",
                  env=_deploy_env(deploy),
                  machine_ip=deploy.machine.ip or "",
-                 hasError=True,
+                 hasError=failed,
                  message=f"{json.dumps(healthcheck_result.result)}\n\nMachine: {deploy.machine.ip} ({deploy.machine.name})",
-                 id=f"deploy-healthcheck:{deploy.systemd_name}-hc"),
+                 id=card_id),
         )
+
+    def _on_deploy_healthcheck_completed(self, healthcheck_result: HealthcheckResult, deploy: Deploy):
+        self._publish_deploy_card(deploy, healthcheck_result)
+
+    def _on_deploy_healthcheck_bad(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
+        self._publish_deploy_card(deploy, healthcheck_result)
 
     def _on_deploy_healthcheck_fixed(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
         self._push(
@@ -427,6 +442,7 @@ class CheckListAppBackendUseCase:
         add_event(self._on_machine_healthcheck_updated, EVENT_MACHINE_HEALTHCHECK_FIXED)
         add_event(self._on_deploy_healthcheck_bad, EVENT_DEPLOY_HEALTHCHECK_BAD)
         add_event(self._on_deploy_healthcheck_fixed, EVENT_DEPLOY_HEALTHCHECK_FIXED)
+        add_event(self._on_deploy_healthcheck_completed, EVENT_DEPLOY_HEALTHCHECK_COMPLETED)
         add_event(self._on_healthcheck_normal, EVENT_DEPLOY_HEALTHCHECK_NORMAL)
         # add_event(self._on_deploy_action_finished, EVENT_DEPLOY_STOPPED)
         # add_event(self._on_deploy_action_finished, EVENT_DEPLOY_RESTARTED)

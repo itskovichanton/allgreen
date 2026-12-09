@@ -132,24 +132,42 @@ function refresh() {
     void loadHistory(day.value)
 }
 
-function serviceHasAlert(group: ServiceChecklists): boolean {
-    return (group.checklists || []).some((card) => cardHasAlert(card))
+function serviceHasError(group: ServiceChecklists): boolean {
+    return (group.checklists || []).some((card) =>
+        card.status === 'error' || (card.steps || []).some((step) => step.status === 'error'))
 }
 
-function stepIsLate(step: ChecklistStep): boolean {
+function serviceHasAlert(group: ServiceChecklists): boolean {
+    const zone = standZone(group)
+    return (group.checklists || []).some((card) => cardHasAlert(card, zone))
+}
+
+function standZone(group?: ServiceChecklists | null): string {
+    return (group?.timezone || '').trim()
+}
+
+function stepIsLate(step: ChecklistStep, zone = standZone(selected.value)): boolean {
     if (step.status === 'overdue') return true
-    if (step.status === 'success') return false
-    const deadline = expectedDeadline(step, day.value || today())
+    if (step.status === 'success' || step.status === 'error') return false
+    if (!zone) return false
+    const deadline = expectedDeadline(step, day.value || today(), zone)
     if (!deadline) return false
     return deadline.getTime() <= nowTick.value
 }
 
-function cardHasAlert(card: ChecklistCard): boolean {
-    return card.status === 'overdue'
-        || (card.steps || []).some((step) => stepIsLate(step))
+function cardHasError(card: ChecklistCard): boolean {
+    return card.status === 'error'
+        || (card.steps || []).some((step) => step.status === 'error')
 }
 
-function stepTone(step: ChecklistStep): 'success' | 'overdue' | 'waiting' {
+function cardHasAlert(card: ChecklistCard, zone = standZone(selected.value)): boolean {
+    return cardHasError(card)
+        || card.status === 'overdue'
+        || (card.steps || []).some((step) => stepIsLate(step, zone))
+}
+
+function stepTone(step: ChecklistStep): 'success' | 'overdue' | 'waiting' | 'error' {
+    if (step.status === 'error') return 'error'
     if (step.status === 'success') return 'success'
     if (stepIsLate(step)) return 'overdue'
     return 'waiting'
@@ -171,6 +189,24 @@ function toggleFold(cardId: string) {
     }
 }
 
+const openSteps = ref<Record<string, boolean>>({})
+
+function stepKey(cardId: string, name: string): string {
+    return `${selectedName.value}::${cardId}::${name}`
+}
+
+function isStepOpen(cardId: string, name: string): boolean {
+    return !!openSteps.value[stepKey(cardId, name)]
+}
+
+function toggleStep(cardId: string, name: string) {
+    const key = stepKey(cardId, name)
+    openSteps.value = {
+        ...openSteps.value,
+        [key]: !openSteps.value[key],
+    }
+}
+
 function expectedLabel(step: ChecklistStep): string {
     if (step.kind === 'interval' || !step.schedule) {
         const hours = Number(step.gap_hours || 0)
@@ -183,14 +219,33 @@ function expectedLabel(step: ChecklistStep): string {
         if (minutes >= 1) return `every ${minutes} min`
         return `every ${Math.max(1, Math.round(hours * 3600))} s`
     }
-    const clock = (step.expected_at || '').slice(0, 5) || '—'
-    let when = clock
-    if (step.schedule === 'week') when = `${WEEKDAYS[Number(step.due_weekday) || 0] || ''} ${clock}`.trim()
-    if (step.schedule === 'month') when = `day ${step.due_day || 1} ${clock}`
-    if (step.schedule === 'year') {
-        when = `${MONTHS[(Number(step.due_month) || 1) - 1] || ''} ${step.due_day || 1} ${clock}`.trim()
+    const stand = standZone(selected.value)
+    const dayIso = day.value || today()
+    const deadline = stand ? expectedDeadline(step, dayIso, stand) : null
+    if (!deadline) {
+        const clock = (step.expected_at || '').slice(0, 5) || '—'
+        if (step.schedule === 'week') return `${WEEKDAYS[Number(step.due_weekday) || 0] || ''} ${clock}`.trim()
+        if (step.schedule === 'month') return `day ${step.due_day || 1} ${clock}`
+        if (step.schedule === 'year') {
+            return `${MONTHS[(Number(step.due_month) || 1) - 1] || ''} ${step.due_day || 1} ${clock}`.trim()
+        }
+        return clock
     }
-    return when
+    const clock = formatInZone(deadline, timeZone.value, {
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+    })
+    const userDay = ymdInZone(deadline, timeZone.value)
+    if (step.schedule === 'week') {
+        const weekday = formatInZone(deadline, timeZone.value, { weekday: 'short' })
+        return `${weekday} ${clock}`
+    }
+    if (step.schedule === 'month' || step.schedule === 'year' || userDay !== dayIso) {
+        const [, month, dayNum] = userDay.split('-').map(Number)
+        return `${dayNum} ${MONTHS[month - 1] || ''} ${clock}`.trim()
+    }
+    return clock
 }
 
 function clockOf(value?: string | null): string {
@@ -214,43 +269,51 @@ function parseClock(value?: string): { hour: number, minute: number, second: num
 }
 
 function weekdayMondayBased(year: number, month: number, dayNum: number): number {
-    // 0 = Mon … 6 = Sun in the user's zone.
-    const noon = wallTimeInZone(year, month, dayNum, 12, 0, 0, timeZone.value)
-    const label = new Intl.DateTimeFormat('en-US', {
-        timeZone: timeZone.value,
-        weekday: 'short',
-    }).format(noon)
-    const order = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-    const index = order.indexOf(label)
-    return index >= 0 ? index : 0
+    // 0 = Mon … 6 = Sun of this calendar date. The date is the stand's day, not an instant.
+    const js = new Date(Date.UTC(year, month - 1, dayNum)).getUTCDay()
+    return (js + 6) % 7
 }
 
-function expectedDeadline(step: ChecklistStep, dayIso: string): Date | null {
+function atWall(
+    year: number,
+    month: number,
+    dayNum: number,
+    clock: { hour: number, minute: number, second: number },
+    zone: string,
+): Date | null {
+    const offset = offsetMinutes(zone)
+    if (offset !== null) {
+        return wallTimeAtOffset(year, month, dayNum, clock.hour, clock.minute, clock.second, offset)
+    }
+    try {
+        return wallTimeInZone(year, month, dayNum, clock.hour, clock.minute, clock.second, zone)
+    } catch {
+        return null
+    }
+}
+
+function expectedDeadline(step: ChecklistStep, dayIso: string, zone: string): Date | null {
     const clock = parseClock(step.expected_at)
-    if (!clock || !dayIso) return null
+    if (!clock || !dayIso || !zone) return null
     const [year, month, dayNum] = dayIso.split('-').map(Number)
     if (![year, month, dayNum].every((n) => Number.isFinite(n))) return null
-    const zone = timeZone.value
     const schedule = step.schedule || 'day'
     if (schedule === 'week') {
         const mondayOffset = weekdayMondayBased(year, month, dayNum)
         const shift = (Number(step.due_weekday) || 0) - mondayOffset
-        const anchor = wallTimeInZone(year, month, dayNum, 12, 0, 0, zone)
-        const target = new Date(anchor.getTime() + shift * 86400000)
-        const ymd = ymdInZone(target, zone)
-        const [ty, tm, td] = ymd.split('-').map(Number)
-        return wallTimeInZone(ty, tm, td, clock.hour, clock.minute, clock.second, zone)
+        const target = new Date(Date.UTC(year, month - 1, dayNum + shift))
+        return atWall(target.getUTCFullYear(), target.getUTCMonth() + 1, target.getUTCDate(), clock, zone)
     }
     if (schedule === 'month') {
         const dom = Math.min(Math.max(Number(step.due_day) || 1, 1), daysInMonth(year, month - 1))
-        return wallTimeInZone(year, month, dom, clock.hour, clock.minute, clock.second, zone)
+        return atWall(year, month, dom, clock, zone)
     }
     if (schedule === 'year') {
         const monthIndex = Math.min(Math.max((Number(step.due_month) || 1) - 1, 0), 11)
         const dom = Math.min(Math.max(Number(step.due_day) || 1, 1), daysInMonth(year, monthIndex))
-        return wallTimeInZone(year, monthIndex + 1, dom, clock.hour, clock.minute, clock.second, zone)
+        return atWall(year, monthIndex + 1, dom, clock, zone)
     }
-    return wallTimeInZone(year, month, dayNum, clock.hour, clock.minute, clock.second, zone)
+    return atWall(year, month, dayNum, clock, zone)
 }
 
 function formatRemaining(ms: number): string {
@@ -268,10 +331,15 @@ function formatRemaining(ms: number): string {
 function stepLabel(step: ChecklistStep): string {
     const tone = stepTone(step)
     if (tone === 'success') return 'Success'
+    if (tone === 'error') return 'Error'
     if (tone === 'overdue') return 'Overdue'
-    const deadline = expectedDeadline(step, day.value || today())
-    if (!deadline) return '—'
-    return formatRemaining(deadline.getTime() - nowTick.value)
+    const zone = standZone(selected.value)
+    if (!zone) return 'Waiting'
+    const deadline = expectedDeadline(step, day.value || today(), zone)
+    if (!deadline) return 'Waiting'
+    const left = deadline.getTime() - nowTick.value
+    if (left <= 0) return 'Overdue'
+    return formatRemaining(left)
 }
 </script>
 
@@ -309,8 +377,11 @@ function stepLabel(step: ChecklistStep): string {
                         </span>
                         <span
                             class="dot"
-                            :class="{ 'dot--overdue': serviceHasAlert(group) }"
-                            :aria-label="serviceHasAlert(group) ? 'Overdue' : 'On time'"
+                            :class="{
+                                'dot--error': serviceHasError(group),
+                                'dot--overdue': !serviceHasError(group) && serviceHasAlert(group),
+                            }"
+                            :aria-label="serviceHasError(group) ? 'Error' : (serviceHasAlert(group) ? 'Overdue' : 'On time')"
                         ></span>
                     </button>
                 </li>
@@ -367,8 +438,11 @@ function stepLabel(step: ChecklistStep): string {
                             <span class="card-count">{{ (card.steps || []).length }}</span>
                             <span
                                 class="card-dot"
-                                :class="{ 'card-dot--overdue': cardHasAlert(card) }"
-                                :aria-label="cardHasAlert(card) ? 'Overdue' : 'On time'"
+                                :class="{
+                                    'card-dot--error': cardHasError(card),
+                                    'card-dot--overdue': !cardHasError(card) && cardHasAlert(card),
+                                }"
+                                :aria-label="cardHasError(card) ? 'Error' : (cardHasAlert(card) ? 'Overdue' : 'On time')"
                             ></span>
                         </button>
                         <div v-show="!isFolded(card.id)" class="card-body">
@@ -391,15 +465,38 @@ function stepLabel(step: ChecklistStep): string {
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        <tr v-for="step in card.steps" :key="step.name">
-                                            <td class="time">{{ clockOf(step.actual_at) }}</td>
-                                            <td class="time">{{ expectedLabel(step) }}</td>
-                                            <td class="action">{{ step.action || step.name }}</td>
-                                            <td class="result"><ChecklistResultCell :value="step.result" /></td>
-                                            <td class="status">
-                                                <span class="pill" :class="`pill--${stepTone(step)}`">{{ stepLabel(step) }}</span>
-                                            </td>
-                                        </tr>
+                                        <template v-for="step in card.steps" :key="step.name">
+                                            <tr
+                                                class="step"
+                                                :class="{ 'step--open': isStepOpen(card.id, step.name) }"
+                                                :aria-expanded="isStepOpen(card.id, step.name)"
+                                                @click="toggleStep(card.id, step.name)"
+                                            >
+                                                <td class="time">{{ clockOf(step.actual_at) }}</td>
+                                                <td class="time">{{ expectedLabel(step) }}</td>
+                                                <td class="action">{{ step.action || step.name }}</td>
+                                                <td class="result">
+                                                    <ChecklistResultCell :value="step.result" />
+                                                </td>
+                                                <td class="status">
+                                                    <span class="pill" :class="`pill--${stepTone(step)}`">{{ stepLabel(step) }}</span>
+                                                </td>
+                                            </tr>
+                                            <tr v-if="isStepOpen(card.id, step.name)" class="step-more" @click.stop>
+                                                <td colspan="5">
+                                                    <div class="step-more-grid">
+                                                        <div>
+                                                            <span class="step-more-label">Action</span>
+                                                            <p>{{ step.action || step.name }}</p>
+                                                        </div>
+                                                        <div v-if="step.result">
+                                                            <span class="step-more-label">Result</span>
+                                                            <ChecklistResultCell :value="step.result" expanded />
+                                                        </div>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        </template>
                                         <tr v-if="!card.steps.length">
                                             <td colspan="5" class="empty-row">No steps.</td>
                                         </tr>
@@ -563,6 +660,10 @@ function stepLabel(step: ChecklistStep): string {
 
 .dot--overdue {
     background: #f5a524;
+}
+
+.dot--error {
+    background: #d92d20;
 }
 
 .detail-tools {
@@ -738,6 +839,10 @@ function stepLabel(step: ChecklistStep): string {
     background: #f5a524;
 }
 
+.card-dot--error {
+    background: #d92d20;
+}
+
 .card-body {
     padding: 0.35rem 1rem 0.45rem;
 }
@@ -765,6 +870,11 @@ function stepLabel(step: ChecklistStep): string {
     color: #b86e00;
 }
 
+.pill--error {
+    background: #fde8e8;
+    color: #b42318;
+}
+
 .table-wrap {
     overflow-x: auto;
 }
@@ -781,7 +891,7 @@ table {
 }
 
 .col-expected {
-    width: 7.5rem;
+    width: 10rem;
 }
 
 .col-action {
@@ -816,11 +926,54 @@ td {
     font-variant-numeric: tabular-nums;
 }
 
+.step {
+    cursor: pointer;
+}
+
+.step:hover td {
+    background: #f7fbf6;
+}
+
+.step--open td {
+    background: #f3faf2;
+    border-bottom-color: transparent;
+}
+
 .action,
 .result {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.step-more td {
+    background: #f3faf2;
+    padding-top: 0;
+}
+
+.step-more-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(12rem, 1fr);
+    gap: 1rem 1.5rem;
+    padding: 0.15rem 0.15rem 0.7rem;
+}
+
+.step-more-grid p {
+    margin: 0.2rem 0 0;
+    line-height: 1.5;
+    white-space: normal;
+}
+
+.step-more-label {
+    color: var(--gray);
+    font-size: 0.7rem;
+    letter-spacing: 0.02em;
+}
+
+@media (max-width: 800px) {
+    .step-more-grid {
+        grid-template-columns: 1fr;
+    }
 }
 
 .status .pill {

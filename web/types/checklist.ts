@@ -27,5 +27,7 @@ export interface ServiceChecklists {
     service: string
     service_name: string
     description?: string
+    /** IANA zone or ``+HH:MM``. Checklist clocks are wall time here, not in the viewer's zone. */
+    timezone?: string
     checklists: ChecklistCard[]
 }

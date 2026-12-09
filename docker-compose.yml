@@ -103,6 +103,8 @@ services:
           -f /opt/allgreen/deploy/postgres/migrations/019_allgreen_admin.sql
         psql -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER" -d allgreen -v ON_ERROR_STOP=1 \
           -f /opt/allgreen/deploy/postgres/migrations/020_allgreen.sql
+        psql -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER" -d allgreen -v ON_ERROR_STOP=1 \
+          -f /opt/allgreen/deploy/postgres/migrations/021_allgreen.sql
         psql -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER" -d allgreen_admin -v ON_ERROR_STOP=1 \
           -f /opt/allgreen/deploy/postgres/migrations/020_allgreen_admin.sql
 

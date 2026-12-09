@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { formatKb, usedPercent, formatUptime, type MachineCard } from '~/composables/useMachines'
+import { barWidth, cpuStateLabel, formatCpu, formatKb, usedPercent, formatUptime, type MachineCard, type MachineVolume } from '~/composables/useMachines'
 
 useHead({ title: 'Machines' })
 
@@ -65,11 +65,31 @@ function statusClass(item: MachineCard) {
     return item.reachable ? 'badge--up' : 'badge--down'
 }
 
-function barClass(percent: number | null) {
+function barClass(percent: number | null, cpu = false) {
     if (percent == null) return ''
+    if (cpu) {
+        if (percent >= 100) return 'meter-fill--hot'
+        if (percent >= 70) return 'meter-fill--warm'
+        return ''
+    }
     if (percent >= 90) return 'meter-fill--hot'
     if (percent >= 75) return 'meter-fill--warm'
     return ''
+}
+
+function volumeLabel(volume: MachineVolume | null) {
+    return `${formatKb(volume?.used ?? null)} / ${formatKb(volume?.total ?? null)}`
+}
+
+function swapLabel(volume: MachineVolume | null) {
+    if (!volume || volume.total == null) return '—'
+    if (volume.total <= 0) return 'none'
+    return volumeLabel(volume)
+}
+
+function cpuLabel(item: MachineCard) {
+    const state = item.reachable ? cpuStateLabel(item.cpu?.state) : ''
+    return state ? `CPU · ${state}` : 'CPU'
 }
 
 async function load(refresh = false) {
@@ -157,30 +177,58 @@ onBeforeUnmount(() => {
                         <dd>{{ item.team.length ? item.team.length : '—' }}</dd>
                     </div>
                 </dl>
-                <div class="meter">
-                    <div class="meter-label">
-                        <span>Memory</span>
-                        <span>{{ formatKb(item.ram?.used ?? null) }} / {{ formatKb(item.ram?.total ?? null) }}</span>
+                <div class="meters">
+                    <div class="meter">
+                        <div class="meter-label">
+                            <span>Memory</span>
+                            <span>{{ volumeLabel(item.ram) }}</span>
+                        </div>
+                        <div class="meter-track">
+                            <div
+                                class="meter-fill"
+                                :class="barClass(usedPercent(item.ram))"
+                                :style="{ width: `${barWidth(usedPercent(item.ram))}%` }"
+                            />
+                        </div>
                     </div>
-                    <div class="meter-track">
-                        <div
-                            class="meter-fill"
-                            :class="barClass(usedPercent(item.ram))"
-                            :style="{ width: `${usedPercent(item.ram) ?? 0}%` }"
-                        />
+                    <div class="meter">
+                        <div class="meter-label">
+                            <span>Disk</span>
+                            <span>{{ volumeLabel(item.disk) }}</span>
+                        </div>
+                        <div class="meter-track">
+                            <div
+                                class="meter-fill"
+                                :class="barClass(usedPercent(item.disk))"
+                                :style="{ width: `${barWidth(usedPercent(item.disk))}%` }"
+                            />
+                        </div>
                     </div>
-                </div>
-                <div class="meter">
-                    <div class="meter-label">
-                        <span>Disk</span>
-                        <span>{{ formatKb(item.disk?.used ?? null) }} / {{ formatKb(item.disk?.total ?? null) }}</span>
+                    <div class="meter">
+                        <div class="meter-label">
+                            <span>{{ cpuLabel(item) }}</span>
+                            <span>{{ item.reachable ? formatCpu(item.cpu?.percent) : '—' }}</span>
+                        </div>
+                        <div class="meter-track">
+                            <div
+                                class="meter-fill"
+                                :class="barClass(item.cpu?.percent ?? null, true)"
+                                :style="{ width: `${item.reachable ? barWidth(item.cpu?.percent ?? null) : 0}%` }"
+                            />
+                        </div>
                     </div>
-                    <div class="meter-track">
-                        <div
-                            class="meter-fill"
-                            :class="barClass(usedPercent(item.disk))"
-                            :style="{ width: `${usedPercent(item.disk) ?? 0}%` }"
-                        />
+                    <div class="meter">
+                        <div class="meter-label">
+                            <span>Swap</span>
+                            <span>{{ item.reachable ? swapLabel(item.swap) : '—' }}</span>
+                        </div>
+                        <div class="meter-track">
+                            <div
+                                class="meter-fill"
+                                :class="barClass(usedPercent(item.swap))"
+                                :style="{ width: `${item.reachable ? barWidth(usedPercent(item.swap)) : 0}%` }"
+                            />
+                        </div>
                     </div>
                 </div>
             </NuxtLink>
@@ -387,8 +435,15 @@ h1 {
     margin: 0.15rem 0 0;
 }
 
+.meters {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.65rem 1.1rem;
+    margin-top: 0.85rem;
+}
+
 .meter {
-    margin-top: 0.7rem;
+    min-width: 0;
 }
 
 .meter-label {

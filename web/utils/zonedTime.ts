@@ -75,6 +75,27 @@ export function clockInZone(date: Date, timeZone: string): string {
     })
 }
 
+/** Fixed offset ``+HH:MM`` / ``-HH:MM`` in minutes, or null when `zone` is an IANA name. */
+export function offsetMinutes(zone: string): number | null {
+    const match = /^([+-])(\d{2}):(\d{2})$/.exec((zone || '').trim())
+    if (!match) return null
+    const sign = match[1] === '-' ? -1 : 1
+    return sign * (Number(match[2]) * 60 + Number(match[3]))
+}
+
+/** Wall clock at a fixed UTC offset (minutes east of UTC) → UTC Date. */
+export function wallTimeAtOffset(
+    year: number,
+    month: number,
+    day: number,
+    hour: number,
+    minute: number,
+    second: number,
+    offsetMin: number,
+): Date {
+    return new Date(Date.UTC(year, month - 1, day, hour, minute, second) - offsetMin * 60000)
+}
+
 export function ymdInZone(date: Date, timeZone: string): string {
     const parts = Object.fromEntries(
         new Intl.DateTimeFormat('en-CA', {

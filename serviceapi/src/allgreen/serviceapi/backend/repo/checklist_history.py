@@ -12,7 +12,7 @@ from src.allgreen.serviceapi.backend.utc import as_utc_naive, iso_z, utc_now
 
 class ChecklistHistoryRepo(Protocol):
 
-    def save_snapshot(self, service_name: str, display_name: str, checklists: list, day: datetime.date):
+    def save_snapshot(self, service_name: str, display_name: str, checklists: list, day: datetime.date, timezone: str = ""):
         ...
 
     def for_day(self, day: datetime.date) -> list[dict]:
@@ -41,17 +41,25 @@ def _step_row(row: ChecklistStepM) -> dict:
 class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
     db: DB
 
-    def save_snapshot(self, service_name: str, display_name: str, checklists: list, day: datetime.date):
+    def save_snapshot(self, service_name: str, display_name: str, checklists: list, day: datetime.date, timezone: str = ""):
         service_name = (service_name or "").strip()
         if not service_name or not isinstance(checklists, list):
             return
         display_name = (display_name or service_name).strip() or service_name
+        zone = (timezone or "").strip()
+        if not zone:
+            for card in checklists:
+                if isinstance(card, dict) and str(card.get("timezone") or "").strip():
+                    zone = str(card.get("timezone")).strip()
+                    break
+        self._ensure_timezone()
         now = utc_now()
         database = self.db.get()
         with database.atomic():
-            self._replace(service_name, display_name, checklists, day, now)
+            self._replace(service_name, display_name, checklists, day, now, zone)
 
     def for_day(self, day: datetime.date) -> list[dict]:
+        self._ensure_timezone()
         runs = list(ChecklistRunM.select().where(ChecklistRunM.day == day))
         steps = list(ChecklistStepM.select().where(ChecklistStepM.day == day))
         by_run: dict[tuple[str, str], list] = {}
@@ -66,6 +74,9 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
             })
             if run.display_name:
                 bucket["service"] = run.display_name
+            zone = (run.timezone or "").strip()
+            if zone and not bucket.get("timezone"):
+                bucket["timezone"] = zone
             members = by_run.get((run.service_name, run.checklist), [])
             members.sort(key=lambda row: (row.sort or 0, row.step_name or ""))
             bucket["checklists"].append({
@@ -81,7 +92,13 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
             item["checklists"].sort(key=lambda card: card["id"] or "")
         return result
 
-    def _replace(self, service_name: str, display_name: str, checklists: list, day: datetime.date, now: datetime.datetime):
+    def _ensure_timezone(self):
+        if getattr(self, "_tz_ready", False):
+            return
+        self.db.get().execute_sql("ALTER TABLE checklist_run ADD COLUMN IF NOT EXISTS timezone text")
+        self._tz_ready = True
+
+    def _replace(self, service_name: str, display_name: str, checklists: list, day: datetime.date, now: datetime.datetime, timezone: str):
         ids = []
         for card in checklists:
             if not isinstance(card, dict):
@@ -90,7 +107,7 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
             if not checklist_id:
                 continue
             ids.append(checklist_id)
-            self._upsert_run(service_name, display_name, checklist_id, card, day, now)
+            self._upsert_run(service_name, display_name, checklist_id, card, day, now, timezone)
             self._upsert_steps(service_name, checklist_id, card.get("steps") or [], day)
         stale_runs = ChecklistRunM.delete().where(
             (ChecklistRunM.service_name == service_name) & (ChecklistRunM.day == day)
@@ -104,10 +121,11 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
         stale_runs.execute()
         stale_steps.execute()
 
-    def _upsert_run(self, service_name, display_name, checklist_id, card, day, now):
+    def _upsert_run(self, service_name, display_name, checklist_id, card, day, now, timezone: str):
         title = str(card.get("title") or "Checklist")
         status = str(card.get("status") or "waiting")
         started = as_utc_naive(card.get("started_at"))
+        zone = (timezone or str(card.get("timezone") or "")).strip() or None
         updated = (
             ChecklistRunM
             .update(
@@ -116,6 +134,7 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
                 status=status,
                 started_at=started,
                 updated_at=now,
+                timezone=zone,
             )
             .where(
                 (ChecklistRunM.service_name == service_name)
@@ -135,6 +154,7 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
             status=status,
             started_at=started,
             updated_at=now,
+            timezone=zone,
         ).execute()
 
     def _upsert_steps(self, service_name, checklist_id, steps, day):

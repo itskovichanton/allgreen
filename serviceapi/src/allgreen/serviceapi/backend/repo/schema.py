@@ -51,6 +51,7 @@ class ChecklistRunM(BaseModel):
     status = CharField()
     started_at = DateTimeField(null=True)
     updated_at = DateTimeField()
+    timezone = CharField(null=True)
 
     class Meta:
         table_name = 'checklist_run'

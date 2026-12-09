@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { formatKb, formatLoad, formatUptime, rememberMachine, usedPercent, type MachineCard } from '~/composables/useMachines'
+import { barWidth, cpuStateLabel, formatBytes, formatCpu, formatKb, formatLoad, formatUptime, rememberMachine, usedPercent, type MachineCard, type MachineVolume } from '~/composables/useMachines'
 
 const route = useRoute()
 const router = useRouter()
@@ -26,6 +26,7 @@ const teamEditing = ref(false)
 const editing = ref(false)
 const saving = ref(false)
 const processesOpen = ref(false)
+const memoryOpen = ref(false)
 const togglingChecks = ref(false)
 const draftChecks = ref(true)
 const draftIp = ref('')
@@ -53,11 +54,31 @@ const flag = computed(() => FLAG_SRC[(machine.value?.category || '').trim().toLo
 
 useHead({ title: computed(() => title.value || 'Machine') })
 
-function barClass(percent: number | null) {
+function barClass(percent: number | null, cpu = false) {
     if (percent == null) return ''
+    if (cpu) {
+        if (percent >= 100) return 'meter-fill--hot'
+        if (percent >= 70) return 'meter-fill--warm'
+        return ''
+    }
     if (percent >= 90) return 'meter-fill--hot'
     if (percent >= 75) return 'meter-fill--warm'
     return ''
+}
+
+function volumeLabel(volume: MachineVolume | null | undefined) {
+    return `${formatKb(volume?.used ?? null)} / ${formatKb(volume?.total ?? null)}`
+}
+
+function swapLabel(volume: MachineVolume | null | undefined) {
+    if (!volume || volume.total == null) return '—'
+    if (volume.total <= 0) return 'none'
+    return volumeLabel(volume)
+}
+
+function cpuMeterLabel(card: MachineCard) {
+    const state = card.reachable ? cpuStateLabel(card.cpu?.state) : ''
+    return state ? `CPU · ${state}` : 'CPU'
 }
 
 function telegramHref(name: string) {
@@ -265,6 +286,7 @@ watch(ip, () => {
     teamEditing.value = false
     editing.value = false
     processesOpen.value = false
+    memoryOpen.value = false
     dialog.value = null
     const known = machineFromCache(ip.value)
     machine.value = known
@@ -366,7 +388,7 @@ onBeforeUnmount(() => {
                         {{ statusLabel(machine) }}
                     </span>
                 </div>
-                <p class="address">{{ machine.ip }}<template v-if="machine.hostname"> · {{ machine.hostname }}</template></p>
+                <p class="address">{{ machine.ip }}<template v-if="machine.hostname"> · {{ machine.hostname }}</template><template v-if="machine.sampled_at"> · sampled {{ machine.sampled_at.replace('T', ' ').slice(0, 16) }}</template></p>
                 <p class="desc">{{ machine.description || 'No description yet.' }}</p>
                 </template>
                 <p v-if="machine.healthcheck_enabled === false" class="idle-note">
@@ -379,19 +401,37 @@ onBeforeUnmount(() => {
                     <div>
                         <div class="meter-label">
                             <span>Memory</span>
-                            <span>{{ formatKb(machine.ram?.used ?? null) }} / {{ formatKb(machine.ram?.total ?? null) }}</span>
+                            <span>{{ volumeLabel(machine.ram) }}</span>
                         </div>
                         <div class="meter-track">
-                            <div class="meter-fill" :class="barClass(usedPercent(machine.ram))" :style="{ width: `${usedPercent(machine.ram) ?? 0}%` }" />
+                            <div class="meter-fill" :class="barClass(usedPercent(machine.ram))" :style="{ width: `${barWidth(usedPercent(machine.ram))}%` }" />
                         </div>
                     </div>
                     <div>
                         <div class="meter-label">
                             <span>Disk</span>
-                            <span>{{ formatKb(machine.disk?.used ?? null) }} / {{ formatKb(machine.disk?.total ?? null) }}</span>
+                            <span>{{ volumeLabel(machine.disk) }}</span>
                         </div>
                         <div class="meter-track">
-                            <div class="meter-fill" :class="barClass(usedPercent(machine.disk))" :style="{ width: `${usedPercent(machine.disk) ?? 0}%` }" />
+                            <div class="meter-fill" :class="barClass(usedPercent(machine.disk))" :style="{ width: `${barWidth(usedPercent(machine.disk))}%` }" />
+                        </div>
+                    </div>
+                    <div>
+                        <div class="meter-label">
+                            <span>{{ cpuMeterLabel(machine) }}</span>
+                            <span>{{ machine.reachable ? formatCpu(machine.cpu?.percent) : '—' }}</span>
+                        </div>
+                        <div class="meter-track">
+                            <div class="meter-fill" :class="barClass(machine.cpu?.percent ?? null, true)" :style="{ width: `${machine.reachable ? barWidth(machine.cpu?.percent ?? null) : 0}%` }" />
+                        </div>
+                    </div>
+                    <div>
+                        <div class="meter-label">
+                            <span>Swap</span>
+                            <span>{{ machine.reachable ? swapLabel(machine.swap) : '—' }}</span>
+                        </div>
+                        <div class="meter-track">
+                            <div class="meter-fill" :class="barClass(usedPercent(machine.swap))" :style="{ width: `${machine.reachable ? barWidth(usedPercent(machine.swap)) : 0}%` }" />
                         </div>
                     </div>
                 </div>
@@ -421,6 +461,55 @@ onBeforeUnmount(() => {
                         </tr>
                     </tbody>
                 </table>
+
+                <button type="button" class="fold" :aria-expanded="memoryOpen" @click="memoryOpen = !memoryOpen">
+                    <MetaIcon :name="memoryOpen ? 'chevron-down' : 'chevron-right'" />
+                    Memory hogs
+                    <span class="fold-count">{{ machine.memory_hogs?.length ?? 0 }}</span>
+                </button>
+                <p v-if="memoryOpen && !(machine.memory_hogs?.length)" class="note">The agent did not report memory use.</p>
+                <table v-else-if="memoryOpen" class="procs">
+                    <thead>
+                        <tr>
+                            <th>Process</th>
+                            <th>Memory</th>
+                            <th>CPU</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="proc in machine.memory_hogs || []" :key="`mem-${proc.pid}-${proc.command}`">
+                            <td>
+                                <strong class="proc-cmd" :title="proc.command">{{ middleEllipsis(proc.command) }}</strong>
+                                <span>{{ proc.user }}<template v-if="proc.pid != null"> · {{ proc.pid }}</template></span>
+                            </td>
+                            <td>{{ proc.mem_percent == null ? '—' : `${proc.mem_percent}%` }}</td>
+                            <td>{{ proc.cpu_percent == null ? '—' : `${proc.cpu_percent}%` }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <h2>Network</h2>
+                <p class="note net-line">
+                    Since boot · {{ formatBytes(machine.network?.rx_bytes ?? null) }} in · {{ formatBytes(machine.network?.tx_bytes ?? null) }} out
+                </p>
+                <p v-if="!(machine.connections?.length)" class="note">The agent did not report open connections.</p>
+                <table v-else class="procs">
+                    <thead>
+                        <tr>
+                            <th>Process</th>
+                            <th>Connections</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="link in machine.connections || []" :key="`net-${link.pid}-${link.command}`">
+                            <td>
+                                <strong class="proc-cmd" :title="link.command">{{ link.command }}</strong>
+                                <span v-if="link.pid != null">{{ link.pid }}</span>
+                            </td>
+                            <td>{{ link.connections ?? '—' }}</td>
+                        </tr>
+                    </tbody>
+                </table>
                 </template>
             </section>
 
@@ -435,8 +524,9 @@ onBeforeUnmount(() => {
                     <div><dt>Uptime</dt><dd>{{ formatUptime(machine.cpu?.uptime_seconds ?? null) }}</dd></div>
                     <div><dt>CPU</dt><dd>{{ machine.cpu?.model || '—' }}</dd></div>
                     <div><dt>Cores</dt><dd>{{ machine.cpu?.cores ?? '—' }}</dd></div>
+                    <div><dt>CPU load</dt><dd>{{ machine.reachable ? formatCpu(machine.cpu?.percent) : '—' }}</dd></div>
                     <div><dt>Load 1 / 5 / 15</dt><dd>{{ formatLoad(machine.cpu?.load) }}</dd></div>
-                    <div><dt>State</dt><dd>{{ machine.cpu?.state || '—' }}</dd></div>
+                    <div><dt>State</dt><dd>{{ cpuStateLabel(machine.cpu?.state) || machine.cpu?.state || '—' }}</dd></div>
                     <div><dt>Temperature</dt><dd>{{ machine.cpu?.temperature_c && machine.cpu.temperature_c !== 'unknown' ? `${machine.cpu.temperature_c} °C` : '—' }}</dd></div>
                     <div><dt>Processes</dt><dd>{{ machine.cpu?.processes ?? '—' }}</dd></div>
                 </dl>
@@ -778,8 +868,13 @@ dd {
 
 .meters {
     display: grid;
-    gap: 0.75rem;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem 1.25rem;
     margin-top: 1.1rem;
+}
+
+.net-line {
+    margin: 0 0 0.7rem;
 }
 
 .meter-label {

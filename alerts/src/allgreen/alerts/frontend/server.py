@@ -1,6 +1,6 @@
 import uvicorn
 from fastapi import FastAPI
-from src.allgreen.infra_middleware import InfraFastAPISupport
+from src.allgreen.infra_middleware import HTTP_LOG_EXCLUSIONS, InfraFastAPISupport
 from src.mybootstrap_core_itskovichanton.logger import LoggerService
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
 from src.mybootstrap_ioc_itskovichanton.utils import default_dataclass_field
@@ -34,6 +34,7 @@ class Server:
         self.infra_support.mount(r)
         r.add_middleware(HTTPLoggingMiddleware,
                          encoding="utf-8",
+                         excluded_paths=HTTP_LOG_EXCLUSIONS,
                          logger=self.logger_service.get_file_logger("http"))
         return r
 

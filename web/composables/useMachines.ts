@@ -14,10 +14,23 @@ export type MachineCpu = {
     model: string
     cores: number | null
     state: string
+    /** 1-minute load divided by core count, as a percent. Can exceed 100. */
+    percent: number | null
     temperature_c: string
     uptime_seconds: number | null
     processes: number | null
     load: MachineLoad
+}
+
+export type MachineTraffic = {
+    rx_bytes: number | null
+    tx_bytes: number | null
+}
+
+export type MachineConnection = {
+    command: string
+    pid: number | null
+    connections: number | null
 }
 
 export type MachineProcess = {
@@ -51,10 +64,15 @@ export type MachineCard = {
     reachable: boolean
     connection_error: string
     hostname: string
+    sampled_at: string
     ram: MachineVolume | null
+    swap: MachineVolume | null
     disk: MachineVolume | null
     cpu: MachineCpu | null
+    network: MachineTraffic | null
     processes: MachineProcess[]
+    memory_hogs: MachineProcess[]
+    connections: MachineConnection[]
     team: MachinePerson[]
 }
 
@@ -100,7 +118,10 @@ export function toMachineCard(raw: unknown): MachineCard | null {
     const cpuRaw = row.cpu && typeof row.cpu === 'object' ? row.cpu as Record<string, unknown> : null
     const loadRaw = cpuRaw?.load && typeof cpuRaw.load === 'object' ? cpuRaw.load as Record<string, unknown> : {}
     const processes = Array.isArray(row.processes) ? row.processes : []
+    const memoryHogs = Array.isArray(row.memory_hogs) ? row.memory_hogs : []
+    const connections = Array.isArray(row.connections) ? row.connections : []
     const team = Array.isArray(row.team) ? row.team : []
+    const networkRaw = row.network && typeof row.network === 'object' ? row.network as Record<string, unknown> : null
     return {
         ip,
         name: asText(row.name),
@@ -114,12 +135,15 @@ export function toMachineCard(raw: unknown): MachineCard | null {
         reachable: row.reachable === true,
         connection_error: asText(row.connection_error),
         hostname: asText(row.hostname),
+        sampled_at: asText(row.sampled_at),
         ram: volume(row.ram),
+        swap: volume(row.swap),
         disk: volume(row.disk),
         cpu: cpuRaw ? {
             model: asText(cpuRaw.model),
             cores: asNum(cpuRaw.cores),
             state: asText(cpuRaw.state),
+            percent: asNum(cpuRaw.percent),
             temperature_c: asText(cpuRaw.temperature_c),
             uptime_seconds: asNum(cpuRaw.uptime_seconds),
             processes: asNum(cpuRaw.processes),
@@ -129,17 +153,32 @@ export function toMachineCard(raw: unknown): MachineCard | null {
                 '15min': asNum(loadRaw['15min']),
             },
         } : null,
-        processes: processes.map((item) => {
-            const proc = item && typeof item === 'object' ? item as Record<string, unknown> : {}
+        network: networkRaw ? {
+            rx_bytes: asNum(networkRaw.rx_bytes),
+            tx_bytes: asNum(networkRaw.tx_bytes),
+        } : null,
+        processes: processes.map(processRow).filter((item) => item.command),
+        memory_hogs: memoryHogs.map(processRow).filter((item) => item.command),
+        connections: connections.map((item) => {
+            const link = item && typeof item === 'object' ? item as Record<string, unknown> : {}
             return {
-                command: asText(proc.command),
-                user: asText(proc.user),
-                pid: asNum(proc.pid),
-                cpu_percent: asNum(proc.cpu_percent),
-                mem_percent: asNum(proc.mem_percent),
+                command: asText(link.command),
+                pid: asNum(link.pid),
+                connections: asNum(link.connections),
             }
         }).filter((item) => item.command),
         team: team.map(person),
+    }
+}
+
+function processRow(item: unknown): MachineProcess {
+    const proc = item && typeof item === 'object' ? item as Record<string, unknown> : {}
+    return {
+        command: asText(proc.command),
+        user: asText(proc.user),
+        pid: asNum(proc.pid),
+        cpu_percent: asNum(proc.cpu_percent),
+        mem_percent: asNum(proc.mem_percent),
     }
 }
 
@@ -163,6 +202,43 @@ export function formatUptime(seconds: number | null): string {
     if (days > 0) return `${days}d ${hours}h`
     if (hours > 0) return `${hours}h ${minutes}m`
     return `${minutes}m`
+}
+
+export function formatCpu(percent: number | null | undefined): string {
+    if (percent == null || !Number.isFinite(percent)) return '—'
+    const rounded = percent >= 10 ? Math.round(percent) : Math.round(percent * 10) / 10
+    return `${rounded}%`
+}
+
+export function barWidth(percent: number | null): number {
+    if (percent == null || !Number.isFinite(percent)) return 0
+    return Math.max(0, Math.min(100, percent))
+}
+
+export function formatBytes(bytes: number | null): string {
+    if (bytes == null || !Number.isFinite(bytes) || bytes < 0) return '—'
+    const units = ['B', 'KB', 'MB', 'GB', 'TB']
+    let value = bytes
+    let unit = 0
+    while (value >= 1024 && unit < units.length - 1) {
+        value /= 1024
+        unit += 1
+    }
+    const digits = unit === 0 || value >= 10 ? 0 : 1
+    return `${value.toFixed(digits)} ${units[unit]}`
+}
+
+const CPU_STATE_LABEL: Record<string, string> = {
+    relaxed: 'calm',
+    normal: 'ok',
+    heavy: 'busy',
+    almost_stalling: 'stalling',
+    critical: 'critical',
+}
+
+export function cpuStateLabel(state: string | undefined): string {
+    const key = (state || '').trim().toLowerCase()
+    return CPU_STATE_LABEL[key] || ''
 }
 
 export function formatLoad(load: MachineLoad | undefined): string {

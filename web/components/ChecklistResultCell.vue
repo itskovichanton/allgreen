@@ -1,16 +1,11 @@
 <script setup lang="ts">
 const props = defineProps<{
     value?: string | null
+    expanded?: boolean
 }>()
 
 const text = computed(() => String(props.value ?? '').trim())
 const empty = computed(() => !text.value)
-const long = computed(() => text.value.length > 20)
-const preview = computed(() => {
-    if (empty.value) return '—'
-    if (!long.value) return text.value
-    return `${text.value.slice(0, 20)}…`
-})
 
 const copied = ref(false)
 let copiedTimer: ReturnType<typeof setTimeout> | null = null
@@ -37,8 +32,8 @@ onUnmounted(() => {
 </script>
 
 <template>
-    <span class="result-cell" :class="{ 'result-cell--empty': empty }" :title="long ? text : undefined">
-        <span class="result-text">{{ preview }}</span>
+    <span class="result-cell" :class="{ 'result-cell--empty': empty, 'result-cell--open': expanded }">
+        <span class="result-text">{{ empty ? '—' : text }}</span>
         <button
             v-if="!empty"
             type="button"
@@ -71,11 +66,27 @@ onUnmounted(() => {
     color: inherit;
 }
 
+.result-cell--open {
+    align-items: flex-start;
+    width: 100%;
+}
+
 .result-text {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.result-cell--open .result-text {
+    white-space: normal;
+    overflow: visible;
+    line-height: 1.5;
+}
+
+.result-cell--open .result-copy {
+    opacity: 1;
+    pointer-events: auto;
 }
 
 .result-copy {

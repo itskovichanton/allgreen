@@ -77,6 +77,12 @@ class Server:
                 await self.controller.run_healthchecks(request.headers.get("Authorization")),
             )
 
+        @self.fast_api.post("/healthcheck/run/{service}")
+        async def run_service_healthcheck(request: Request, service: str):
+            return self.presenter.present(
+                await self.controller.run_service_healthcheck(service, request.headers.get("Authorization")),
+            )
+
         @self.fast_api.post("/healthcheck/enabled")
         async def set_service_healthcheck(request: Request, body: dict = Body(...)):
             return self.presenter.present(await self.controller.set_service_healthcheck(body))

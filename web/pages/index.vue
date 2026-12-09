@@ -170,6 +170,7 @@ const { fetchWithFailover } = useApiBaseUrl()
 const { showServerError, push: pushToast } = useToast()
 
 const checking = ref(false)
+const limitsChecking = ref(false)
 
 async function runChecks() {
     if (checking.value) return
@@ -260,6 +261,43 @@ async function openLimits(service: string) {
 
 function closeLimits() {
     limitsService.value = ''
+    limitsChecking.value = false
+}
+
+async function updateHealth() {
+    const service = limitsService.value
+    if (!service || limitsChecking.value) return
+    limitsChecking.value = true
+    limitsError.value = ''
+    limitsNote.value = ''
+    try {
+        const response = await fetchWithFailover(`/healthcheck/run/${encodeURIComponent(service)}`, {
+            method: 'POST',
+            headers: {
+                ...(token.value ? { Authorization: `Bearer ${token.value}` } : {}),
+            },
+        })
+        const json = await response.json().catch(() => ({}))
+        if (!response.ok || json?.error) {
+            limitsError.value = json?.error?.message || 'Could not check this service'
+            return
+        }
+        const result = json?.result ?? {}
+        if (result.running) {
+            limitsNote.value = 'A check of this service is already running.'
+            return
+        }
+        if (!result.checked) {
+            limitsNote.value = 'No running copy of this service to check.'
+            return
+        }
+        limitsNote.value = 'Health check finished. The card shows the new result.'
+        await fetchProjects()
+    } catch (err) {
+        limitsError.value = err instanceof Error ? err.message : 'Could not check this service'
+    } finally {
+        limitsChecking.value = false
+    }
 }
 
 async function saveLimits(reset: boolean) {
@@ -525,6 +563,15 @@ onUnmounted(() => {
                                 <button type="button" class="limits-btn limits-btn--open" @click="openServicePage">
                                     <MetaIcon name="chevron-right" />
                                     Open service
+                                </button>
+                                <button
+                                    type="button"
+                                    class="limits-btn"
+                                    :disabled="limitsChecking || limitsLoading"
+                                    @click="updateHealth"
+                                >
+                                    <MetaIcon name="activity" />
+                                    {{ limitsChecking ? 'Updating…' : 'Update Health' }}
                                 </button>
                                 <button type="submit" class="limits-btn limits-btn--save" :disabled="limitsSaving || limitsLoading || !can('user_cu')">
                                     <MetaIcon name="check" />
@@ -828,7 +875,7 @@ onUnmounted(() => {
     font-family: 'Sora', -apple-system, BlinkMacSystemFont, sans-serif;
     background: #fff;
     border-radius: 16px;
-    max-width: 480px;
+    max-width: 680px;
     width: 100%;
     max-height: 80vh;
     overflow: hidden;
@@ -906,7 +953,7 @@ onUnmounted(() => {
 
 .limits-actions {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     justify-content: flex-end;
     gap: 0.45rem;
     margin-top: 0.25rem;

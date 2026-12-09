@@ -56,6 +56,19 @@ class _Config:
     external_urls_response_max_time_sec: dict = None
 
 
+def _stand_timezone(result: dict) -> str:
+    """Zone the service reported next to ``now``. Clocks in its checklist are wall time there."""
+    zone = str(result.get("timezone") or "").strip()
+    if zone:
+        return zone
+    for card in result.get("checklists") or []:
+        if isinstance(card, dict):
+            zone = str(card.get("timezone") or "").strip()
+            if zone:
+                return zone
+    return ""
+
+
 def _rollback_db():
     try:
         if not database.is_closed():
@@ -160,6 +173,7 @@ class HealthcheckUseCase:
             max_workers=_DEPLOY_CHECK_WORKERS, thread_name_prefix="healthcheck",
         )
         self._check_statuses: dict[str, datetime] = {}
+        self._service_checks: set[str] = set()
         self._pass_running = False
         self._start_check_machines_hc()
         self._start_check_deploys_hc()
@@ -169,6 +183,29 @@ class HealthcheckUseCase:
         running = self._pass_running
         self.settings.wake.set()
         return {"accepted": True, "running": running}
+
+    def run_service(self, name: str) -> dict:
+        """Check every deploy of one catalog service and wait until those checks finish."""
+        service = (name or "").strip()
+        if not service:
+            raise CoreException(message="Service name is required")
+        key = service.lower()
+        with self._status_lock:
+            if key in self._service_checks:
+                return {"accepted": True, "running": True, "service": service, "checked": 0}
+            self._service_checks.add(key)
+        try:
+            deploys = self.list_deploys_uc.find(with_machines=True, with_healthcheck=True).deploys or []
+            matched = [
+                deploy for deploy in deploys
+                if (deploy.name or "").strip().lower() == key and deploy.systemd_name and not deploy.connection_error
+            ]
+            if matched:
+                list(self._deploy_pool.map(self._check_one_deploy, matched))
+            return {"accepted": True, "running": False, "service": service, "checked": len(matched)}
+        finally:
+            with self._status_lock:
+                self._service_checks.discard(key)
 
     def _deploy_http(self):
         session = getattr(self._http_local, "session", None)
@@ -243,6 +280,7 @@ class HealthcheckUseCase:
                 display_name=deploy.name or service_name,
                 checklists=result.get("checklists") or [],
                 day=datetime.now().date(),
+                timezone=_stand_timezone(result),
             )
         except Exception:
             traceback.print_exc()
