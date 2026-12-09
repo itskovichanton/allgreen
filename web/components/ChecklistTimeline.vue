@@ -56,6 +56,7 @@ interface TimelineColumn {
 
 const HIDDEN_KEY = 'allgreen-timeline-hidden'
 const SCALE_KEY = 'allgreen-timeline-scale'
+const SMALL_KEY = 'allgreen-timeline-small-step'
 const SORT_KEY = 'allgreen-timeline-sort'
 type ColumnSort = 'next' | 'name' | 'alert'
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour)
@@ -66,6 +67,20 @@ const SCALES: { minutes: number, label: string, band: string }[] = [
     { minutes: 120, label: '2 hours', band: '3.5rem' },
     { minutes: 240, label: '4 hours', band: '2.75rem' },
 ]
+const SMALL_STEPS: Record<number, number[]> = {
+    15: [1, 5],
+    30: [1, 5, 10, 15],
+    60: [5, 10, 15, 30],
+    120: [10, 15, 30, 60],
+    240: [15, 30, 60, 120],
+}
+const SMALL_DEFAULT: Record<number, number> = {
+    15: 5,
+    30: 10,
+    60: 15,
+    120: 30,
+    240: 60,
+}
 const TONE_LABELS: Record<StepTone, string> = {
     success: 'Success',
     overdue: 'Overdue',
@@ -96,6 +111,21 @@ function readScale(): number {
     }
 }
 
+function smallOptions(minutes: number): number[] {
+    return SMALL_STEPS[minutes] || [5]
+}
+
+function clampSmall(minutes: number, step: number): number {
+    const options = smallOptions(minutes)
+    return options.includes(step) ? step : (SMALL_DEFAULT[minutes] ?? options[0])
+}
+
+function readSmall(minutes: number): number {
+    if (!import.meta.client) return clampSmall(minutes, 15)
+    const value = Number(localStorage.getItem(SMALL_KEY))
+    return clampSmall(minutes, value)
+}
+
 function readSort(): ColumnSort {
     if (!import.meta.client) return 'name'
     const value = localStorage.getItem(SORT_KEY)
@@ -113,12 +143,14 @@ function store(key: string, value: string) {
 
 const hidden = ref<string[]>([])
 const scale = ref<number>(60)
+const smallStep = ref<number>(15)
 const sort = ref<ColumnSort>('name')
 const root = ref<HTMLElement | null>(null)
 
 onMounted(() => {
     hidden.value = readHidden()
     scale.value = readScale()
+    smallStep.value = readSmall(scale.value)
     sort.value = readSort()
 })
 const columnsOpen = ref(false)
@@ -128,20 +160,26 @@ const opened = ref<Record<string, boolean>>({})
 const GAP_HOURS = 2
 
 interface TimeSlot {
-    kind: 'hour' | 'gap'
+    kind: 'band' | 'gap'
     key: string
-    hour: number
     from: number
     to: number
+    fine: boolean
 }
 const nowLine = ref<HTMLElement | null>(null)
 const cardEls = new Map<string, HTMLElement>()
 let scrolledToNow = false
 
-watch(scale, (value) => store(SCALE_KEY, String(value)))
+watch(scale, (value) => {
+    store(SCALE_KEY, String(value))
+    const next = clampSmall(value, smallStep.value)
+    if (next !== smallStep.value) smallStep.value = next
+})
+watch(smallStep, (value) => store(SMALL_KEY, String(clampSmall(scale.value, value))))
 watch(sort, (value) => store(SORT_KEY, value))
 
 const bandHeight = computed(() => SCALES.find((option) => option.minutes === scale.value)?.band || '4.75rem')
+const smallStepOptions = computed(() => smallOptions(scale.value))
 
 function showHourLabel(hour: number): boolean {
     if (scale.value === 120) return hour % 2 === 0
@@ -334,6 +372,18 @@ onUpdated(() => {
     })
 })
 
+function focusWindow(): { from: number, to: number } | null {
+    const origin = stepOrigin()
+    if (origin === null) return null
+    return { from: origin, to: Math.min(origin + scale.value, 24 * 60) }
+}
+
+function hourHitsFocus(hour: number, focus: { from: number, to: number } | null): boolean {
+    if (!focus) return false
+    const start = hour * 60
+    return start < focus.to && start + 60 > focus.from
+}
+
 const slots = computed((): TimeSlot[] => {
     const busy = new Set<number>()
     for (const column of visibleColumns.value) {
@@ -341,22 +391,37 @@ const slots = computed((): TimeSlot[] => {
             if (items.length) busy.add(hour)
         })
     }
+    const focus = focusWindow()
+    const step = clampSmall(scale.value, smallStep.value)
     const result: TimeSlot[] = []
+    const pushBand = (from: number, to: number, fine: boolean) => {
+        if (to <= from) return
+        result.push({ kind: 'band', key: `${fine ? 'f' : 'b'}${from}-${to}`, from, to, fine })
+    }
     let hour = 0
     while (hour < 24) {
+        if (focus && hourHitsFocus(hour, focus)) {
+            const prefix = hour * 60
+            if (prefix < focus.from) pushBand(prefix, focus.from, false)
+            for (let minute = focus.from; minute < focus.to; minute += step) {
+                pushBand(minute, Math.min(minute + step, focus.to), true)
+            }
+            const lastHourEnd = Math.min(Math.ceil(focus.to / 60) * 60, 24 * 60)
+            if (focus.to < lastHourEnd) pushBand(focus.to, lastHourEnd, false)
+            hour = Math.ceil(focus.to / 60)
+            continue
+        }
         if (busy.has(hour)) {
-            result.push({ kind: 'hour', key: `h${hour}`, hour, from: hour, to: hour + 1 })
+            pushBand(hour * 60, (hour + 1) * 60, false)
             hour++
             continue
         }
         let end = hour
-        while (end < 24 && !busy.has(end)) end++
+        while (end < 24 && !busy.has(end) && !hourHitsFocus(end, focus)) end++
         if (end - hour >= GAP_HOURS) {
-            result.push({ kind: 'gap', key: `g${hour}-${end}`, hour, from: hour, to: end })
+            result.push({ kind: 'gap', key: `g${hour * 60}-${end * 60}`, from: hour * 60, to: end * 60, fine: false })
         } else {
-            for (let cursor = hour; cursor < end; cursor++) {
-                result.push({ kind: 'hour', key: `h${cursor}`, hour: cursor, from: cursor, to: cursor + 1 })
-            }
+            for (let cursor = hour; cursor < end; cursor++) pushBand(cursor * 60, (cursor + 1) * 60, false)
         }
         hour = end
     }
@@ -379,18 +444,22 @@ const boardStyle = computed(() => ({
     gridTemplateColumns: props.tv
         ? `4.2rem repeat(${visibleColumns.value.length}, minmax(16rem, 1fr))`
         : `3.4rem repeat(${visibleColumns.value.length}, minmax(0, 240px))`,
-    gridTemplateRows: `auto ${slots.value.map((slot) => slot.kind === 'gap' ? '2.5rem' : 'minmax(var(--band), auto)').join(' ')}`,
+    gridTemplateRows: `auto ${slots.value.map((slot) => {
+        if (slot.kind === 'gap') return '2.5rem'
+        if (slot.fine) return 'minmax(1.4rem, auto)'
+        return 'minmax(var(--band), auto)'
+    }).join(' ')}`,
 }))
 
 const nowPlacement = computed(() => {
     const parts = nowParts.value
     if (!parts) return null
-    const index = slots.value.findIndex((slot) => parts.hour >= slot.from && parts.hour < slot.to)
+    const minuteOfDay = parts.hour * 60 + parts.minute
+    const index = slots.value.findIndex((slot) => minuteOfDay >= slot.from && minuteOfDay < slot.to)
     if (index < 0) return null
     const slot = slots.value[index]
-    const minuteOfDay = parts.hour * 60 + parts.minute
-    const span = (slot.to - slot.from) * 60
-    const top = span > 0 ? ((minuteOfDay - slot.from * 60) / span) * 100 : 0
+    const span = slot.to - slot.from
+    const top = span > 0 ? ((minuteOfDay - slot.from) / span) * 100 : 0
     return { row: index + 2, top }
 })
 
@@ -416,7 +485,9 @@ const nowParts = computed(() => {
 
 function isNowSlot(slot: TimeSlot): boolean {
     const parts = nowParts.value
-    return !!parts && parts.hour >= slot.from && parts.hour < slot.to
+    if (!parts) return false
+    const minute = parts.hour * 60 + parts.minute
+    return minute >= slot.from && minute < slot.to
 }
 
 function isHidden(name: string): boolean {
@@ -458,8 +529,33 @@ function toggleItem(key: string) {
     expanded.value = { ...expanded.value, [key]: !expanded.value[key] }
 }
 
+function clockLabel(minute: number): string {
+    const hour = Math.floor(minute / 60)
+    const rest = minute % 60
+    if (rest === 0) return hourLabel(hour)
+    return `${String(hour).padStart(2, '0')}:${String(rest).padStart(2, '0')}`
+}
+
+function showRailLabel(slot: TimeSlot): boolean {
+    if (slot.fine || slot.from % 60 !== 0) return true
+    return showHourLabel(slot.from / 60)
+}
+
+function bandItems(column: TimelineColumn, slot: TimeSlot): TimelineItem[] {
+    const items: TimelineItem[] = []
+    const first = Math.floor(slot.from / 60)
+    const last = Math.floor((slot.to - 1) / 60)
+    for (let hour = first; hour <= last; hour++) {
+        for (const item of column.bands[hour] || []) {
+            const minute = item.hour * 60 + item.minute
+            if (minute >= slot.from && minute < slot.to) items.push(item)
+        }
+    }
+    return items
+}
+
 function gapLabel(slot: TimeSlot): string {
-    return `${hourLabel(slot.from)} – ${hourLabel(slot.to)} · no steps`
+    return `${clockLabel(slot.from)} – ${clockLabel(slot.to)} · no steps`
 }
 
 function cardTime(item: TimelineItem): string {
@@ -516,20 +612,20 @@ watch(() => props.tv, async (on) => {
                         <option v-for="option in SCALES" :key="option.minutes" :value="option.minutes">{{ option.label }}</option>
                     </select>
                 </label>
-                <div class="tl-sort" role="group" aria-label="Column order">
-                    <button type="button" class="tl-btn" :class="{ 'tl-btn--on': sort === 'next' }" :aria-pressed="sort === 'next'" @click="sort = 'next'">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v5l3 2"/></svg>
-                        Nearest event
-                    </button>
-                    <button type="button" class="tl-btn" :class="{ 'tl-btn--on': sort === 'name' }" :aria-pressed="sort === 'name'" @click="sort = 'name'">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M4 12h10"/><path d="M4 17h13"/></svg>
-                        By name
-                    </button>
-                    <button type="button" class="tl-btn" :class="{ 'tl-btn--on': sort === 'alert' }" :aria-pressed="sort === 'alert'" @click="sort = 'alert'">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 4.8 2.6 18a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 4.8a2 2 0 0 0-3.4 0z"/></svg>
-                        Problematic
-                    </button>
-                </div>
+                <label class="tl-scale">
+                    <span>Small step</span>
+                    <select v-model.number="smallStep" :disabled="!isToday" aria-label="Small step inside the current scale slot">
+                        <option v-for="option in smallStepOptions" :key="option" :value="option">{{ option }} min</option>
+                    </select>
+                </label>
+                <label class="tl-scale">
+                    <span>Sort</span>
+                    <select v-model="sort" aria-label="Column order">
+                        <option value="next">Nearest event</option>
+                        <option value="name">By name</option>
+                        <option value="alert">Problematic</option>
+                    </select>
+                </label>
                 <button
                     type="button"
                     class="tl-btn"
@@ -594,8 +690,8 @@ watch(() => props.tv, async (on) => {
             <div class="tl-rail" aria-hidden="true">
                 <div class="tl-rail-head"></div>
                 <template v-for="slot in slots" :key="slot.key">
-                    <div v-if="slot.kind === 'hour'" class="tl-rail-hour">
-                        <span v-if="showHourLabel(slot.hour)">{{ hourLabel(slot.hour) }}</span>
+                    <div v-if="slot.kind === 'band'" class="tl-rail-hour" :class="{ 'tl-rail-hour--fine': slot.fine }">
+                        <span v-if="showRailLabel(slot)">{{ clockLabel(slot.from) }}</span>
                     </div>
                     <div v-else class="tl-rail-gap"></div>
                 </template>
@@ -668,19 +764,20 @@ watch(() => props.tv, async (on) => {
 
                 <template v-for="slot in slots" :key="slot.key">
                     <div
-                        v-if="slot.kind === 'hour'"
+                        v-if="slot.kind === 'band'"
                         class="tl-band"
                         :class="{
-                            'tl-band--empty': !column.bands[slot.hour].length,
+                            'tl-band--empty': !bandItems(column, slot).length,
                             'tl-band--now': isNowSlot(slot),
+                            'tl-band--fine': slot.fine,
                         }"
                     >
-                        <span class="tl-band-hour">{{ hourLabel(slot.hour) }}</span>
+                        <span class="tl-band-hour">{{ clockLabel(slot.from) }}</span>
                         <div v-if="isNowSlot(slot) && nowPlacement" class="tl-now-local" :style="{ top: `${nowPlacement.top}%` }">
                             <span class="tl-now-pill"><span class="tl-sr">Now </span>{{ nowParts?.clock }}</span>
                         </div>
                         <div
-                            v-for="item in column.bands[slot.hour]"
+                            v-for="item in bandItems(column, slot)"
                             :key="item.key"
                             :ref="(el) => setCardEl(item.key, el)"
                             class="tl-item"
@@ -754,19 +851,35 @@ watch(() => props.tv, async (on) => {
                     Problems ({{ problems.length }})
                 </button>
             </h2>
-            <ul v-show="problemsOpen" id="timeline-problems-list">
-                <li v-for="item in problems" :key="item.key" class="tl-problem">
-                    <span class="pill" :class="`pill--${item.tone}`">{{ TONE_LABELS[item.tone] }}</span>
-                    <span class="tl-problem-service">{{ item.service }}</span>
-                    <span class="tl-problem-action">{{ item.step.action || item.step.name }}</span>
-                    <span class="tl-problem-time">{{ item.clock || item.expected }}</span>
-                    <span v-if="item.step.result" class="tl-problem-result">{{ item.step.result }}</span>
-                    <button type="button" class="tl-btn" @click="openProblem(item)">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7"/><path d="M9 7h8v8"/></svg>
-                        Open
-                    </button>
-                </li>
-            </ul>
+            <div v-show="problemsOpen" id="timeline-problems-list" class="tl-problems-scroll">
+                <table class="tl-problems-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Status</th>
+                            <th scope="col">Service</th>
+                            <th scope="col">Step</th>
+                            <th scope="col">Time</th>
+                            <th scope="col">Result</th>
+                            <th scope="col"><span class="tl-sr">Open</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="item in problems" :key="item.key">
+                            <td><span class="pill" :class="`pill--${item.tone}`">{{ TONE_LABELS[item.tone] }}</span></td>
+                            <td class="tl-problem-service">{{ item.service }}</td>
+                            <td class="tl-problem-action">{{ item.step.action || item.step.name }}</td>
+                            <td class="tl-problem-time">{{ item.clock || item.expected }}</td>
+                            <td class="tl-problem-result">{{ item.step.result || '—' }}</td>
+                            <td class="tl-problem-open">
+                                <button type="button" class="tl-btn" @click="openProblem(item)">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7"/><path d="M9 7h8v8"/></svg>
+                                    Open
+                                </button>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
         </section>
     </div>
 </template>
@@ -827,12 +940,6 @@ watch(() => props.tv, async (on) => {
     padding: 0.3rem 0.5rem;
     font: inherit;
     color: var(--dark);
-}
-
-.tl-sort {
-    display: inline-flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
 }
 
 .tl-btn {
@@ -996,6 +1103,12 @@ watch(() => props.tv, async (on) => {
     font-variant-numeric: tabular-nums;
 }
 
+.tl-rail-hour--fine {
+    background: #f4fbf4;
+    color: #1f8a38;
+    font-size: 0.68rem;
+}
+
 .tl-rail-gap,
 .tl-gap {
     border-top: 1px dashed #c5d7c5;
@@ -1152,6 +1265,12 @@ watch(() => props.tv, async (on) => {
     display: flex;
     flex-direction: column;
     gap: 0.4rem;
+}
+
+.tl-band--fine {
+    background: #f4fbf4;
+    padding-top: 0.12rem;
+    padding-bottom: 0.12rem;
 }
 
 .tl-band::before {
@@ -1418,7 +1537,6 @@ watch(() => props.tv, async (on) => {
     border: 1px solid #e7f3e6;
     border-radius: 18px;
     padding: 1rem;
-    max-width: 1120px;
 }
 
 .tl-problems h2 {
@@ -1457,35 +1575,43 @@ watch(() => props.tv, async (on) => {
     transform: rotate(90deg);
 }
 
-.tl-problems ul {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
+.tl-problems-scroll {
+    overflow-x: auto;
 }
 
-.tl-problem {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.35rem 0.7rem;
-    padding: 0.55rem 0;
-    border-top: 1px solid #f3f6f3;
+.tl-problems-table {
+    width: 100%;
+    border-collapse: collapse;
     font-size: 0.875rem;
 }
 
-.tl-problem:first-child {
+.tl-problems-table th {
+    text-align: left;
+    font-weight: 400;
+    color: var(--gray);
+    font-size: 0.75rem;
+    padding: 0.35rem 0.7rem 0.45rem;
+    border-bottom: 1px solid #e7f3e6;
+    white-space: nowrap;
+}
+
+.tl-problems-table td {
+    padding: 0.55rem 0.7rem;
+    border-top: 1px solid #f3f6f3;
+    vertical-align: top;
+}
+
+.tl-problems-table tbody tr:first-child td {
     border-top: 0;
 }
 
 .tl-problem-service {
     color: var(--gray);
+    white-space: nowrap;
 }
 
 .tl-problem-action {
-    flex: 1;
-    min-width: 8rem;
+    min-width: 12rem;
 }
 
 .tl-problem-time {
@@ -1494,11 +1620,16 @@ watch(() => props.tv, async (on) => {
 }
 
 .tl-problem-result {
-    flex-basis: 100%;
-    order: 10;
+    min-width: 16rem;
     color: var(--gray);
     font-size: 0.8125rem;
     overflow-wrap: anywhere;
+}
+
+.tl-problem-open {
+    width: 1%;
+    white-space: nowrap;
+    text-align: right;
 }
 
 .timeline--tv .tl-chrome,
@@ -1536,9 +1667,13 @@ watch(() => props.tv, async (on) => {
 
 .timeline--tv .tl-head-name,
 .timeline--tv .tl-card-action,
+.timeline--tv .tl-rail-hour--fine {
+    font-size: 0.75rem;
+}
+
 .timeline--tv .tl-rail-hour,
 .timeline--tv .tl-skip,
-.timeline--tv .tl-problem,
+.timeline--tv .tl-problems-table,
 .timeline--tv .tl-problems h2 {
     font-size: 1.05rem;
 }
@@ -1594,8 +1729,14 @@ watch(() => props.tv, async (on) => {
         padding: 0.45rem 0 0.45rem 3.6rem;
     }
 
-    .tl-band--empty:not(.tl-band--now) {
+    .tl-band--empty:not(.tl-band--now):not(.tl-band--fine) {
         display: none;
+    }
+
+    .tl-band--fine.tl-band--empty {
+        min-height: 1.15rem;
+        padding-top: 0.05rem;
+        padding-bottom: 0.05rem;
     }
 
     .tl-band--now.tl-band--empty {
