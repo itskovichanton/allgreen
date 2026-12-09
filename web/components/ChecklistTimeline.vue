@@ -56,6 +56,8 @@ interface TimelineColumn {
 
 const HIDDEN_KEY = 'allgreen-timeline-hidden'
 const SCALE_KEY = 'allgreen-timeline-scale'
+const SORT_KEY = 'allgreen-timeline-sort'
+type ColumnSort = 'next' | 'name' | 'alert'
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour)
 const SCALES: { minutes: number, label: string, band: string }[] = [
     { minutes: 15, label: '15 min', band: '9rem' },
@@ -94,6 +96,12 @@ function readScale(): number {
     }
 }
 
+function readSort(): ColumnSort {
+    if (!import.meta.client) return 'name'
+    const value = localStorage.getItem(SORT_KEY)
+    return value === 'next' || value === 'name' || value === 'alert' ? value : 'name'
+}
+
 function store(key: string, value: string) {
     if (!import.meta.client) return
     try {
@@ -105,10 +113,13 @@ function store(key: string, value: string) {
 
 const hidden = ref<string[]>([])
 const scale = ref<number>(60)
+const sort = ref<ColumnSort>('name')
+const root = ref<HTMLElement | null>(null)
 
 onMounted(() => {
     hidden.value = readHidden()
     scale.value = readScale()
+    sort.value = readSort()
 })
 const columnsOpen = ref(false)
 const problemsOpen = ref(false)
@@ -128,6 +139,7 @@ const cardEls = new Map<string, HTMLElement>()
 let scrolledToNow = false
 
 watch(scale, (value) => store(SCALE_KEY, String(value)))
+watch(sort, (value) => store(SORT_KEY, value))
 
 const bandHeight = computed(() => SCALES.find((option) => option.minutes === scale.value)?.band || '4.75rem')
 
@@ -209,7 +221,118 @@ const columns = computed(() => [...props.services]
     .sort((a, b) => (a.service || '').localeCompare(b.service || '', undefined, { sensitivity: 'base' }))
     .map(buildColumn))
 
-const visibleColumns = computed(() => columns.value.filter((column) => !hidden.value.includes(column.name)))
+function byName(a: TimelineColumn, b: TimelineColumn): number {
+    return a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })
+        || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+}
+
+function nextEventAt(column: TimelineColumn): number {
+    const from = props.isToday ? props.now : Number.NEGATIVE_INFINITY
+    let best = Number.POSITIVE_INFINITY
+    for (const item of column.items) {
+        if (item.sortMs >= from && item.sortMs < best) best = item.sortMs
+    }
+    return best
+}
+
+function stepOrigin(): number | null {
+    const parts = nowParts.value
+    if (!parts) return null
+    const minute = parts.hour * 60 + parts.minute
+    return Math.floor(minute / scale.value) * scale.value
+}
+
+function alertRank(column: TimelineColumn): [number, number] {
+    const now = props.isToday ? props.now : Number.POSITIVE_INFINITY
+    const origin = stepOrigin()
+    let inStep = Number.POSITIVE_INFINITY
+    let reached = Number.NEGATIVE_INFINITY
+    for (const item of column.items) {
+        if (item.tone !== 'error' && item.tone !== 'overdue') continue
+        if (!Number.isFinite(item.sortMs) || item.hour < 0) continue
+        const minute = item.hour * 60 + item.minute
+        if (origin !== null && minute >= origin && minute < origin + scale.value && item.sortMs < inStep) {
+            inStep = item.sortMs
+        }
+        if (item.sortMs <= now && item.sortMs > reached) reached = item.sortMs
+    }
+    if (Number.isFinite(inStep)) return [0, inStep]
+    if (reached > Number.NEGATIVE_INFINITY) return [1, -reached]
+    return [2, 0]
+}
+
+const visibleColumns = computed(() => {
+    const rows = columns.value.filter((column) => !hidden.value.includes(column.name))
+    if (sort.value === 'name') return [...rows].sort(byName)
+    if (sort.value === 'next') {
+        return [...rows].sort((a, b) => nextEventAt(a) - nextEventAt(b) || byName(a, b))
+    }
+    return [...rows].sort((a, b) => {
+        const [aRank, aTime] = alertRank(a)
+        const [bRank, bTime] = alertRank(b)
+        return aRank - bRank || aTime - bTime || byName(a, b)
+    })
+})
+
+let beforeMove = new Map<string, { left: number, top: number }>()
+let moveArmed = false
+
+function measureColumns(): Map<string, { left: number, top: number }> {
+    const map = new Map<string, { left: number, top: number }>()
+    if (!root.value) return map
+    for (const el of root.value.querySelectorAll<HTMLElement>('.tl-col')) {
+        const name = el.dataset.service
+        if (!name) continue
+        const box = el.getBoundingClientRect()
+        map.set(name, { left: box.left, top: box.top })
+    }
+    return map
+}
+
+watch(
+    () => visibleColumns.value.map((column) => column.name).join('\0'),
+    () => {
+        if (!import.meta.client) return
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+        beforeMove = measureColumns()
+        moveArmed = beforeMove.size > 0
+    },
+)
+
+onUpdated(() => {
+    if (!moveArmed || !root.value) return
+    moveArmed = false
+    const previous = beforeMove
+    const moving: HTMLElement[] = []
+    for (const el of root.value.querySelectorAll<HTMLElement>('.tl-col')) {
+        const name = el.dataset.service
+        const from = name ? previous.get(name) : undefined
+        if (!from) continue
+        const box = el.getBoundingClientRect()
+        const dx = from.left - box.left
+        const dy = from.top - box.top
+        if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue
+        el.classList.add('tl-col--moving')
+        el.style.transition = 'none'
+        el.style.transform = `translate(${dx}px, ${dy}px)`
+        moving.push(el)
+    }
+    if (!moving.length) return
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            for (const el of moving) {
+                const finish = (event: TransitionEvent) => {
+                    if (event.propertyName !== 'transform') return
+                    el.classList.remove('tl-col--moving')
+                    el.removeEventListener('transitionend', finish)
+                }
+                el.addEventListener('transitionend', finish)
+                el.style.transition = ''
+                el.style.transform = ''
+            }
+        })
+    })
+})
 
 const slots = computed((): TimeSlot[] => {
     const busy = new Set<number>()
@@ -290,6 +413,11 @@ const nowParts = computed(() => {
     if (ymdInZone(instant, props.timeZone) !== props.day) return null
     return clockParts(instant)
 })
+
+function isNowSlot(slot: TimeSlot): boolean {
+    const parts = nowParts.value
+    return !!parts && parts.hour >= slot.from && parts.hour < slot.to
+}
 
 function isHidden(name: string): boolean {
     return hidden.value.includes(name)
@@ -374,7 +502,7 @@ watch(() => props.tv, async (on) => {
 </script>
 
 <template>
-    <div class="timeline" :class="{ 'timeline--tv': tv }">
+    <div ref="root" class="timeline" :class="{ 'timeline--tv': tv }">
         <div class="tl-toolbar">
             <div class="tl-chrome">
                 <EnvFilter />
@@ -388,6 +516,20 @@ watch(() => props.tv, async (on) => {
                         <option v-for="option in SCALES" :key="option.minutes" :value="option.minutes">{{ option.label }}</option>
                     </select>
                 </label>
+                <div class="tl-sort" role="group" aria-label="Column order">
+                    <button type="button" class="tl-btn" :class="{ 'tl-btn--on': sort === 'next' }" :aria-pressed="sort === 'next'" @click="sort = 'next'">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v5l3 2"/></svg>
+                        Nearest event
+                    </button>
+                    <button type="button" class="tl-btn" :class="{ 'tl-btn--on': sort === 'name' }" :aria-pressed="sort === 'name'" @click="sort = 'name'">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M4 12h10"/><path d="M4 17h13"/></svg>
+                        By name
+                    </button>
+                    <button type="button" class="tl-btn" :class="{ 'tl-btn--on': sort === 'alert' }" :aria-pressed="sort === 'alert'" @click="sort = 'alert'">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 4.8 2.6 18a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 4.8a2 2 0 0 0-3.4 0z"/></svg>
+                        Problematic
+                    </button>
+                </div>
                 <button
                     type="button"
                     class="tl-btn"
@@ -396,14 +538,19 @@ watch(() => props.tv, async (on) => {
                     aria-controls="timeline-columns"
                     @click="columnsOpen = !columnsOpen"
                 >
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="4" height="16" rx="1"/><rect x="10" y="4" width="4" height="16" rx="1"/><rect x="16" y="4" width="4" height="16" rx="1"/></svg>
                     Columns
                 </button>
                 <button type="button" class="tl-btn tl-fullscreen" @click="emit('fullscreen')">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/></svg>
                     Fullscreen
                 </button>
             </div>
             <time v-if="tv" class="tl-tv-clock">{{ tvDate }} {{ tvClock }}</time>
-            <button v-if="tv" type="button" class="tl-btn" @click="emit('exit-tv')">Exit</button>
+            <button v-if="tv" type="button" class="tl-btn" @click="emit('exit-tv')">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5"/><path d="M15 4h5v5"/><path d="M9 20H4v-5"/><path d="M15 20h5v-5"/></svg>
+                Exit
+            </button>
             <ul class="tl-stats" aria-label="Day summary">
                 <li class="pill pill--plain">{{ visibleColumns.length }} services</li>
                 <li class="pill pill--success">{{ stats.success }} on time</li>
@@ -416,8 +563,14 @@ watch(() => props.tv, async (on) => {
         <fieldset v-if="columnsOpen" id="timeline-columns" class="tl-columns">
             <legend>Columns</legend>
             <div class="tl-columns-actions">
-                <button type="button" class="tl-btn" @click="showAll">Show all</button>
-                <button type="button" class="tl-btn" @click="hideAll">Hide all</button>
+                <button type="button" class="tl-btn" @click="showAll">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                    Show all
+                </button>
+                <button type="button" class="tl-btn" @click="hideAll">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 6.1A10 10 0 0 1 12 6c6 0 10 6 10 6a18 18 0 0 1-3.7 4.4"/><path d="M6.7 6.7C4 8.6 2 12 2 12s4 7 10 7a10 10 0 0 0 4.4-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
+                    Hide all
+                </button>
             </div>
             <p v-if="!columns.length" class="tl-note">No services in this list.</p>
             <ul v-else class="tl-columns-list">
@@ -453,6 +606,7 @@ watch(() => props.tv, async (on) => {
                 :key="column.name"
                 class="tl-col"
                 :class="{ 'tl-col--open': columnOpen(column.name) }"
+                :data-service="column.name"
                 :style="{ gridColumn: index + 2 }"
                 :aria-label="column.title"
             >
@@ -516,8 +670,15 @@ watch(() => props.tv, async (on) => {
                     <div
                         v-if="slot.kind === 'hour'"
                         class="tl-band"
-                        :class="{ 'tl-band--empty': !column.bands[slot.hour].length }"
+                        :class="{
+                            'tl-band--empty': !column.bands[slot.hour].length,
+                            'tl-band--now': isNowSlot(slot),
+                        }"
                     >
+                        <span class="tl-band-hour">{{ hourLabel(slot.hour) }}</span>
+                        <div v-if="isNowSlot(slot) && nowPlacement" class="tl-now-local" :style="{ top: `${nowPlacement.top}%` }">
+                            <span class="tl-now-pill"><span class="tl-sr">Now </span>{{ nowParts?.clock }}</span>
+                        </div>
                         <div
                             v-for="item in column.bands[slot.hour]"
                             :key="item.key"
@@ -551,7 +712,10 @@ watch(() => props.tv, async (on) => {
                         </dl>
                     </div>
                     </div>
-                    <div v-else class="tl-gap">
+                    <div v-else class="tl-gap" :class="{ 'tl-gap--now': isNowSlot(slot) }">
+                        <div v-if="isNowSlot(slot) && nowPlacement" class="tl-now-local" :style="{ top: `${nowPlacement.top}%` }">
+                            <span class="tl-now-pill"><span class="tl-sr">Now </span>{{ nowParts?.clock }}</span>
+                        </div>
                         <span class="tl-gap-label">{{ gapLabel(slot) }}</span>
                     </div>
                 </template>
@@ -597,7 +761,10 @@ watch(() => props.tv, async (on) => {
                     <span class="tl-problem-action">{{ item.step.action || item.step.name }}</span>
                     <span class="tl-problem-time">{{ item.clock || item.expected }}</span>
                     <span v-if="item.step.result" class="tl-problem-result">{{ item.step.result }}</span>
-                    <button type="button" class="tl-btn" @click="openProblem(item)">Open</button>
+                    <button type="button" class="tl-btn" @click="openProblem(item)">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7"/><path d="M9 7h8v8"/></svg>
+                        Open
+                    </button>
                 </li>
             </ul>
         </section>
@@ -662,7 +829,16 @@ watch(() => props.tv, async (on) => {
     color: var(--dark);
 }
 
+.tl-sort {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+
 .tl-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
     border: 1px solid #e4e4e7;
     background: #fff;
     border-radius: 10px;
@@ -671,6 +847,17 @@ watch(() => props.tv, async (on) => {
     font-size: 0.8125rem;
     color: var(--dark);
     cursor: pointer;
+}
+
+.tl-btn svg {
+    width: 0.95rem;
+    height: 0.95rem;
+    flex: 0 0 auto;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 .tl-btn:hover,
@@ -783,6 +970,14 @@ watch(() => props.tv, async (on) => {
     display: grid;
     grid-template-rows: subgrid;
     min-width: 0;
+}
+
+.tl-col {
+    transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tl-col--moving {
+    z-index: 5;
 }
 
 .tl-rail {
@@ -967,6 +1162,11 @@ watch(() => props.tv, async (on) => {
     left: 0.7rem;
     width: 2px;
     background: #e7f3e6;
+}
+
+.tl-band-hour,
+.tl-now-local {
+    display: none;
 }
 
 .tl-item {
@@ -1391,11 +1591,76 @@ watch(() => props.tv, async (on) => {
 
     .tl-band {
         border-top: 0;
-        padding-top: 0;
+        padding: 0.45rem 0 0.45rem 3.6rem;
     }
 
-    .tl-band--empty {
+    .tl-band--empty:not(.tl-band--now) {
         display: none;
+    }
+
+    .tl-band--now.tl-band--empty {
+        min-height: 2.2rem;
+    }
+
+    .tl-band-hour {
+        display: block;
+        position: absolute;
+        left: 0;
+        top: 0.4rem;
+        width: 2.3rem;
+        color: var(--gray);
+        font-size: 0.68rem;
+        font-variant-numeric: tabular-nums;
+        text-align: right;
+    }
+
+    .tl-band::before,
+    .tl-gap::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 2.6rem;
+        width: 2px;
+        background: #b7dfb4;
+    }
+
+    .tl-gap {
+        position: relative;
+        justify-content: center;
+        min-height: 2.2rem;
+        padding: 0.45rem 0.4rem 0.45rem 3.6rem;
+    }
+
+    .tl-gap::before {
+        background: repeating-linear-gradient(
+            to bottom,
+            #b7dfb4 0 4px,
+            transparent 4px 8px
+        );
+    }
+
+    .tl-dot {
+        left: calc(-1rem - 0.275rem + 1px);
+    }
+
+    .tl-now-local {
+        display: block;
+        position: absolute;
+        left: 2.6rem;
+        right: 0.3rem;
+        z-index: 2;
+        height: 2px;
+        background: #3cae3a;
+        pointer-events: none;
+    }
+
+    .tl-now-local .tl-now-pill {
+        position: relative;
+        left: auto;
+        top: 50%;
+        transform: translateY(-50%);
+        margin-left: 0.45rem;
     }
 }
 </style>
