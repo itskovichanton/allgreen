@@ -149,7 +149,6 @@ function standZone(group?: ServiceChecklists | null): string {
 function stepIsLate(step: ChecklistStep, zone = standZone(selected.value)): boolean {
     if (step.status === 'overdue') return true
     if (step.status === 'success' || step.status === 'error') return false
-    if (!zone) return false
     const deadline = expectedDeadline(step, day.value || today(), zone)
     if (!deadline) return false
     return deadline.getTime() <= nowTick.value
@@ -207,7 +206,28 @@ function toggleStep(cardId: string, name: string) {
     }
 }
 
+function expectedInstant(step: ChecklistStep): Date | null {
+    const raw = String(step.expected_at || '')
+    if (!raw.includes('T')) return null
+    return parseApiDate(raw)
+}
+
+function clockLabel(instant: Date): string {
+    const clock = formatInZone(instant, timeZone.value, {
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+    })
+    const userDay = ymdInZone(instant, timeZone.value)
+    const dayIso = day.value || today()
+    if (userDay === dayIso) return clock
+    const [, month, dayNum] = userDay.split('-').map(Number)
+    return `${dayNum} ${MONTHS[month - 1] || ''} ${clock}`.trim()
+}
+
 function expectedLabel(step: ChecklistStep): string {
+    const instant = expectedInstant(step)
+    if (instant) return clockLabel(instant)
     if (step.kind === 'interval' || !step.schedule) {
         const hours = Number(step.gap_hours || 0)
         if (hours <= 0) return '—'
@@ -293,6 +313,8 @@ function atWall(
 }
 
 function expectedDeadline(step: ChecklistStep, dayIso: string, zone: string): Date | null {
+    const instant = expectedInstant(step)
+    if (instant) return instant
     const clock = parseClock(step.expected_at)
     if (!clock || !dayIso || !zone) return null
     const [year, month, dayNum] = dayIso.split('-').map(Number)
@@ -333,9 +355,7 @@ function stepLabel(step: ChecklistStep): string {
     if (tone === 'success') return 'Success'
     if (tone === 'error') return 'Error'
     if (tone === 'overdue') return 'Overdue'
-    const zone = standZone(selected.value)
-    if (!zone) return 'Waiting'
-    const deadline = expectedDeadline(step, day.value || today(), zone)
+    const deadline = expectedDeadline(step, day.value || today(), standZone(selected.value))
     if (!deadline) return 'Waiting'
     const left = deadline.getTime() - nowTick.value
     if (left <= 0) return 'Overdue'

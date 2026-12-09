@@ -108,7 +108,7 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
                 continue
             ids.append(checklist_id)
             self._upsert_run(service_name, display_name, checklist_id, card, day, now, timezone)
-            self._upsert_steps(service_name, checklist_id, card.get("steps") or [], day)
+            self._upsert_steps(service_name, checklist_id, card.get("steps") or [], day, now, timezone)
         stale_runs = ChecklistRunM.delete().where(
             (ChecklistRunM.service_name == service_name) & (ChecklistRunM.day == day)
         )
@@ -157,13 +157,16 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
             timezone=zone,
         ).execute()
 
-    def _upsert_steps(self, service_name, checklist_id, steps, day):
+    def _upsert_steps(self, service_name, checklist_id, steps, day, now, timezone: str):
         names = []
         if not isinstance(steps, list):
             steps = []
-        for index, step in enumerate(steps):
+        flat = []
+        for step in steps:
             if not isinstance(step, dict):
                 continue
+            flat.extend(self._expand_interval(service_name, checklist_id, day, step, now, timezone))
+        for index, step in enumerate(flat):
             name = str(step.get("name") or "").strip()
             if not name:
                 continue
@@ -219,6 +222,155 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
             step_name=name,
             **payload,
         ).execute()
+
+    def _expand_interval(self, service_name, checklist_id, day, step, now, timezone: str) -> list:
+        """Turn one interval moment into a row per firing plus the deadlines still ahead today.
+
+        A gap under half an hour only keeps the firings we have actually seen and the next deadline.
+        A wider gap also fills every later window up to the end of the stand's day.
+        """
+        name = str(step.get("name") or "").strip()
+        if not name or "@at:" in name or "@due:" in name:
+            return [step]
+        schedule = str(step.get("schedule") or "").strip()
+        kind = str(step.get("kind") or "")
+        try:
+            gap_hours = float(step.get("gap_hours") or 0)
+        except (TypeError, ValueError):
+            gap_hours = 0
+        if schedule or kind != "interval" or gap_hours <= 0 or gap_hours >= 24:
+            return [step]
+        actual = as_utc_naive(step.get("actual_at"))
+        if actual is None:
+            return [step]
+
+        gap = datetime.timedelta(hours=gap_hours)
+        live = str(step.get("status") or "waiting")
+        seen = self._seen_firings(service_name, checklist_id, day, name)
+        seen[iso_z(actual)] = {
+            "actual": actual,
+            "status": "error" if live == "error" else "success",
+            "result": str(step.get("result") or ""),
+        }
+        firings = sorted(seen.values(), key=lambda item: item["actual"])
+        if len(firings) > _MAX_INTERVAL_ROWS:
+            firings = firings[-_MAX_INTERVAL_ROWS:]
+
+        deadlines = _interval_deadlines(actual, gap, gap_hours, day, timezone)
+        rows = []
+        for firing in firings:
+            rows.append(_interval_row(step, name, "@at:", firing["actual"], firing["status"], firing["result"], firing["actual"]))
+        for due in deadlines:
+            if _firing_covers(firings, due, gap):
+                continue
+            if live == "overdue" and due <= now:
+                status = "overdue"
+            else:
+                status = "waiting"
+            rows.append(_interval_row(step, name, "@due:", due, status, "", None))
+        rows.sort(key=lambda item: as_utc_naive(item.get("expected_at")) or datetime.datetime.max)
+        base = _num(step.get("sort"), 0) * 1000
+        for index, row in enumerate(rows):
+            row["sort"] = base + index
+        return rows
+
+    def _seen_firings(self, service_name, checklist_id, day, name) -> dict:
+        prefix = f"{name}@at:"
+        found = {}
+        query = ChecklistStepM.select().where(
+            (ChecklistStepM.service_name == service_name)
+            & (ChecklistStepM.checklist == checklist_id)
+            & (ChecklistStepM.day == day)
+            & (ChecklistStepM.step_name.startswith(prefix))
+        )
+        for row in query:
+            stamp = row.step_name[len(prefix):]
+            actual = as_utc_naive(stamp) or row.actual_at
+            if actual is None:
+                continue
+            found[iso_z(actual)] = {
+                "actual": actual,
+                "status": "error" if row.status == "error" else "success",
+                "result": row.result or "",
+            }
+        return found
+
+
+def _interval_deadlines(actual, gap, gap_hours: float, day, timezone: str) -> list:
+    nxt = actual + gap
+    if gap_hours < 0.5:
+        return [nxt]
+    end = _day_end_utc(day, timezone)
+    deadlines = []
+    cursor = nxt
+    guard = 0
+    while cursor <= end and guard < 500:
+        deadlines.append(cursor)
+        cursor += gap
+        guard += 1
+    if len(deadlines) > _MAX_INTERVAL_ROWS:
+        deadlines = deadlines[-_MAX_INTERVAL_ROWS:]
+    if not deadlines:
+        deadlines = [nxt]
+    return deadlines
+
+
+def _firing_covers(firings, due, gap) -> bool:
+    for firing in firings:
+        happened = firing["actual"]
+        if due - gap < happened <= due + datetime.timedelta(seconds=1):
+            return True
+    return False
+
+
+def _interval_row(step, name, marker, stamp, status, result, actual) -> dict:
+    row = dict(step)
+    row["name"] = f"{name}{marker}{iso_z(stamp)}"
+    row["kind"] = "interval"
+    row["schedule"] = ""
+    row["expected_at"] = iso_z(stamp) or ""
+    row["actual_at"] = iso_z(actual) if actual is not None else None
+    row["status"] = status
+    row["result"] = result
+    if not str(row.get("action") or "").strip():
+        row["action"] = name
+    return row
+
+
+def _day_end_utc(day: datetime.date, tz: str) -> datetime.datetime:
+    """Naive UTC instant of the next calendar midnight in the stand zone."""
+    start = datetime.datetime(day.year, day.month, day.day) + datetime.timedelta(days=1)
+    offset = _fixed_offset_minutes(tz)
+    if offset is not None:
+        return start - datetime.timedelta(minutes=offset)
+    zone = (tz or "").strip()
+    if zone:
+        try:
+            from zoneinfo import ZoneInfo
+            local = start.replace(tzinfo=ZoneInfo(zone))
+            return local.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+        except Exception:
+            pass
+    # No stand zone: the snapshot day is the platform host's calendar day.
+    host = datetime.datetime.now().astimezone().tzinfo
+    local = start.replace(tzinfo=host)
+    return local.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+
+
+def _fixed_offset_minutes(tz: str):
+    raw = (tz or "").strip()
+    if len(raw) < 5 or raw[0] not in "+-" or raw[3] != ":":
+        return None
+    try:
+        sign = 1 if raw[0] == "+" else -1
+        hours = int(raw[1:3])
+        minutes = int(raw[4:6])
+    except ValueError:
+        return None
+    return sign * (hours * 60 + minutes)
+
+
+_MAX_INTERVAL_ROWS = 48
 
 
 def _num(value, default: int) -> int:
