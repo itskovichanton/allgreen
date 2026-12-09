@@ -272,12 +272,26 @@ watch(day, (value) => {
     void loadHistory(value)
 })
 
-function refresh() {
-    if (isToday.value) {
-        void fetchProjects()
-        return
+const refreshing = ref(false)
+
+async function refresh() {
+    if (refreshing.value) return
+    refreshing.value = true
+    try {
+        if (isToday.value) {
+            await fetchProjects()
+            return
+        }
+        historyError.value = ''
+        try {
+            historyGroups.value = await fetchChecklistHistory(day.value)
+        } catch (err) {
+            historyGroups.value = []
+            historyError.value = err instanceof Error ? err.message : 'Could not load this day'
+        }
+    } finally {
+        refreshing.value = false
     }
-    void loadHistory(day.value)
 }
 
 function serviceHasError(group: ServiceChecklists): boolean {
@@ -401,8 +415,17 @@ function stepLabel(step: ChecklistStep): string {
         </div>
         <div class="detail-tools">
             <DayPicker v-model="day" :max="today()" aria-label="Checklist day" />
-            <button type="button" class="refresh" :disabled="isLoading || historyLoading" aria-label="Refresh" @click="refresh">
-                <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.2-5.8"/><path d="M21 4v5h-5"/></svg>
+            <button
+                type="button"
+                class="refresh"
+                :class="{ 'refresh--busy': refreshing || historyLoading }"
+                :disabled="refreshing || historyLoading"
+                :aria-busy="refreshing || historyLoading"
+                aria-label="Refresh"
+                @click="refresh"
+            >
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.2-5.8"/><path d="M21 4v5h-5"/></svg>
+                <span>Refresh</span>
             </button>
         </div>
     </div>
@@ -415,7 +438,7 @@ function stepLabel(step: ChecklistStep): string {
         aria-labelledby="checklists-tab-timeline"
     >
         <p v-if="historyError" class="note">{{ historyError }}</p>
-        <p v-else-if="historyLoading" class="note">Loading this day…</p>
+        <p v-else-if="historyLoading && !services.length" class="note">Loading this day…</p>
         <p v-else-if="!day" class="note">Loading…</p>
         <ChecklistTimeline
             v-else
@@ -430,6 +453,10 @@ function stepLabel(step: ChecklistStep): string {
             @fullscreen="enterTv(true)"
             @exit-tv="exitTv"
         />
+        <div v-if="refreshing || historyLoading" class="refresh-cover" role="status">
+            <span class="refresh-spinner" aria-hidden="true"></span>
+            Refreshing…
+        </div>
     </div>
 
     <div
@@ -484,7 +511,7 @@ function stepLabel(step: ChecklistStep): string {
 
         <section class="detail">
             <p v-if="historyError" class="note">{{ historyError }}</p>
-            <p v-else-if="historyLoading" class="note">Loading this day…</p>
+            <p v-else-if="historyLoading && !selected" class="note">Loading this day…</p>
             <p v-else-if="!selected" class="note">Moments show up here after a service registers them.</p>
 
             <template v-if="selected">
@@ -589,6 +616,10 @@ function stepLabel(step: ChecklistStep): string {
                 </TransitionGroup>
             </template>
         </section>
+        <div v-if="refreshing || historyLoading" class="refresh-cover" role="status">
+            <span class="refresh-spinner" aria-hidden="true"></span>
+            Refreshing…
+        </div>
     </div>
     </div>
 </template>
@@ -644,6 +675,7 @@ function stepLabel(step: ChecklistStep): string {
 }
 
 .timeline-panel {
+    position: relative;
     padding: 0.5rem 1.5rem 2rem;
     min-width: 0;
 }
@@ -657,6 +689,7 @@ function stepLabel(step: ChecklistStep): string {
 }
 
 .board {
+    position: relative;
     display: grid;
     grid-template-columns: 260px minmax(0, 1fr);
     gap: 1.25rem;
@@ -832,11 +865,52 @@ function stepLabel(step: ChecklistStep): string {
 }
 
 .refresh {
-    width: 2.25rem;
     height: 2.25rem;
-    display: grid;
-    place-items: center;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0 0.7rem;
     cursor: pointer;
+    color: var(--dark);
+    font-size: 0.8125rem;
+}
+
+.refresh--busy svg {
+    animation: refresh-spin 0.7s linear infinite;
+}
+
+.refresh-cover {
+    position: absolute;
+    inset: 0.5rem 1.5rem 2rem;
+    z-index: 8;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.55rem;
+    border-radius: 18px;
+    background: rgba(255, 255, 255, 0.72);
+    color: #1f8a38;
+    font-size: 0.875rem;
+}
+
+.refresh-spinner {
+    width: 1.1rem;
+    height: 1.1rem;
+    border: 2px solid #cdebc9;
+    border-top-color: #3cae3a;
+    border-radius: 50%;
+    animation: refresh-spin 0.7s linear infinite;
+}
+
+@keyframes refresh-spin {
+    to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .refresh--busy svg,
+    .refresh-spinner {
+        animation: none;
+    }
 }
 
 .refresh:hover:not(:disabled) {

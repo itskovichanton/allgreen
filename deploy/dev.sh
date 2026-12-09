@@ -21,7 +21,19 @@ fi
 docker compose stop web serviceapi adminapi alerts >/dev/null 2>&1 || true
 docker compose rm -f web serviceapi adminapi alerts >/dev/null 2>&1 || true
 docker compose up -d postgres redis minio migrate glitchtip-db glitchtip
-docker compose wait migrate
+# compose wait only sees running containers. Migrate often exits before that
+# list is taken, which makes a successful run look like "no containers".
+migrate_id=$(docker compose ps -aq migrate | head -n 1)
+if [[ -z "$migrate_id" ]]; then
+  echo "Migrate container was not created." >&2
+  exit 1
+fi
+migrate_code=$(docker wait "$migrate_id")
+if [[ "$migrate_code" != "0" ]]; then
+  docker compose logs migrate >&2 || true
+  echo "Database migration failed (exit $migrate_code)." >&2
+  exit 1
+fi
 
 pids=()
 cleanup() {
