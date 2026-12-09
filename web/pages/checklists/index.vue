@@ -1,8 +1,21 @@
 <script setup lang="ts">
 import type { ChecklistCard, ChecklistStep, ServiceChecklists } from '~/types/checklist'
+import {
+    expectedDeadline,
+    formatExpectedLabel,
+    isStepLate,
+    standZone,
+    toneOfStep,
+    type StepTone,
+} from '~/utils/checklistSchedule'
+import { clockInZone, parseApiDate, ymdInZone } from '~/utils/zonedTime'
 
 useHead({ title: 'Checklists' })
 
+type ChecklistView = 'service' | 'timeline'
+
+const route = useRoute()
+const router = useRouter()
 const headerChrome = useHeaderChrome()
 const {
     checklists,
@@ -15,11 +28,40 @@ const {
 const { formatTimeAgo, nowTick } = useFormatTime()
 const { resolved: timeZone } = useTimezone()
 
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
 function today(): string {
     return ymdInZone(new Date(), timeZone.value)
+}
+
+const VIEWS: { id: ChecklistView, label: string }[] = [
+    { id: 'service', label: 'By service' },
+    { id: 'timeline', label: 'Timeline' },
+]
+
+const view = computed<ChecklistView>(() => (route.query.view === 'timeline' ? 'timeline' : 'service'))
+
+function setView(next: ChecklistView) {
+    if (next === view.value) return
+    const nextQuery = { ...route.query }
+    if (next === 'timeline') nextQuery.view = 'timeline'
+    else delete nextQuery.view
+    void router.replace({ query: nextQuery })
+}
+
+function onTabKey(event: KeyboardEvent, index: number) {
+    let target = -1
+    if (event.key === 'ArrowRight') target = (index + 1) % VIEWS.length
+    else if (event.key === 'ArrowLeft') target = (index - 1 + VIEWS.length) % VIEWS.length
+    else if (event.key === 'Home') target = 0
+    else if (event.key === 'End') target = VIEWS.length - 1
+    if (target < 0) return
+    event.preventDefault()
+    setView(VIEWS[target].id)
+    document.getElementById(`checklists-tab-${VIEWS[target].id}`)?.focus()
+}
+
+function openService(name: string) {
+    selectedName.value = name
+    setView('service')
 }
 
 const day = ref('')
@@ -142,16 +184,8 @@ function serviceHasAlert(group: ServiceChecklists): boolean {
     return (group.checklists || []).some((card) => cardHasAlert(card, zone))
 }
 
-function standZone(group?: ServiceChecklists | null): string {
-    return (group?.timezone || '').trim()
-}
-
 function stepIsLate(step: ChecklistStep, zone = standZone(selected.value)): boolean {
-    if (step.status === 'overdue') return true
-    if (step.status === 'success' || step.status === 'error') return false
-    const deadline = expectedDeadline(step, day.value || today(), zone)
-    if (!deadline) return false
-    return deadline.getTime() <= nowTick.value
+    return isStepLate(step, day.value || today(), zone, nowTick.value)
 }
 
 function cardHasError(card: ChecklistCard): boolean {
@@ -165,11 +199,8 @@ function cardHasAlert(card: ChecklistCard, zone = standZone(selected.value)): bo
         || (card.steps || []).some((step) => stepIsLate(step, zone))
 }
 
-function stepTone(step: ChecklistStep): 'success' | 'overdue' | 'waiting' | 'error' {
-    if (step.status === 'error') return 'error'
-    if (step.status === 'success') return 'success'
-    if (stepIsLate(step)) return 'overdue'
-    return 'waiting'
+function stepTone(step: ChecklistStep): StepTone {
+    return toneOfStep(step, day.value || today(), standZone(selected.value), nowTick.value)
 }
 
 function foldKey(cardId: string): string {
@@ -206,136 +237,14 @@ function toggleStep(cardId: string, name: string) {
     }
 }
 
-function expectedInstant(step: ChecklistStep): Date | null {
-    const raw = String(step.expected_at || '')
-    if (!raw.includes('T')) return null
-    return parseApiDate(raw)
-}
-
-function clockLabel(instant: Date): string {
-    const clock = formatInZone(instant, timeZone.value, {
-        hour: '2-digit',
-        minute: '2-digit',
-        hourCycle: 'h23',
-    })
-    const userDay = ymdInZone(instant, timeZone.value)
-    const dayIso = day.value || today()
-    if (userDay === dayIso) return clock
-    const [, month, dayNum] = userDay.split('-').map(Number)
-    return `${dayNum} ${MONTHS[month - 1] || ''} ${clock}`.trim()
-}
-
 function expectedLabel(step: ChecklistStep): string {
-    const instant = expectedInstant(step)
-    if (instant) return clockLabel(instant)
-    if (step.kind === 'interval' || !step.schedule) {
-        const hours = Number(step.gap_hours || 0)
-        if (hours <= 0) return '—'
-        if (hours >= 1) {
-            const rounded = Math.round(hours * 10) / 10
-            return `every ${rounded} h`
-        }
-        const minutes = Math.round(hours * 60)
-        if (minutes >= 1) return `every ${minutes} min`
-        return `every ${Math.max(1, Math.round(hours * 3600))} s`
-    }
-    const stand = standZone(selected.value)
-    const dayIso = day.value || today()
-    const deadline = stand ? expectedDeadline(step, dayIso, stand) : null
-    if (!deadline) {
-        const clock = (step.expected_at || '').slice(0, 5) || '—'
-        if (step.schedule === 'week') return `${WEEKDAYS[Number(step.due_weekday) || 0] || ''} ${clock}`.trim()
-        if (step.schedule === 'month') return `day ${step.due_day || 1} ${clock}`
-        if (step.schedule === 'year') {
-            return `${MONTHS[(Number(step.due_month) || 1) - 1] || ''} ${step.due_day || 1} ${clock}`.trim()
-        }
-        return clock
-    }
-    const clock = formatInZone(deadline, timeZone.value, {
-        hour: '2-digit',
-        minute: '2-digit',
-        hourCycle: 'h23',
-    })
-    const userDay = ymdInZone(deadline, timeZone.value)
-    if (step.schedule === 'week') {
-        const weekday = formatInZone(deadline, timeZone.value, { weekday: 'short' })
-        return `${weekday} ${clock}`
-    }
-    if (step.schedule === 'month' || step.schedule === 'year' || userDay !== dayIso) {
-        const [, month, dayNum] = userDay.split('-').map(Number)
-        return `${dayNum} ${MONTHS[month - 1] || ''} ${clock}`.trim()
-    }
-    return clock
+    return formatExpectedLabel(step, day.value || today(), standZone(selected.value), timeZone.value)
 }
 
 function clockOf(value?: string | null): string {
     const date = parseApiDate(value)
     if (!date) return '—'
     return clockInZone(date, timeZone.value)
-}
-
-function daysInMonth(year: number, monthIndex: number): number {
-    return new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate()
-}
-
-function parseClock(value?: string): { hour: number, minute: number, second: number } | null {
-    const parts = String(value || '').split(':')
-    if (parts.length < 2) return null
-    const hour = Number(parts[0])
-    const minute = Number(parts[1])
-    const second = parts.length > 2 ? Number(parts[2]) : 0
-    if (![hour, minute, second].every((n) => Number.isFinite(n))) return null
-    return { hour, minute, second }
-}
-
-function weekdayMondayBased(year: number, month: number, dayNum: number): number {
-    // 0 = Mon … 6 = Sun of this calendar date. The date is the stand's day, not an instant.
-    const js = new Date(Date.UTC(year, month - 1, dayNum)).getUTCDay()
-    return (js + 6) % 7
-}
-
-function atWall(
-    year: number,
-    month: number,
-    dayNum: number,
-    clock: { hour: number, minute: number, second: number },
-    zone: string,
-): Date | null {
-    const offset = offsetMinutes(zone)
-    if (offset !== null) {
-        return wallTimeAtOffset(year, month, dayNum, clock.hour, clock.minute, clock.second, offset)
-    }
-    try {
-        return wallTimeInZone(year, month, dayNum, clock.hour, clock.minute, clock.second, zone)
-    } catch {
-        return null
-    }
-}
-
-function expectedDeadline(step: ChecklistStep, dayIso: string, zone: string): Date | null {
-    const instant = expectedInstant(step)
-    if (instant) return instant
-    const clock = parseClock(step.expected_at)
-    if (!clock || !dayIso || !zone) return null
-    const [year, month, dayNum] = dayIso.split('-').map(Number)
-    if (![year, month, dayNum].every((n) => Number.isFinite(n))) return null
-    const schedule = step.schedule || 'day'
-    if (schedule === 'week') {
-        const mondayOffset = weekdayMondayBased(year, month, dayNum)
-        const shift = (Number(step.due_weekday) || 0) - mondayOffset
-        const target = new Date(Date.UTC(year, month - 1, dayNum + shift))
-        return atWall(target.getUTCFullYear(), target.getUTCMonth() + 1, target.getUTCDate(), clock, zone)
-    }
-    if (schedule === 'month') {
-        const dom = Math.min(Math.max(Number(step.due_day) || 1, 1), daysInMonth(year, month - 1))
-        return atWall(year, month, dom, clock, zone)
-    }
-    if (schedule === 'year') {
-        const monthIndex = Math.min(Math.max((Number(step.due_month) || 1) - 1, 0), 11)
-        const dom = Math.min(Math.max(Number(step.due_day) || 1, 1), daysInMonth(year, monthIndex))
-        return atWall(year, monthIndex + 1, dom, clock, zone)
-    }
-    return atWall(year, month, dayNum, clock, zone)
 }
 
 function formatRemaining(ms: number): string {
@@ -364,7 +273,63 @@ function stepLabel(step: ChecklistStep): string {
 </script>
 
 <template>
-    <div class="board">
+    <div class="checklists" :class="{ 'checklists--wide': view === 'timeline' }">
+    <div class="page-bar">
+        <div class="view-tabs" role="tablist" aria-label="Checklist views">
+            <button
+                v-for="(item, index) in VIEWS"
+                :id="`checklists-tab-${item.id}`"
+                :key="item.id"
+                type="button"
+                role="tab"
+                class="view-tab"
+                :class="{ 'view-tab--current': view === item.id }"
+                :aria-selected="view === item.id"
+                :aria-controls="view === item.id ? `checklists-panel-${item.id}` : undefined"
+                :tabindex="view === item.id ? 0 : -1"
+                @click="setView(item.id)"
+                @keydown="onTabKey($event, index)"
+            >
+                {{ item.label }}
+            </button>
+        </div>
+        <div class="detail-tools">
+            <DayPicker v-model="day" :max="today()" aria-label="Checklist day" />
+            <button type="button" class="refresh" :disabled="isLoading || historyLoading" aria-label="Refresh" @click="refresh">
+                <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.2-5.8"/><path d="M21 4v5h-5"/></svg>
+            </button>
+        </div>
+    </div>
+
+    <div
+        v-if="view === 'timeline'"
+        id="checklists-panel-timeline"
+        class="timeline-panel"
+        role="tabpanel"
+        aria-labelledby="checklists-tab-timeline"
+    >
+        <p v-if="historyError" class="note">{{ historyError }}</p>
+        <p v-else-if="historyLoading" class="note">Loading this day…</p>
+        <p v-else-if="!day" class="note">Loading…</p>
+        <ChecklistTimeline
+            v-else
+            :services="services"
+            :day="day"
+            :time-zone="timeZone"
+            :now="nowTick"
+            :is-today="isToday"
+            v-model:query="query"
+            @open-service="openService"
+        />
+    </div>
+
+    <div
+        v-else
+        id="checklists-panel-service"
+        class="board"
+        role="tabpanel"
+        aria-labelledby="checklists-tab-service"
+    >
         <aside class="services">
             <h2 class="services-title">Services</h2>
             <EnvFilter class="env-row" />
@@ -413,14 +378,7 @@ function stepLabel(step: ChecklistStep): string {
             <p v-else-if="historyLoading" class="note">Loading this day…</p>
             <p v-else-if="!selected" class="note">Moments show up here after a service registers them.</p>
 
-            <div v-if="!selected" class="detail-tools detail-tools--alone">
-                <DayPicker v-model="day" :max="today()" aria-label="Checklist day" />
-                <button type="button" class="refresh" :disabled="isLoading || historyLoading" aria-label="Refresh" @click="refresh">
-                    <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.2-5.8"/><path d="M21 4v5h-5"/></svg>
-                </button>
-            </div>
-
-            <template v-else>
+            <template v-if="selected">
                 <header class="service-head">
                     <span class="service-logo" aria-hidden="true">
                         <svg viewBox="0 0 24 24">
@@ -431,12 +389,6 @@ function stepLabel(step: ChecklistStep): string {
                     <div class="service-head-copy">
                         <h1>{{ selected.service }}</h1>
                         <p v-if="selected.description" class="service-blurb">{{ selected.description }}</p>
-                    </div>
-                    <div class="detail-tools">
-                        <DayPicker v-model="day" :max="today()" aria-label="Checklist day" />
-                        <button type="button" class="refresh" :disabled="isLoading || historyLoading" aria-label="Refresh" @click="refresh">
-                            <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.2-5.8"/><path d="M21 4v5h-5"/></svg>
-                        </button>
                     </div>
                 </header>
 
@@ -529,9 +481,64 @@ function stepLabel(step: ChecklistStep): string {
             </template>
         </section>
     </div>
+    </div>
 </template>
 
 <style scoped>
+.page-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 0.75rem 1.5rem 0.25rem;
+}
+
+.checklists--wide .page-bar {
+    max-width: none;
+}
+
+.view-tabs {
+    display: inline-flex;
+    gap: 0.25rem;
+    padding: 0.2rem;
+    background: #fff;
+    border: 1px solid #e7f3e6;
+    border-radius: 14px;
+}
+
+.view-tab {
+    border: 1px solid transparent;
+    background: transparent;
+    border-radius: 10px;
+    padding: 0.4rem 0.85rem;
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 400;
+    color: var(--gray);
+    cursor: pointer;
+}
+
+.view-tab:hover {
+    background: #f4fbf3;
+}
+
+.view-tab--current {
+    background: #e8f8e6;
+    color: #1f8a38;
+}
+
+.view-tab:focus-visible {
+    outline: 2px solid #3cae3a;
+    outline-offset: 1px;
+}
+
+.timeline-panel {
+    padding: 0.5rem 1.5rem 2rem;
+    min-width: 0;
+}
+
 .board {
     display: grid;
     grid-template-columns: 260px minmax(0, 1fr);

@@ -1,0 +1,156 @@
+import type { ChecklistStep, ServiceChecklists } from '~/types/checklist'
+import {
+    formatInZone,
+    offsetMinutes,
+    parseApiDate,
+    wallTimeAtOffset,
+    wallTimeInZone,
+    ymdInZone,
+} from '~/utils/zonedTime'
+
+export type StepTone = 'success' | 'overdue' | 'waiting' | 'error'
+
+const SCHEDULE_WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+const SCHEDULE_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+export function standZone(group?: ServiceChecklists | null): string {
+    return (group?.timezone || '').trim()
+}
+
+export function expectedInstant(step: ChecklistStep): Date | null {
+    const raw = String(step.expected_at || '')
+    if (!raw.includes('T')) return null
+    return parseApiDate(raw)
+}
+
+function daysInMonth(year: number, monthIndex: number): number {
+    return new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate()
+}
+
+export function parseClock(value?: string): { hour: number, minute: number, second: number } | null {
+    const parts = String(value || '').split(':')
+    if (parts.length < 2) return null
+    const hour = Number(parts[0])
+    const minute = Number(parts[1])
+    const second = parts.length > 2 ? Number(parts[2]) : 0
+    if (![hour, minute, second].every((n) => Number.isFinite(n))) return null
+    return { hour, minute, second }
+}
+
+function weekdayMondayBased(year: number, month: number, dayNum: number): number {
+    // 0 = Mon … 6 = Sun of this calendar date. The date is the stand's day, not an instant.
+    const js = new Date(Date.UTC(year, month - 1, dayNum)).getUTCDay()
+    return (js + 6) % 7
+}
+
+export function atWall(
+    year: number,
+    month: number,
+    dayNum: number,
+    clock: { hour: number, minute: number, second: number },
+    zone: string,
+): Date | null {
+    const offset = offsetMinutes(zone)
+    if (offset !== null) {
+        return wallTimeAtOffset(year, month, dayNum, clock.hour, clock.minute, clock.second, offset)
+    }
+    try {
+        return wallTimeInZone(year, month, dayNum, clock.hour, clock.minute, clock.second, zone)
+    } catch {
+        return null
+    }
+}
+
+export function expectedDeadline(step: ChecklistStep, dayIso: string, zone: string): Date | null {
+    const instant = expectedInstant(step)
+    if (instant) return instant
+    const clock = parseClock(step.expected_at)
+    if (!clock || !dayIso || !zone) return null
+    const [year, month, dayNum] = dayIso.split('-').map(Number)
+    if (![year, month, dayNum].every((n) => Number.isFinite(n))) return null
+    const schedule = step.schedule || 'day'
+    if (schedule === 'week') {
+        const mondayOffset = weekdayMondayBased(year, month, dayNum)
+        const shift = (Number(step.due_weekday) || 0) - mondayOffset
+        const target = new Date(Date.UTC(year, month - 1, dayNum + shift))
+        return atWall(target.getUTCFullYear(), target.getUTCMonth() + 1, target.getUTCDate(), clock, zone)
+    }
+    if (schedule === 'month') {
+        const dom = Math.min(Math.max(Number(step.due_day) || 1, 1), daysInMonth(year, month - 1))
+        return atWall(year, month, dom, clock, zone)
+    }
+    if (schedule === 'year') {
+        const monthIndex = Math.min(Math.max((Number(step.due_month) || 1) - 1, 0), 11)
+        const dom = Math.min(Math.max(Number(step.due_day) || 1, 1), daysInMonth(year, monthIndex))
+        return atWall(year, monthIndex + 1, dom, clock, zone)
+    }
+    return atWall(year, month, dayNum, clock, zone)
+}
+
+export function isStepLate(step: ChecklistStep, dayIso: string, zone: string, nowMs: number): boolean {
+    if (step.status === 'overdue') return true
+    if (step.status === 'success' || step.status === 'error') return false
+    const deadline = expectedDeadline(step, dayIso, zone)
+    if (!deadline) return false
+    return deadline.getTime() <= nowMs
+}
+
+export function toneOfStep(step: ChecklistStep, dayIso: string, zone: string, nowMs: number): StepTone {
+    if (step.status === 'error') return 'error'
+    if (step.status === 'success') return 'success'
+    if (isStepLate(step, dayIso, zone, nowMs)) return 'overdue'
+    return 'waiting'
+}
+
+export function formatClockLabel(instant: Date, viewerZone: string, dayIso: string): string {
+    const clock = formatInZone(instant, viewerZone, {
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+    })
+    const userDay = ymdInZone(instant, viewerZone)
+    if (userDay === dayIso) return clock
+    const [, month, dayNum] = userDay.split('-').map(Number)
+    return `${dayNum} ${SCHEDULE_MONTHS[month - 1] || ''} ${clock}`.trim()
+}
+
+export function formatExpectedLabel(step: ChecklistStep, dayIso: string, stand: string, viewerZone: string): string {
+    const instant = expectedInstant(step)
+    if (instant) return formatClockLabel(instant, viewerZone, dayIso)
+    if (step.kind === 'interval' || !step.schedule) {
+        const hours = Number(step.gap_hours || 0)
+        if (hours <= 0) return '—'
+        if (hours >= 1) {
+            const rounded = Math.round(hours * 10) / 10
+            return `every ${rounded} h`
+        }
+        const minutes = Math.round(hours * 60)
+        if (minutes >= 1) return `every ${minutes} min`
+        return `every ${Math.max(1, Math.round(hours * 3600))} s`
+    }
+    const deadline = stand ? expectedDeadline(step, dayIso, stand) : null
+    if (!deadline) {
+        const clock = (step.expected_at || '').slice(0, 5) || '—'
+        if (step.schedule === 'week') return `${SCHEDULE_WEEKDAYS[Number(step.due_weekday) || 0] || ''} ${clock}`.trim()
+        if (step.schedule === 'month') return `day ${step.due_day || 1} ${clock}`
+        if (step.schedule === 'year') {
+            return `${SCHEDULE_MONTHS[(Number(step.due_month) || 1) - 1] || ''} ${step.due_day || 1} ${clock}`.trim()
+        }
+        return clock
+    }
+    const clock = formatInZone(deadline, viewerZone, {
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+    })
+    const userDay = ymdInZone(deadline, viewerZone)
+    if (step.schedule === 'week') {
+        const weekday = formatInZone(deadline, viewerZone, { weekday: 'short' })
+        return `${weekday} ${clock}`
+    }
+    if (step.schedule === 'month' || step.schedule === 'year' || userDay !== dayIso) {
+        const [, month, dayNum] = userDay.split('-').map(Number)
+        return `${dayNum} ${SCHEDULE_MONTHS[month - 1] || ''} ${clock}`.trim()
+    }
+    return clock
+}
