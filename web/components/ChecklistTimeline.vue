@@ -558,6 +558,13 @@ function gapLabel(slot: TimeSlot): string {
     return `${clockLabel(slot.from)} – ${clockLabel(slot.to)} · no steps`
 }
 
+function successShade(item: TimelineItem): number {
+    const text = (item.step.action || item.step.name || '').trim().toLowerCase()
+    let hash = 0
+    for (let index = 0; index < text.length; index++) hash = (hash * 33 + text.charCodeAt(index)) >>> 0
+    return hash % 4
+}
+
 function cardTime(item: TimelineItem): string {
     if (!item.clock) return item.expected
     return item.tone === 'waiting' ? `Due ${item.clock}` : item.clock
@@ -737,7 +744,7 @@ watch(() => props.tv, async (on) => {
                             <button
                                 type="button"
                                 class="tl-card tl-card--compact"
-                                :class="`tl-card--${item.tone}`"
+                                :class="[`tl-card--${item.tone}`, item.tone === 'success' ? `tl-card--shade-${successShade(item)}` : '']"
                                 :aria-expanded="!!expanded[item.key]"
                                 @click="toggleItem(item.key)"
                             >
@@ -787,7 +794,7 @@ watch(() => props.tv, async (on) => {
                         <button
                             type="button"
                             class="tl-card"
-                            :class="`tl-card--${item.tone}`"
+                            :class="[`tl-card--${item.tone}`, item.tone === 'success' ? `tl-card--shade-${successShade(item)}` : '']"
                             :aria-expanded="!!expanded[item.key]"
                             @click="toggleItem(item.key)"
                         >
@@ -1342,6 +1349,26 @@ watch(() => props.tv, async (on) => {
 .tl-card--success {
     background: #e8f8e6;
     border-color: #cdebc9;
+}
+
+.tl-card--success.tl-card--shade-0 {
+    background: #f5fbf4;
+    border-color: #d8f0d5;
+}
+
+.tl-card--success.tl-card--shade-1 {
+    background: #e8f8e6;
+    border-color: #cdebc9;
+}
+
+.tl-card--success.tl-card--shade-2 {
+    background: #d4f0d0;
+    border-color: #b3e0ad;
+}
+
+.tl-card--success.tl-card--shade-3 {
+    background: #c2e8bc;
+    border-color: #9cd496;
 }
 
 .tl-card--overdue {
