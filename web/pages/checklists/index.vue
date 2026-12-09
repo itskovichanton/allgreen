@@ -14,9 +14,12 @@ useHead({ title: 'Checklists' })
 
 type ChecklistView = 'service' | 'timeline'
 
+const TV_IDLE_MS = 60_000
+
 const route = useRoute()
 const router = useRouter()
 const headerChrome = useHeaderChrome()
+const tvBoard = useTvBoard()
 const {
     checklists,
     isLoading,
@@ -129,10 +132,108 @@ watchEffect(() => {
 })
 
 let trackedToday = ''
+const wideScreen = ref(true)
+let idleTimer: ReturnType<typeof setTimeout> | null = null
+let fullscreenOwned = false
+let removeTvListeners: (() => void) | null = null
+
+function clearIdle() {
+    if (idleTimer) clearTimeout(idleTimer)
+    idleTimer = null
+}
+
+function armIdle() {
+    clearIdle()
+    if (!import.meta.client) return
+    if (view.value !== 'timeline' || !wideScreen.value || tvBoard.active) return
+    idleTimer = setTimeout(() => {
+        enterTv(false)
+    }, TV_IDLE_MS)
+}
+
+function onTvActivity() {
+    if (tvBoard.active) return
+    armIdle()
+}
+
+function enterTv(requestFullscreen: boolean) {
+    if (!import.meta.client) return
+    if (view.value !== 'timeline' || !wideScreen.value) return
+    clearIdle()
+    tvBoard.active = true
+    if (route.query.view !== 'timeline' || route.query.tv !== '1') {
+        void router.replace({ query: { ...route.query, view: 'timeline', tv: '1' } })
+    }
+    if (requestFullscreen && document.fullscreenEnabled && !document.fullscreenElement) {
+        void document.documentElement.requestFullscreen().then(() => {
+            fullscreenOwned = true
+        }).catch(() => {
+            fullscreenOwned = false
+        })
+    }
+}
+
+function exitTv() {
+    const wasActive = tvBoard.active
+    tvBoard.active = false
+    fullscreenOwned = false
+    if (import.meta.client && document.fullscreenElement) {
+        void document.exitFullscreen().catch(() => {})
+    }
+    if (wasActive && route.query.tv) {
+        const nextQuery = { ...route.query }
+        delete nextQuery.tv
+        void router.replace({ query: nextQuery })
+    }
+    armIdle()
+}
+
+function onFullscreenChange() {
+    if (fullscreenOwned && !document.fullscreenElement && tvBoard.active) {
+        fullscreenOwned = false
+        exitTv()
+    }
+}
+
+function onTvKey(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || !tvBoard.active) return
+    event.preventDefault()
+    exitTv()
+}
 
 onMounted(() => {
     day.value = today()
     trackedToday = day.value
+    const media = window.matchMedia('(min-width: 721px)')
+    wideScreen.value = media.matches
+    const onWide = () => {
+        wideScreen.value = media.matches
+        if (!media.matches && tvBoard.active) exitTv()
+        else armIdle()
+    }
+    media.addEventListener('change', onWide)
+    window.addEventListener('pointerdown', onTvActivity)
+    window.addEventListener('pointermove', onTvActivity)
+    window.addEventListener('keydown', onTvActivity)
+    window.addEventListener('keydown', onTvKey)
+    window.addEventListener('wheel', onTvActivity, { passive: true })
+    document.addEventListener('fullscreenchange', onFullscreenChange)
+    removeTvListeners = () => {
+        media.removeEventListener('change', onWide)
+        window.removeEventListener('pointerdown', onTvActivity)
+        window.removeEventListener('pointermove', onTvActivity)
+        window.removeEventListener('keydown', onTvActivity)
+        window.removeEventListener('keydown', onTvKey)
+        window.removeEventListener('wheel', onTvActivity)
+        document.removeEventListener('fullscreenchange', onFullscreenChange)
+    }
+    if (route.query.tv === '1' && view.value === 'timeline' && wideScreen.value) enterTv(false)
+    else armIdle()
+})
+
+watch(view, (next) => {
+    if (next !== 'timeline' && tvBoard.active) exitTv()
+    else armIdle()
 })
 
 watch(timeZone, () => {
@@ -143,6 +244,11 @@ watch(timeZone, () => {
 
 onUnmounted(() => {
     headerChrome.showStatus = false
+    clearIdle()
+    removeTvListeners?.()
+    removeTvListeners = null
+    tvBoard.active = false
+    fullscreenOwned = false
 })
 
 async function loadHistory(value: string) {
@@ -273,7 +379,7 @@ function stepLabel(step: ChecklistStep): string {
 </script>
 
 <template>
-    <div class="checklists" :class="{ 'checklists--wide': view === 'timeline' }">
+    <div class="checklists" :class="{ 'checklists--wide': view === 'timeline', 'checklists--tv': tvBoard.active }">
     <div class="page-bar">
         <div class="view-tabs" role="tablist" aria-label="Checklist views">
             <button
@@ -318,8 +424,11 @@ function stepLabel(step: ChecklistStep): string {
             :time-zone="timeZone"
             :now="nowTick"
             :is-today="isToday"
+            :tv="tvBoard.active"
             v-model:query="query"
             @open-service="openService"
+            @fullscreen="enterTv(true)"
+            @exit-tv="exitTv"
         />
     </div>
 
@@ -537,6 +646,14 @@ function stepLabel(step: ChecklistStep): string {
 .timeline-panel {
     padding: 0.5rem 1.5rem 2rem;
     min-width: 0;
+}
+
+.checklists--tv .page-bar {
+    display: none;
+}
+
+.checklists--tv .timeline-panel {
+    padding: 0.75rem 1.25rem 1.25rem;
 }
 
 .board {

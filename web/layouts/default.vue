@@ -3,6 +3,7 @@ const route = useRoute()
 const { isAuthenticated, login: authLogin, userInfo, authReady } = useAuth()
 const { load: loadAccess, can, loaded: accessLoaded } = useAccess()
 const headerChrome = useHeaderChrome()
+const tvBoard = useTvBoard()
 const { topDecor, bottomDecor } = useAppearance()
 const { startProjectsWatch, stopProjectsWatch } = useProjects()
 const { startTickInterval } = useFormatTime()
@@ -51,7 +52,7 @@ async function onLoginSubmit(payload: { username: string; password: string }) {
 </script>
 
 <template>
-    <div class="portal">
+    <div class="portal" :class="{ 'portal--tv': tvBoard.active }">
         <ClientOnly>
             <template v-if="!authReady">
                 <div class="auth-loading">Loading...</div>
@@ -176,6 +177,16 @@ async function onLoginSubmit(payload: { username: string; password: string }) {
 .app-main {
     flex: 1;
     padding-bottom: 6rem;
+}
+
+.portal--tv .shell-decor,
+.portal--tv .shell-ground,
+.portal--tv :deep(header.header) {
+    display: none;
+}
+
+.portal--tv .app-main {
+    padding-bottom: 0;
 }
 
 .auth-loading {
