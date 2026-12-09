@@ -58,6 +58,7 @@ const HIDDEN_KEY = 'allgreen-timeline-hidden'
 const SCALE_KEY = 'allgreen-timeline-scale'
 const SMALL_KEY = 'allgreen-timeline-small-step'
 const SORT_KEY = 'allgreen-timeline-sort'
+const FOLLOW_KEY = 'allgreen-timeline-follow-slot'
 type ColumnSort = 'next' | 'name' | 'alert'
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour)
 const SCALES: { minutes: number, label: string, band: string }[] = [
@@ -152,6 +153,7 @@ onMounted(() => {
     scale.value = readScale()
     smallStep.value = readSmall(scale.value)
     sort.value = readSort()
+    followSlot.value = localStorage.getItem(FOLLOW_KEY) === '1'
 })
 const columnsOpen = ref(false)
 const problemsOpen = ref(false)
@@ -160,11 +162,13 @@ const opened = ref<Record<string, boolean>>({})
 const GAP_HOURS = 2
 
 interface TimeSlot {
-    kind: 'band' | 'gap'
+    kind: 'band' | 'gap' | 'fold'
     key: string
     from: number
     to: number
     fine: boolean
+    group: number
+    groupStart: boolean
 }
 const nowLine = ref<HTMLElement | null>(null)
 const cardEls = new Map<string, HTMLElement>()
@@ -180,6 +184,16 @@ watch(sort, (value) => store(SORT_KEY, value))
 
 const bandHeight = computed(() => SCALES.find((option) => option.minutes === scale.value)?.band || '4.75rem')
 const smallStepOptions = computed(() => smallOptions(scale.value))
+const followSlot = ref(false)
+const manualOpen = ref<Record<number, boolean>>({})
+
+watch(followSlot, (on) => {
+    store(FOLLOW_KEY, on ? '1' : '0')
+    manualOpen.value = {}
+})
+watch(scale, () => {
+    manualOpen.value = {}
+})
 
 function showHourLabel(hour: number): boolean {
     if (scale.value === 120) return hour % 2 === 0
@@ -396,7 +410,7 @@ const slots = computed((): TimeSlot[] => {
     const result: TimeSlot[] = []
     const pushBand = (from: number, to: number, fine: boolean) => {
         if (to <= from) return
-        result.push({ kind: 'band', key: `${fine ? 'f' : 'b'}${from}-${to}`, from, to, fine })
+        result.push({ kind: 'band', key: `${fine ? 'f' : 'b'}${from}-${to}`, from, to, fine, group: 0, groupStart: false })
     }
     let hour = 0
     while (hour < 24) {
@@ -419,14 +433,138 @@ const slots = computed((): TimeSlot[] => {
         let end = hour
         while (end < 24 && !busy.has(end) && !hourHitsFocus(end, focus)) end++
         if (end - hour >= GAP_HOURS) {
-            result.push({ kind: 'gap', key: `g${hour * 60}-${end * 60}`, from: hour * 60, to: end * 60, fine: false })
+            result.push({ kind: 'gap', key: `g${hour * 60}-${end * 60}`, from: hour * 60, to: end * 60, fine: false, group: 0, groupStart: false })
         } else {
             for (let cursor = hour; cursor < end; cursor++) pushBand(cursor * 60, (cursor + 1) * 60, false)
         }
         hour = end
     }
-    return result
+    return foldScaleSlots(result)
 })
+
+function scaleOrigin(minute: number): number {
+    return Math.floor(minute / scale.value) * scale.value
+}
+
+function currentOrigin(): number | null {
+    const parts = nowParts.value
+    if (!parts) return null
+    return scaleOrigin(parts.hour * 60 + parts.minute)
+}
+
+function groupOpen(origin: number): boolean {
+    if (Object.prototype.hasOwnProperty.call(manualOpen.value, origin)) return !!manualOpen.value[origin]
+    if (!followSlot.value || currentOrigin() === null) return true
+    return origin === currentOrigin()
+}
+
+function toggleGroup(origin: number) {
+    manualOpen.value = { ...manualOpen.value, [origin]: !groupOpen(origin) }
+}
+
+function setFollow(next: boolean) {
+    followSlot.value = next
+}
+
+function worstTone(items: TimelineItem[]): StepTone | '' {
+    const rank: Record<StepTone, number> = { error: 0, overdue: 1, waiting: 2, success: 3 }
+    let worst: StepTone | '' = ''
+    for (const item of items) {
+        if (!worst || rank[item.tone] < rank[worst]) worst = item.tone
+    }
+    return worst
+}
+
+function foldTone(column: TimelineColumn, slot: TimeSlot): string {
+    const tone = worstTone(bandItems(column, slot))
+    return tone ? `tl-fold-row--${tone}` : ''
+}
+
+function railFoldTone(slot: TimeSlot): string {
+    const tone = worstTone(visibleColumns.value.flatMap((column) => bandItems(column, slot)))
+    return tone ? `tl-rail-fold--${tone}` : ''
+}
+
+function rangeHasItems(from: number, to: number): boolean {
+    for (const column of visibleColumns.value) {
+        const first = Math.floor(from / 60)
+        const last = Math.floor((Math.max(to, from + 1) - 1) / 60)
+        for (let hour = first; hour <= last; hour++) {
+            for (const item of column.bands[hour] || []) {
+                const minute = item.hour * 60 + item.minute
+                if (minute >= from && minute < to) return true
+            }
+        }
+    }
+    return false
+}
+
+function mergeQuiet(slots: TimeSlot[]): TimeSlot[] {
+    const merged: TimeSlot[] = []
+    for (const slot of slots) {
+        const quiet = slot.kind === 'gap' || (slot.kind === 'fold' && !rangeHasItems(slot.from, slot.to))
+        const prev = merged[merged.length - 1]
+        const prevQuiet = !!prev && (prev.kind === 'gap' || (prev.kind === 'fold' && !rangeHasItems(prev.from, prev.to)))
+        if (quiet && prevQuiet) {
+            prev.to = slot.to
+            prev.kind = 'gap'
+            prev.fine = false
+            prev.groupStart = false
+            prev.key = `g${prev.from}-${prev.to}`
+            continue
+        }
+        if (quiet && slot.kind !== 'gap') {
+            merged.push({ ...slot, kind: 'gap', key: `g${slot.from}-${slot.to}`, groupStart: false })
+            continue
+        }
+        merged.push(slot)
+    }
+    return merged
+}
+
+function foldScaleSlots(detailed: TimeSlot[]): TimeSlot[] {
+    const pieces = detailed.flatMap((slot) => {
+        const size = scale.value
+        const parts: TimeSlot[] = []
+        let cursor = slot.from
+        while (cursor < slot.to) {
+            const end = Math.min(slot.to, Math.floor(cursor / size) * size + size, 24 * 60)
+            parts.push({ ...slot, key: `${slot.kind}${cursor}-${end}`, from: cursor, to: end })
+            cursor = end
+        }
+        return parts
+    })
+    const folded: TimeSlot[] = []
+    let index = 0
+    while (index < pieces.length) {
+        const origin = scaleOrigin(pieces[index].from)
+        let end = index + 1
+        while (end < pieces.length && scaleOrigin(pieces[end].from) === origin) end++
+        const chunk = pieces.slice(index, end)
+        const from = chunk[0].from
+        const to = chunk[chunk.length - 1].to
+        const onlyGap = chunk.every((slot) => slot.kind === 'gap')
+        if (onlyGap || groupOpen(origin)) {
+            chunk.forEach((slot, slotIndex) => {
+                slot.group = origin
+                slot.groupStart = slotIndex === 0 && !onlyGap
+            })
+            folded.push(...chunk)
+        } else {
+            folded.push({
+                kind: 'fold',
+                key: `fold-${from}-${to}`,
+                from,
+                to,
+                fine: false,
+                group: origin,
+                groupStart: true,
+            })
+        }
+        index = end
+    }
+    return mergeQuiet(folded)
+}
 
 const tvClock = computed(() => formatInZone(new Date(props.now), props.timeZone, {
     hour: '2-digit',
@@ -445,7 +583,7 @@ const boardStyle = computed(() => ({
         ? `4.2rem repeat(${visibleColumns.value.length}, minmax(16rem, 1fr))`
         : `3.4rem repeat(${visibleColumns.value.length}, minmax(0, 240px))`,
     gridTemplateRows: `auto ${slots.value.map((slot) => {
-        if (slot.kind === 'gap') return '2.5rem'
+        if (slot.kind === 'gap' || slot.kind === 'fold') return '2.2rem'
         if (slot.fine) return 'minmax(1.4rem, auto)'
         return 'minmax(var(--band), auto)'
     }).join(' ')}`,
@@ -481,6 +619,10 @@ const nowParts = computed(() => {
     const instant = new Date(props.now)
     if (ymdInZone(instant, props.timeZone) !== props.day) return null
     return clockParts(instant)
+})
+
+watch(() => currentOrigin(), () => {
+    if (followSlot.value) manualOpen.value = {}
 })
 
 function isNowSlot(slot: TimeSlot): boolean {
@@ -620,11 +762,22 @@ watch(() => props.tv, async (on) => {
                     </select>
                 </label>
                 <label class="tl-scale">
-                    <span>Small step</span>
-                    <select v-model.number="smallStep" :disabled="!isToday" aria-label="Small step inside the current scale slot">
+                    <span>Step in slot</span>
+                    <select v-model.number="smallStep" :disabled="!isToday" aria-label="Step inside the current scale slot">
                         <option v-for="option in smallStepOptions" :key="option" :value="option">{{ option }} min</option>
                     </select>
                 </label>
+                <button
+                    type="button"
+                    class="tl-btn"
+                    :class="{ 'tl-btn--on': followSlot }"
+                    :aria-pressed="followSlot"
+                    :disabled="!isToday"
+                    @click="setFollow(!followSlot)"
+                >
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v5l3 2"/></svg>
+                    Current slot only
+                </button>
                 <label class="tl-scale">
                     <span>Sort</span>
                     <select v-model="sort" aria-label="Column order">
@@ -694,11 +847,33 @@ watch(() => props.tv, async (on) => {
         <p v-else-if="!visibleColumns.length" class="tl-note">Turn on a service to see its day.</p>
 
         <div v-else class="tl-board" :style="boardStyle">
-            <div class="tl-rail" aria-hidden="true">
+            <div class="tl-rail">
                 <div class="tl-rail-head"></div>
                 <template v-for="slot in slots" :key="slot.key">
                     <div v-if="slot.kind === 'band'" class="tl-rail-hour" :class="{ 'tl-rail-hour--fine': slot.fine }">
+                        <button
+                            v-if="slot.groupStart"
+                            type="button"
+                            class="tl-slot-toggle"
+                            :aria-expanded="true"
+                            :aria-label="`Collapse ${clockLabel(slot.from)}`"
+                            @click="toggleGroup(slot.group)"
+                        >
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+                        </button>
                         <span v-if="showRailLabel(slot)">{{ clockLabel(slot.from) }}</span>
+                    </div>
+                    <div v-else-if="slot.kind === 'fold'" class="tl-rail-fold" :class="railFoldTone(slot)">
+                        <button
+                            type="button"
+                            class="tl-slot-toggle"
+                            :aria-expanded="false"
+                            :aria-label="`Expand ${clockLabel(slot.from)}`"
+                            @click="toggleGroup(slot.group)"
+                        >
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+                            <span>{{ clockLabel(slot.from) }}</span>
+                        </button>
                     </div>
                     <div v-else class="tl-rail-gap"></div>
                 </template>
@@ -781,6 +956,16 @@ watch(() => props.tv, async (on) => {
                         }"
                     >
                         <span class="tl-band-hour">{{ clockLabel(slot.from) }}</span>
+                        <button
+                            v-if="slot.groupStart"
+                            type="button"
+                            class="tl-slot-toggle tl-slot-toggle--band"
+                            :aria-expanded="true"
+                            :aria-label="`Collapse ${clockLabel(slot.from)}`"
+                            @click="toggleGroup(slot.group)"
+                        >
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+                        </button>
                         <div v-if="isNowSlot(slot) && nowPlacement" class="tl-now-local" :style="{ top: `${nowPlacement.top}%` }">
                             <span class="tl-now-pill"><span class="tl-sr">Now </span>{{ nowParts?.clock }}</span>
                         </div>
@@ -818,6 +1003,17 @@ watch(() => props.tv, async (on) => {
                         </dl>
                     </div>
                     </div>
+                    <button
+                        v-else-if="slot.kind === 'fold'"
+                        type="button"
+                        class="tl-fold-row"
+                        :class="foldTone(column, slot)"
+                        :aria-expanded="false"
+                        @click="toggleGroup(slot.group)"
+                    >
+                        <span>{{ clockLabel(slot.from) }} – {{ clockLabel(slot.to) }}</span>
+                        <span>{{ bandItems(column, slot).length }}</span>
+                    </button>
                     <div v-else class="tl-gap" :class="{ 'tl-gap--now': isNowSlot(slot) }">
                         <div v-if="isNowSlot(slot) && nowPlacement" class="tl-now-local" :style="{ top: `${nowPlacement.top}%` }">
                             <span class="tl-now-pill"><span class="tl-sr">Now </span>{{ nowParts?.clock }}</span>
@@ -1116,6 +1312,107 @@ watch(() => props.tv, async (on) => {
     background: #f4fbf4;
     color: #1f8a38;
     font-size: 0.68rem;
+}
+
+.tl-rail-hour,
+.tl-rail-fold {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.05rem;
+}
+
+.tl-slot-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.05rem;
+    border: 0;
+    background: transparent;
+    padding: 0;
+    color: var(--gray);
+    font: inherit;
+    font-size: 0.68rem;
+    cursor: pointer;
+}
+
+.tl-slot-toggle svg {
+    width: 0.75rem;
+    height: 0.75rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.tl-slot-toggle[aria-expanded='true'] svg {
+    transform: rotate(90deg);
+}
+
+.tl-slot-toggle--band {
+    display: none;
+}
+
+.tl-fold-row--success {
+    background: #e8f8e6;
+    color: #14662a;
+    border-top-color: #b7dfb4;
+}
+
+.tl-fold-row--overdue {
+    background: #fff4e5;
+    color: #8a5a00;
+    border-top-color: #f5d7a1;
+}
+
+.tl-fold-row--error {
+    background: #fde8e8;
+    color: #b42318;
+    border-top-color: #f6c9c5;
+}
+
+.tl-fold-row--waiting {
+    background: #f4f4f5;
+    color: #4b4b50;
+    border-top-color: #e4e4e7;
+}
+
+.tl-fold-row--success span:last-child,
+.tl-fold-row--overdue span:last-child,
+.tl-fold-row--error span:last-child,
+.tl-fold-row--waiting span:last-child {
+    border-radius: 999px;
+    min-width: 1.15rem;
+    padding: 0 0.35rem;
+    text-align: center;
+    color: #fff;
+}
+
+.tl-fold-row--success span:last-child { background: #3cae3a; }
+.tl-fold-row--overdue span:last-child { background: #f5a524; }
+.tl-fold-row--error span:last-child { background: #d92d20; }
+.tl-fold-row--waiting span:last-child { background: #8e8e93; }
+
+.tl-rail-fold--success .tl-slot-toggle { color: #14662a; }
+.tl-rail-fold--overdue .tl-slot-toggle { color: #8a5a00; }
+.tl-rail-fold--error .tl-slot-toggle { color: #b42318; }
+.tl-rail-fold--waiting .tl-slot-toggle { color: #4b4b50; }
+
+.tl-fold-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    width: 100%;
+    border: 0;
+    border-top: 1px solid #e7f3e6;
+    background: #f7faf7;
+    color: var(--gray);
+    font: inherit;
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    padding: 0.25rem 0.5rem;
+    cursor: pointer;
+    text-align: left;
 }
 
 .tl-rail-gap,
@@ -1736,8 +2033,17 @@ watch(() => props.tv, async (on) => {
 
     .tl-col:not(.tl-col--open) .tl-band,
     .tl-col:not(.tl-col--open) .tl-gap,
+    .tl-col:not(.tl-col--open) .tl-fold-row,
     .tl-col:not(.tl-col--open) .tl-off {
         display: none;
+    }
+
+    .tl-slot-toggle--band {
+        display: inline-flex;
+        position: absolute;
+        left: 0;
+        top: 0.15rem;
+        z-index: 1;
     }
 
     .tl-gap-label {
