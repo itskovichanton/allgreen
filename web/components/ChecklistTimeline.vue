@@ -2,7 +2,9 @@
 import type { ComponentPublicInstance } from 'vue'
 import type { ChecklistStep, ServiceChecklists } from '~/types/checklist'
 import {
+    accumulatedLatenessMs,
     expectedDeadline,
+    formatAccumulatedLateness,
     formatActualLabel,
     formatExpectedLabel,
     lateToleranceMs,
@@ -713,6 +715,19 @@ function cardTime(item: TimelineItem): string {
     return item.tone === 'waiting' ? `Due ${item.clock}` : item.clock
 }
 
+function lateLabel(item: TimelineItem): string {
+    if (item.tone !== 'waiting') return ''
+    const group = props.services.find((service) => service.service_name === item.serviceName)
+    const late = accumulatedLatenessMs(
+        item.step,
+        props.day,
+        standZone(group),
+        props.now,
+        lateToleranceMs(group, item.step),
+    )
+    return formatAccumulatedLateness(late)
+}
+
 function happenedLabel(item: TimelineItem): string {
     if (!item.step.actual_at || item.actual === '—') return ''
     return `At ${item.actual}`
@@ -943,6 +958,7 @@ watch(() => props.tv, async (on) => {
                                 <span class="tl-card-copy">
                                     <span class="tl-card-action">{{ item.step.action || item.step.name }}</span>
                                     <span v-if="item.step.result" class="tl-card-result">{{ item.step.result }}</span>
+                                    <span v-if="lateLabel(item)" class="tl-card-late">{{ lateLabel(item) }}</span>
                                     <span v-if="happenedLabel(item)" class="tl-card-at">{{ happenedLabel(item) }}</span>
                                     <span v-if="column.showChecklist" class="tl-card-list">{{ item.checklistTitle }}</span>
                                 </span>
@@ -1004,6 +1020,7 @@ watch(() => props.tv, async (on) => {
                             <span class="tl-card-copy">
                                 <span class="tl-card-action">{{ item.step.action || item.step.name }}</span>
                                 <span v-if="item.step.result" class="tl-card-result">{{ item.step.result }}</span>
+                                <span v-if="lateLabel(item)" class="tl-card-late">{{ lateLabel(item) }}</span>
                                 <span v-if="happenedLabel(item)" class="tl-card-at">{{ happenedLabel(item) }}</span>
                                 <span v-if="column.showChecklist" class="tl-card-list">{{ item.checklistTitle }}</span>
                                 <span v-if="showSlotTime(item)" class="tl-card-time">{{ cardTime(item) }}</span>
@@ -1779,6 +1796,15 @@ watch(() => props.tv, async (on) => {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.tl-card-late {
+    color: #8a5a00;
+    font-size: 0.7rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .tl-card-at {

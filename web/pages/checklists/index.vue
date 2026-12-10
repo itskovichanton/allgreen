@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import type { ChecklistCard, ChecklistStep, ServiceChecklists } from '~/types/checklist'
 import {
+    accumulatedLatenessMs,
     expectedDeadline,
+    formatAccumulatedLateness,
     formatExpectedLabel,
     isStepLate,
     lateToleranceMs,
+    shiftIsoDay,
     standZone,
     toneOfStep,
     type StepTone,
@@ -76,8 +79,66 @@ const historyLoading = ref(false)
 const historyError = ref('')
 const foldedCards = ref<Record<string, boolean>>({})
 
+const FUTURE_DAYS = 7
+
 const isToday = computed(() => day.value !== '' && day.value === today())
-const source = computed(() => (isToday.value ? checklists.value : historyGroups.value))
+const isFuture = computed(() => day.value !== '' && day.value > today())
+const maxDay = computed(() => shiftIsoDay(today(), FUTURE_DAYS))
+
+function belongsOn(step: ChecklistStep, dataDay: string, stand: string, viewer: string): string | null {
+    const deadline = expectedDeadline(step, dataDay, stand)
+    if (!deadline || !viewer) return null
+    return ymdInZone(deadline, viewer)
+}
+
+function cardsForBoard(group: ServiceChecklists, boardDay: string, future: boolean): ChecklistCard[] {
+    const dataDay = today()
+    const stand = standZone(group)
+    const viewer = timeZone.value
+    const cards: ChecklistCard[] = []
+    for (const card of group.checklists || []) {
+        const steps: ChecklistStep[] = []
+        for (const step of card.steps || []) {
+            const viewerDay = belongsOn(step, dataDay, stand, viewer)
+            if (!viewerDay) {
+                if (!future) steps.push(step)
+                continue
+            }
+            if (future) {
+                if (viewerDay !== boardDay) continue
+                const deadline = expectedDeadline(step, dataDay, stand)
+                steps.push({
+                    ...step,
+                    expected_at: deadline ? deadline.toISOString() : step.expected_at,
+                    status: 'waiting',
+                    actual_at: null,
+                    result: '',
+                })
+                continue
+            }
+            if (viewerDay > boardDay) continue
+            steps.push(step)
+        }
+        if (steps.length) cards.push({ ...card, steps, status: future ? 'waiting' : card.status })
+    }
+    return cards
+}
+
+const source = computed(() => {
+    if (isFuture.value) {
+        return checklists.value.flatMap((group) => {
+            const checklistsForDay = cardsForBoard(group, day.value, true)
+            return checklistsForDay.length ? [{ ...group, checklists: checklistsForDay }] : []
+        })
+    }
+    if (isToday.value) {
+        return checklists.value.flatMap((group) => {
+            const checklistsForDay = cardsForBoard(group, day.value, false)
+            return checklistsForDay.length ? [{ ...group, checklists: checklistsForDay }] : []
+        })
+    }
+    return historyGroups.value
+})
 
 const services = computed(() => {
     const words = query.value.trim().toLowerCase().split(/\s+/).filter(Boolean)
@@ -266,7 +327,7 @@ async function loadHistory(value: string) {
 }
 
 watch(day, (value) => {
-    if (!value || value === today()) {
+    if (!value || value === today() || value > today()) {
         historyError.value = ''
         return
     }
@@ -279,7 +340,7 @@ async function refresh() {
     if (refreshing.value) return
     refreshing.value = true
     try {
-        if (isToday.value) {
+        if (isToday.value || isFuture.value) {
             await fetchProjects()
             return
         }
@@ -385,9 +446,15 @@ function stepLabel(step: ChecklistStep): string {
     if (tone === 'success') return 'Success'
     if (tone === 'error') return 'Error'
     if (tone === 'overdue') return 'Overdue'
-    const deadline = expectedDeadline(step, day.value || today(), standZone(selected.value))
+    const zone = standZone(selected.value)
+    const tolerance = lateToleranceMs(selected.value, step)
+    const late = formatAccumulatedLateness(
+        accumulatedLatenessMs(step, day.value || today(), zone, nowTick.value, tolerance),
+    )
+    if (late) return late
+    const deadline = expectedDeadline(step, day.value || today(), zone)
     if (!deadline) return 'Waiting'
-    const left = deadline.getTime() + lateToleranceMs(selected.value, step) - nowTick.value
+    const left = deadline.getTime() + tolerance - nowTick.value
     if (left < 0) return 'Overdue'
     return formatRemaining(left)
 }
@@ -415,7 +482,7 @@ function stepLabel(step: ChecklistStep): string {
             </button>
         </div>
         <div class="detail-tools">
-            <DayPicker v-model="day" :max="today()" aria-label="Checklist day" />
+            <DayPicker v-model="day" :max="maxDay" aria-label="Checklist day" />
             <button
                 type="button"
                 class="refresh"

@@ -61,6 +61,16 @@ export function atWall(
     }
 }
 
+export function shiftIsoDay(iso: string, days: number): string {
+    const [year, month, dayNum] = iso.split('-').map(Number)
+    if (![year, month, dayNum].every((n) => Number.isFinite(n))) return iso
+    const shifted = new Date(Date.UTC(year, month - 1, dayNum + days))
+    const y = shifted.getUTCFullYear()
+    const m = String(shifted.getUTCMonth() + 1).padStart(2, '0')
+    const d = String(shifted.getUTCDate()).padStart(2, '0')
+    return `${y}-${m}-${d}`
+}
+
 export function expectedDeadline(step: ChecklistStep, dayIso: string, zone: string): Date | null {
     const instant = expectedInstant(step)
     if (instant) return instant
@@ -101,6 +111,34 @@ export function lateToleranceMs(
     const minutes = Number(group?.late_tolerance_min)
     const value = Number.isFinite(minutes) ? minutes : DEFAULT_LATE_TOLERANCE_MIN
     return Math.max(0, value) * 60_000
+}
+
+/** Milliseconds past the expected time while the step is still inside the late tolerance. */
+export function accumulatedLatenessMs(
+    step: ChecklistStep,
+    dayIso: string,
+    zone: string,
+    nowMs: number,
+    toleranceMs = DEFAULT_LATE_TOLERANCE_MIN * 60_000,
+): number {
+    if (step.status === 'success' || step.status === 'error') return 0
+    const deadline = expectedDeadline(step, dayIso, zone)
+    if (!deadline) return 0
+    const late = nowMs - deadline.getTime()
+    const allowance = Math.max(0, toleranceMs)
+    if (late <= 0 || late > allowance) return 0
+    return late
+}
+
+export function formatAccumulatedLateness(ms: number): string {
+    if (ms <= 0) return ''
+    const totalSec = Math.max(1, Math.floor(ms / 1000))
+    const hours = Math.floor(totalSec / 3600)
+    const mins = Math.floor((totalSec % 3600) / 60)
+    const secs = totalSec % 60
+    if (hours > 0) return mins > 0 ? `late ${hours}h ${mins}m` : `late ${hours}h`
+    if (mins > 0) return `late ${mins}m`
+    return `late ${secs}s`
 }
 
 export function isStepLate(
