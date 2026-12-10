@@ -4,6 +4,7 @@ import {
     expectedDeadline,
     formatExpectedLabel,
     isStepLate,
+    lateToleranceMs,
     standZone,
     toneOfStep,
     type StepTone,
@@ -305,7 +306,7 @@ function serviceHasAlert(group: ServiceChecklists): boolean {
 }
 
 function stepIsLate(step: ChecklistStep, zone = standZone(selected.value)): boolean {
-    return isStepLate(step, day.value || today(), zone, nowTick.value)
+    return isStepLate(step, day.value || today(), zone, nowTick.value, lateToleranceMs(selected.value, step))
 }
 
 function cardHasError(card: ChecklistCard): boolean {
@@ -320,7 +321,7 @@ function cardHasAlert(card: ChecklistCard, zone = standZone(selected.value)): bo
 }
 
 function stepTone(step: ChecklistStep): StepTone {
-    return toneOfStep(step, day.value || today(), standZone(selected.value), nowTick.value)
+    return toneOfStep(step, day.value || today(), standZone(selected.value), nowTick.value, lateToleranceMs(selected.value, step))
 }
 
 function foldKey(cardId: string): string {
@@ -386,8 +387,8 @@ function stepLabel(step: ChecklistStep): string {
     if (tone === 'overdue') return 'Overdue'
     const deadline = expectedDeadline(step, day.value || today(), standZone(selected.value))
     if (!deadline) return 'Waiting'
-    const left = deadline.getTime() - nowTick.value
-    if (left <= 0) return 'Overdue'
+    const left = deadline.getTime() + lateToleranceMs(selected.value, step) - nowTick.value
+    if (left < 0) return 'Overdue'
     return formatRemaining(left)
 }
 </script>

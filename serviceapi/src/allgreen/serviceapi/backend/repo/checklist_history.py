@@ -7,6 +7,7 @@ from src.mybootstrap_ioc_itskovichanton.ioc import bean
 
 from src.allgreen.serviceapi.backend.repo.db import DB
 from src.allgreen.serviceapi.backend.repo.schema import ChecklistRunM, ChecklistStepM
+from src.allgreen.serviceapi.backend.usecase.healthcheck_settings import HealthcheckSettings
 from src.allgreen.serviceapi.backend.utc import as_utc_naive, iso_z, utc_now
 
 
@@ -26,6 +27,7 @@ def _step_row(row: ChecklistStepM) -> dict:
         "kind": row.kind or "calendar",
         "expected_at": row.expected_at or "",
         "gap_hours": None if row.gap_hours is None else float(row.gap_hours),
+        **({} if row.tolerance_min is None else {"late_tolerance_min": int(row.tolerance_min)}),
         "schedule": row.schedule or "",
         "due_weekday": int(row.due_weekday or 0),
         "due_day": int(row.due_day or 1),
@@ -40,6 +42,7 @@ def _step_row(row: ChecklistStepM) -> dict:
 @bean
 class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
     db: DB
+    healthcheck_settings: HealthcheckSettings
 
     def save_snapshot(self, service_name: str, display_name: str, checklists: list, day: datetime.date, timezone: str = ""):
         service_name = (service_name or "").strip()
@@ -54,9 +57,11 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
                     break
         self._ensure_timezone()
         now = utc_now()
+        tolerance = self.healthcheck_settings.limit_for(
+            [service_name, display_name], "checklist_late_tolerance_min")
         database = self.db.get()
         with database.atomic():
-            self._replace(service_name, display_name, checklists, day, now, zone)
+            self._replace(service_name, display_name, checklists, day, now, zone, tolerance)
 
     def for_day(self, day: datetime.date) -> list[dict]:
         self._ensure_timezone()
@@ -98,7 +103,7 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
         self.db.get().execute_sql("ALTER TABLE checklist_run ADD COLUMN IF NOT EXISTS timezone text")
         self._tz_ready = True
 
-    def _replace(self, service_name: str, display_name: str, checklists: list, day: datetime.date, now: datetime.datetime, timezone: str):
+    def _replace(self, service_name: str, display_name: str, checklists: list, day: datetime.date, now: datetime.datetime, timezone: str, tolerance_min: float):
         ids = []
         for card in checklists:
             if not isinstance(card, dict):
@@ -108,7 +113,7 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
                 continue
             ids.append(checklist_id)
             self._upsert_run(service_name, display_name, checklist_id, card, day, now, timezone)
-            self._upsert_steps(service_name, checklist_id, card.get("steps") or [], day, now, timezone)
+            self._upsert_steps(service_name, checklist_id, card.get("steps") or [], day, now, timezone, tolerance_min)
         stale_runs = ChecklistRunM.delete().where(
             (ChecklistRunM.service_name == service_name) & (ChecklistRunM.day == day)
         )
@@ -157,7 +162,7 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
             timezone=zone,
         ).execute()
 
-    def _upsert_steps(self, service_name, checklist_id, steps, day, now, timezone: str):
+    def _upsert_steps(self, service_name, checklist_id, steps, day, now, timezone: str, tolerance_min: float):
         names = []
         if not isinstance(steps, list):
             steps = []
@@ -165,7 +170,7 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
         for step in steps:
             if not isinstance(step, dict):
                 continue
-            flat.extend(self._expand_interval(service_name, checklist_id, day, step, now, timezone))
+            flat.extend(self._expand_interval(service_name, checklist_id, day, step, now, timezone, tolerance_min))
         for index, step in enumerate(flat):
             name = str(step.get("name") or "").strip()
             if not name:
@@ -191,7 +196,7 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
             "action": str(step.get("action") or ""),
             "kind": str(step.get("kind") or "calendar"),
             "expected_at": str(step.get("expected_at") or ""),
-            "tolerance_min": 0,
+            "tolerance_min": _step_tolerance_stored(step),
             "gap_hours": gap_hours,
             "schedule": str(step.get("schedule") or ""),
             "due_weekday": _num(step.get("due_weekday"), 0),
@@ -223,7 +228,7 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
             **payload,
         ).execute()
 
-    def _expand_interval(self, service_name, checklist_id, day, step, now, timezone: str) -> list:
+    def _expand_interval(self, service_name, checklist_id, day, step, now, timezone: str, tolerance_min: float) -> list:
         """Turn one interval moment into a row per firing plus the deadlines still ahead today.
 
         A gap under half an hour only keeps the firings we have actually seen and the next deadline.
@@ -263,7 +268,8 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
         for due in deadlines:
             if _firing_covers(firings, due, gap):
                 continue
-            if live == "overdue" and due <= now:
+            grace = datetime.timedelta(minutes=_step_tolerance(step, tolerance_min))
+            if live == "overdue" and due + grace < now:
                 status = "overdue"
             else:
                 status = "waiting"
@@ -378,3 +384,28 @@ def _num(value, default: int) -> int:
         return int(value)
     except (TypeError, ValueError):
         return default
+
+
+def _step_tolerance_stored(step: dict):
+    """Minutes stored on the step, or None when the service did not send one."""
+    if not isinstance(step, dict) or "late_tolerance_min" not in step:
+        return None
+    raw = step.get("late_tolerance_min")
+    if raw is None or raw == "":
+        return None
+    try:
+        minutes = int(round(float(raw)))
+    except (TypeError, ValueError):
+        return None
+    return min(1440, max(0, minutes))
+
+
+def _step_tolerance(step: dict, fallback: float) -> float:
+    """The moment's own tolerance, or the service setting when the moment has none."""
+    stored = _step_tolerance_stored(step)
+    if stored is None:
+        try:
+            return max(0.0, float(fallback or 0))
+        except (TypeError, ValueError):
+            return 0.0
+    return float(stored)

@@ -18,6 +18,7 @@ _DEFAULTS = {
     "server_response_max_time_sec": 6.0,
     "external_urls_response_max_time_sec": 10.0,
     "port_max_latency_seconds": 10.0,
+    "checklist_late_tolerance_min": 10.0,
     "check_interval_sec": 300,
     "page_refresh_sec": 10,
     "cpu_used_percent": 98.0,
@@ -30,6 +31,7 @@ _SERVICE_LIMITS = {
     "server_response_max_time_sec": ("Service response limit", 0.1, 600),
     "external_urls_response_max_time_sec": ("Outbound call limit", 0.1, 600),
     "port_max_latency_seconds": ("Port response limit", 0.1, 600),
+    "checklist_late_tolerance_min": ("Checklist lateness tolerance", 0, 1440),
 }
 
 
@@ -68,6 +70,7 @@ def public_view(values: dict) -> dict:
         "server_response_max_time_sec": values["server_response_max_time_sec"],
         "external_urls_response_max_time_sec": values["external_urls_response_max_time_sec"],
         "port_max_latency_seconds": values["port_max_latency_seconds"],
+        "checklist_late_tolerance_min": values["checklist_late_tolerance_min"],
         "cpu_used_percent": values["cpu_used_percent"],
         "disk_used_percent": values["disk_used_percent"],
         "ram_used_percent": values["ram_used_percent"],
@@ -93,6 +96,9 @@ def normalize(body: dict, fallback: dict) -> dict:
         "port_max_latency_seconds": _number(
             body.get("port_max_latency_seconds", fallback["port_max_latency_seconds"]),
             fallback["port_max_latency_seconds"], 0.1, 600, "Port response limit"),
+        "checklist_late_tolerance_min": _number(
+            body.get("checklist_late_tolerance_min", fallback["checklist_late_tolerance_min"]),
+            fallback["checklist_late_tolerance_min"], 0, 1440, "Checklist lateness tolerance"),
         "cpu_used_percent": _number(body.get("cpu_used_percent", fallback["cpu_used_percent"]),
                                     fallback["cpu_used_percent"], 1, 100, "CPU limit"),
         "disk_used_percent": _number(body.get("disk_used_percent", fallback["disk_used_percent"]),
@@ -135,6 +141,26 @@ class HealthcheckSettings:
             override = (self.services.get(name) or {}).get(key)
             if override is not None:
                 return float(override)
+            return float(self.values[key])
+
+    def limit_for(self, names: list[str], key: str) -> float:
+        """Override for the first known service name, otherwise the global default."""
+        with self._lock:
+            for raw in names:
+                name = (raw or "").strip().lower()
+                if not name:
+                    continue
+                override = (self.services.get(name) or {}).get(key)
+                if override is not None:
+                    return float(override)
+                if "__name_" in name:
+                    try:
+                        short = name.split("__name_")[1].split("__")[0]
+                    except IndexError:
+                        short = ""
+                    override = (self.services.get(short) or {}).get(key)
+                    if override is not None:
+                        return float(override)
             return float(self.values[key])
 
     def view(self, _arg=None) -> dict:

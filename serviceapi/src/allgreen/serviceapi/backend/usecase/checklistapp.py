@@ -19,6 +19,7 @@ from src.allgreen.serviceapi.backend.entity.common import (
     Machine, MachineInfo, MemoryVolume, HealthcheckResult, Deploy, healthchecks_enabled,
 )
 from src.allgreen.serviceapi.backend.repo.machine import MachineRepo
+from src.allgreen.serviceapi.backend.usecase.healthcheck_settings import HealthcheckSettings
 from src.allgreen.serviceapi.backend.usecase.list_deploys import ListDeploysUseCase
 from src.allgreen.serviceapi.common.events import EVENT_MACHINE_HEALTHCHECK_BAD, \
     EVENT_MACHINE_HEALTHCHECK_FIXED, add_event, EVENT_MACHINE_DISK_OVER_USED, EVENT_MACHINE_RAM_OVER_USED, \
@@ -224,6 +225,7 @@ class CheckListAppBackendUseCase:
     checklist_history: ChecklistHistoryRepo
     machine_repo: MachineRepo
     healthcheck_repo: HealthcheckRepo
+    healthcheck_settings: HealthcheckSettings
 
     def login(self, kwargs):
         return self.paas_admin.login(**kwargs)
@@ -242,7 +244,7 @@ class CheckListAppBackendUseCase:
             items = [item for item in items if not _service_paused(item, paused)]
         if errors_only:
             items = [item for item in items if item.hasError or item.hasWarning]
-        checklists = self._with_service_descriptions(self.checklist_history.for_day(datetime.date.today()))
+        checklists = self._with_late_tolerance(self._with_service_descriptions(self.checklist_history.for_day(datetime.date.today())))
         if paused:
             checklists = [card for card in checklists if not _checklist_paused(card, paused)]
         return {
@@ -259,7 +261,7 @@ class CheckListAppBackendUseCase:
             day = datetime.date.fromisoformat(str(raw or ""))
         except ValueError:
             raise CoreException(message="Day must be YYYY-MM-DD", reason=ERR_REASON_VALIDATION) from None
-        return self._with_service_descriptions(self.checklist_history.for_day(day))
+        return self._with_late_tolerance(self._with_service_descriptions(self.checklist_history.for_day(day)))
 
     def _with_service_descriptions(self, groups: list[dict]) -> list[dict]:
         """Attach catalog description from adminapi when the name matches a service."""
@@ -300,6 +302,15 @@ class CheckListAppBackendUseCase:
                     break
             else:
                 group.setdefault("description", "")
+        return groups
+
+    def _with_late_tolerance(self, groups: list[dict]) -> list[dict]:
+        for group in groups:
+            minutes = self.healthcheck_settings.limit_for(
+                [group.get("service"), group.get("service_name")],
+                "checklist_late_tolerance_min",
+            )
+            group["late_tolerance_min"] = minutes
         return groups
 
     def _validate_auth(self, auth):

@@ -77,6 +77,7 @@ const ignoreDevMachines = ref(true)
 const serverLimitSec = ref(6)
 const externalLimitSec = ref(10)
 const portLimitSec = ref(10)
+const lateToleranceMin = ref(10)
 const cpuUsedPercent = ref(98)
 const diskUsedPercent = ref(80)
 const ramUsedPercent = ref(90)
@@ -649,6 +650,7 @@ async function loadServiceSettings() {
     serverLimitSec.value = Number(row.server_response_max_time_sec ?? 6)
     externalLimitSec.value = Number(row.external_urls_response_max_time_sec ?? 10)
     portLimitSec.value = Number(row.port_max_latency_seconds ?? 10)
+    lateToleranceMin.value = Number(row.checklist_late_tolerance_min ?? 10)
     cpuUsedPercent.value = Number(row.cpu_used_percent ?? 98)
     diskUsedPercent.value = Number(row.disk_used_percent ?? 80)
     ramUsedPercent.value = Number(row.ram_used_percent ?? 90)
@@ -670,6 +672,7 @@ async function applyServiceSettings() {
                 server_response_max_time_sec: Number(serverLimitSec.value),
                 external_urls_response_max_time_sec: Number(externalLimitSec.value),
                 port_max_latency_seconds: Number(portLimitSec.value),
+                checklist_late_tolerance_min: Number(lateToleranceMin.value),
                 cpu_used_percent: Number(cpuUsedPercent.value),
                 disk_used_percent: Number(diskUsedPercent.value),
                 ram_used_percent: Number(ramUsedPercent.value),
@@ -1131,6 +1134,12 @@ onUnmounted(() => {
                             A port answers slowly after (seconds)
                             <input v-model.number="portLimitSec" type="number" min="0.1" max="600" step="0.1" required>
                         </label>
+                        <h3>Checklists</h3>
+                        <label>
+                            A step is late after (minutes)
+                            <input v-model.number="lateToleranceMin" type="number" min="0" max="1440" step="1" required>
+                        </label>
+                        <p class="settings-note">A waiting step stays on time until this long after the moment it was expected. The default is 10 minutes. A service can use its own value from its Health card.</p>
                         <p v-if="serviceError" class="settings-note">{{ serviceError }}</p>
                         <p v-if="serviceNote" class="settings-note">{{ serviceNote }}</p>
                         <div class="settings-actions">

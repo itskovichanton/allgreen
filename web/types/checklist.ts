@@ -5,6 +5,8 @@ export interface ChecklistStep {
     kind: string
     expected_at?: string
     gap_hours?: number | null
+    /** Minutes past the deadline still on time. Missing means the service setting. */
+    late_tolerance_min?: number | null
     schedule?: string
     due_weekday?: number
     due_day?: number
@@ -29,5 +31,7 @@ export interface ServiceChecklists {
     description?: string
     /** IANA zone or ``+HH:MM``. Checklist clocks are wall time here, not in the viewer's zone. */
     timezone?: string
+    /** Minutes after the expected time before a waiting step becomes overdue. */
+    late_tolerance_min?: number
     checklists: ChecklistCard[]
 }

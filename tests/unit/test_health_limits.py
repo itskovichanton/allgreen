@@ -13,6 +13,7 @@ FALLBACK = {
     "server_response_max_time_sec": 6.0,
     "external_urls_response_max_time_sec": 10.0,
     "port_max_latency_seconds": 10.0,
+    "checklist_late_tolerance_min": 10.0,
     "check_interval_sec": 300,
     "page_refresh_sec": 10,
     "cpu_used_percent": 98.0,
@@ -47,6 +48,7 @@ def test_normalize_turns_minutes_into_seconds_and_keeps_limits():
 def test_public_view_hides_worker_seconds_and_database_limit():
     view = public_view(normalize({}, FALLBACK))
     assert view["check_interval_min"] == 5
+    assert view["checklist_late_tolerance_min"] == 10.0
     assert "check_interval_sec" not in view
     assert "db_response_max_time_sec" not in view
 

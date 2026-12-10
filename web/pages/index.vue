@@ -208,6 +208,7 @@ const limitsNote = ref('')
 const serviceResponseSec = ref(6)
 const outboundSec = ref(10)
 const portSec = ref(10)
+const lateMin = ref(10)
 
 function isMachineCard(project: { id: ProjectId; name?: string; service?: string; machine_ip?: string }) {
     const name = project.name ?? ''
@@ -252,6 +253,7 @@ async function openLimits(service: string) {
         serviceResponseSec.value = Number(limits.server_response_max_time_sec ?? 6)
         outboundSec.value = Number(limits.external_urls_response_max_time_sec ?? 10)
         portSec.value = Number(limits.port_max_latency_seconds ?? 10)
+        lateMin.value = Number(limits.checklist_late_tolerance_min ?? 10)
     } catch (err) {
         limitsError.value = err instanceof Error ? err.message : 'Could not load limits for this service'
     } finally {
@@ -315,6 +317,7 @@ async function saveLimits(reset: boolean) {
                     server_response_max_time_sec: Number(serviceResponseSec.value),
                     external_urls_response_max_time_sec: Number(outboundSec.value),
                     port_max_latency_seconds: Number(portSec.value),
+                    checklist_late_tolerance_min: Number(lateMin.value),
                 }),
         })
         const json = await response.json().catch(() => ({}))
@@ -326,6 +329,7 @@ async function saveLimits(reset: boolean) {
         serviceResponseSec.value = Number(limits.server_response_max_time_sec ?? serviceResponseSec.value)
         outboundSec.value = Number(limits.external_urls_response_max_time_sec ?? outboundSec.value)
         portSec.value = Number(limits.port_max_latency_seconds ?? portSec.value)
+        lateMin.value = Number(limits.checklist_late_tolerance_min ?? lateMin.value)
         limitsNote.value = reset
             ? 'This service uses the defaults again. The card updates on the next check.'
             : 'Saved. The card updates on the next check.'
@@ -556,6 +560,10 @@ onUnmounted(() => {
                             <label>
                                 A port answers slowly after (seconds)
                                 <input v-model.number="portSec" type="number" min="0.1" max="600" step="0.1" :disabled="limitsLoading || !can('user_cu')" required>
+                            </label>
+                            <label>
+                                A checklist step is late after (minutes)
+                                <input v-model.number="lateMin" type="number" min="0" max="1440" step="1" :disabled="limitsLoading || !can('user_cu')" required>
                             </label>
                             <p v-if="limitsError" class="limits-note">{{ limitsError }}</p>
                             <p v-if="limitsNote" class="limits-note">{{ limitsNote }}</p>

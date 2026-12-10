@@ -66,7 +66,7 @@ class ChecklistStepM(BaseModel):
     action = TextField(default='')
     kind = CharField(default='calendar')
     expected_at = CharField(default='')
-    tolerance_min = IntegerField(default=0)
+    tolerance_min = IntegerField(null=True)
     gap_hours = DoubleField(null=True)
     schedule = CharField(default='')
     due_weekday = IntegerField(default=0)

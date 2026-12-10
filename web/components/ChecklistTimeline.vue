@@ -3,8 +3,9 @@ import type { ComponentPublicInstance } from 'vue'
 import type { ChecklistStep, ServiceChecklists } from '~/types/checklist'
 import {
     expectedDeadline,
-    formatClockLabel,
+    formatActualLabel,
     formatExpectedLabel,
+    lateToleranceMs,
     standZone,
     toneOfStep,
     type StepTone,
@@ -228,7 +229,7 @@ function buildColumn(group: ServiceChecklists): TimelineColumn {
     let happened = 0
     cards.forEach((card, cardIndex) => {
         (card.steps || []).forEach((step, stepIndex) => {
-            const tone = toneOfStep(step, props.day, zone, props.now)
+            const tone = toneOfStep(step, props.day, zone, props.now, lateToleranceMs(group, step))
             const actual = parseApiDate(step.actual_at)
             const deadline = expectedDeadline(step, props.day, zone)
             const done = tone === 'success' || tone === 'error'
@@ -247,7 +248,7 @@ function buildColumn(group: ServiceChecklists): TimelineColumn {
                 minute: parts ? parts.minute : 0,
                 clock: parts ? parts.clock : '',
                 expected: formatExpectedLabel(step, props.day, zone, props.timeZone),
-                actual: actual ? formatClockLabel(actual, props.timeZone, props.day) : '—',
+                actual: actual ? formatActualLabel(actual, zone, props.timeZone, props.day) : '—',
                 sortMs: instant ? instant.getTime() : Number.POSITIVE_INFINITY,
             }
             if (tone !== 'waiting') happened++
@@ -712,6 +713,17 @@ function cardTime(item: TimelineItem): string {
     return item.tone === 'waiting' ? `Due ${item.clock}` : item.clock
 }
 
+function happenedLabel(item: TimelineItem): string {
+    if (!item.step.actual_at || item.actual === '—') return ''
+    return `At ${item.actual}`
+}
+
+function showSlotTime(item: TimelineItem): boolean {
+    const shown = item.clock ? cardTime(item) : item.expected
+    if (!happenedLabel(item)) return !!shown && shown !== '—'
+    return shown !== item.actual
+}
+
 function setCardEl(key: string, el: Element | ComponentPublicInstance | null) {
     if (el instanceof HTMLElement) cardEls.set(key, el)
     else cardEls.delete(key)
@@ -931,9 +943,10 @@ watch(() => props.tv, async (on) => {
                                 <span class="tl-card-copy">
                                     <span class="tl-card-action">{{ item.step.action || item.step.name }}</span>
                                     <span v-if="item.step.result" class="tl-card-result">{{ item.step.result }}</span>
+                                    <span v-if="happenedLabel(item)" class="tl-card-at">{{ happenedLabel(item) }}</span>
                                     <span v-if="column.showChecklist" class="tl-card-list">{{ item.checklistTitle }}</span>
                                 </span>
-                                <span class="tl-card-time">{{ item.expected }}</span>
+                                <span v-if="showSlotTime(item)" class="tl-card-time">{{ item.expected }}</span>
                             </button>
                             <dl v-if="expanded[item.key]" class="tl-detail">
                                 <div><dt>Expected</dt><dd>{{ item.expected }}</dd></div>
@@ -991,8 +1004,9 @@ watch(() => props.tv, async (on) => {
                             <span class="tl-card-copy">
                                 <span class="tl-card-action">{{ item.step.action || item.step.name }}</span>
                                 <span v-if="item.step.result" class="tl-card-result">{{ item.step.result }}</span>
+                                <span v-if="happenedLabel(item)" class="tl-card-at">{{ happenedLabel(item) }}</span>
                                 <span v-if="column.showChecklist" class="tl-card-list">{{ item.checklistTitle }}</span>
-                                <span class="tl-card-time">{{ cardTime(item) }}</span>
+                                <span v-if="showSlotTime(item)" class="tl-card-time">{{ cardTime(item) }}</span>
                             </span>
                         </button>
                         <dl v-if="expanded[item.key]" class="tl-detail">
@@ -1765,6 +1779,16 @@ watch(() => props.tv, async (on) => {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.tl-card-at {
+    color: #6b6b70;
+    font-size: 0.65rem;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .tl-card-time {

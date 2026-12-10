@@ -87,19 +87,67 @@ export function expectedDeadline(step: ChecklistStep, dayIso: string, zone: stri
     return atWall(year, month, dayNum, clock, zone)
 }
 
-export function isStepLate(step: ChecklistStep, dayIso: string, zone: string, nowMs: number): boolean {
-    if (step.status === 'overdue') return true
-    if (step.status === 'success' || step.status === 'error') return false
-    const deadline = expectedDeadline(step, dayIso, zone)
-    if (!deadline) return false
-    return deadline.getTime() <= nowMs
+export const DEFAULT_LATE_TOLERANCE_MIN = 10
+
+export function lateToleranceMs(
+    group?: { late_tolerance_min?: number | null } | null,
+    step?: { late_tolerance_min?: number | null } | null,
+): number {
+    const own = step?.late_tolerance_min
+    const ownMinutes = Number(own)
+    if (own != null && own !== ('' as unknown) && Number.isFinite(ownMinutes)) {
+        return Math.max(0, ownMinutes) * 60_000
+    }
+    const minutes = Number(group?.late_tolerance_min)
+    const value = Number.isFinite(minutes) ? minutes : DEFAULT_LATE_TOLERANCE_MIN
+    return Math.max(0, value) * 60_000
 }
 
-export function toneOfStep(step: ChecklistStep, dayIso: string, zone: string, nowMs: number): StepTone {
+export function isStepLate(
+    step: ChecklistStep,
+    dayIso: string,
+    zone: string,
+    nowMs: number,
+    toleranceMs = DEFAULT_LATE_TOLERANCE_MIN * 60_000,
+): boolean {
+    if (step.status === 'success' || step.status === 'error') return false
+    const deadline = expectedDeadline(step, dayIso, zone)
+    if (!deadline) return step.status === 'overdue'
+    return nowMs > deadline.getTime() + Math.max(0, toleranceMs)
+}
+
+export function toneOfStep(
+    step: ChecklistStep,
+    dayIso: string,
+    zone: string,
+    nowMs: number,
+    toleranceMs = DEFAULT_LATE_TOLERANCE_MIN * 60_000,
+): StepTone {
     if (step.status === 'error') return 'error'
     if (step.status === 'success') return 'success'
-    if (isStepLate(step, dayIso, zone, nowMs)) return 'overdue'
+    if (isStepLate(step, dayIso, zone, nowMs, toleranceMs)) return 'overdue'
     return 'waiting'
+}
+
+function zoneShortName(instant: Date, zone: string): string {
+    try {
+        return new Intl.DateTimeFormat('en-GB', { timeZone: zone, timeZoneName: 'short' })
+            .formatToParts(instant)
+            .find((part) => part.type === 'timeZoneName')?.value || ''
+    } catch {
+        return ''
+    }
+}
+
+/** When the moment happened, in the service timezone. Falls back to the viewer's zone. */
+export function formatActualLabel(instant: Date, stand: string, viewerZone: string, dayIso: string): string {
+    const standZoneName = (stand || '').trim()
+    const zone = standZoneName || viewerZone
+    const clock = formatClockLabel(instant, zone, dayIso)
+    const viewer = (viewerZone || '').trim()
+    if (!standZoneName || !viewer || standZoneName === viewer) return clock
+    const name = zoneShortName(instant, zone)
+    return name ? `${clock} ${name}` : clock
 }
 
 export function formatClockLabel(instant: Date, viewerZone: string, dayIso: string): string {
