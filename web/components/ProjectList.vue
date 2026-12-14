@@ -4,6 +4,7 @@ import type { Project, ProjectId } from '~/types/project'
 defineProps<{
     projects: Project[]
     updatedIds: Set<ProjectId>
+    dutyByIp?: Record<string, string>
 }>()
 
 const emit = defineEmits<{
@@ -22,6 +23,7 @@ function onSelect(projectId: ProjectId) {
             :key="project.id"
             :project="project"
             :is-updated="updatedIds.has(project.id)"
+            :duty-name="project.machine_ip ? dutyByIp?.[project.machine_ip] : ''"
             @click="onSelect(project.id)"
         />
     </TransitionGroup>

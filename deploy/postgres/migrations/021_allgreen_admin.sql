@@ -7,6 +7,17 @@ CREATE TABLE IF NOT EXISTS machine_duty (
     assigned_at timestamp
 );
 
+CREATE TABLE IF NOT EXISTS machine_duty_log (
+    id serial PRIMARY KEY,
+    ip varchar(255) NOT NULL,
+    user_id integer,
+    actor_id integer,
+    text text NOT NULL,
+    created_at timestamp
+);
+
+CREATE INDEX IF NOT EXISTS machine_duty_log_ip_idx ON machine_duty_log (ip);
+
 INSERT INTO dict_user_permission (name)
 SELECT 'take_machine_duty'
 WHERE NOT EXISTS (

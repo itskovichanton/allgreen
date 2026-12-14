@@ -17,6 +17,7 @@ from src.allgreen.adminapi.backend.entity.common import (
     USER_PERMISSION_AVATAR_SET_OTHERS,
     USER_PERMISSION_SERVICE_ACTIONS,
     USER_PERMISSION_EDIT_SERVICE_TEAMS,
+    USER_PERMISSION_TAKE_MACHINE_DUTY,
     USER_PERMISSION_USER_CU,
     USER_PERMISSION_USER_DELETE,
     USER_PERMISSION_USER_READ,
@@ -220,9 +221,9 @@ class ManageUsersUseCaseImpl(ManageUsersUseCase):
         row = self._live_user(user_id)
         if row.username == "admin":
             raise CoreException(message="The admin account cannot be deleted")
+        self.machine_duty_uc.release_user(row.id, "Your account was removed.")
         row.deleted_at = datetime.now(timezone.utc).replace(tzinfo=None)
         row.save()
-        self.machine_duty_uc.clear_user(row.id)
         return {"id": row.id}
 
     def set_avatar(self, session: Session, user_id: int, data: bytes) -> dict:
@@ -392,6 +393,10 @@ class ManageUsersUseCaseImpl(ManageUsersUseCase):
         if machine_rows:
             UserMachineRolesM.insert_many(machine_rows).execute()
         self.machine_duty_uc.keep_user_machines(user_id, [item["ip"] for item in machine_rows])
+        if USER_PERMISSION_TAKE_MACHINE_DUTY not in wanted:
+            self.machine_duty_uc.release_user(
+                user_id, "You no longer have permission to take machine duty.",
+            )
 
     def _permission_names(self, user_id) -> list:
         if not isinstance(user_id, int):

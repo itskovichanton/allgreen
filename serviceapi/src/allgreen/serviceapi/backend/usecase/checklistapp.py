@@ -27,7 +27,35 @@ from src.allgreen.serviceapi.common.events import EVENT_MACHINE_HEALTHCHECK_BAD,
     EVENT_MACHINE_UNAVAILABLE, EVENT_MACHINE_HEALTHCHECK_UPDATED, EVENT_DEPLOY_HEALTHCHECK_WARNING, \
     EVENT_DEPLOY_HEALTHCHECK_WARNING_FIXED, EVENT_DEPLOY_HEALTHCHECK_BAD, EVENT_DEPLOY_HEALTHCHECK_FIXED, \
     EVENT_DEPLOY_HEALTHCHECK_COMPLETED, \
-    EVENT_DEPLOY_HEALTHCHECK_NORMAL, EVENT_DEPLOY_ERRORS_RECEIVED
+    EVENT_DEPLOY_HEALTHCHECK_NORMAL, EVENT_DEPLOY_ERRORS_RECEIVED, EVENT_SENTRY_EVENT
+
+
+def _sentry_notice(data) -> tuple[str, str] | None:
+    if not isinstance(data, dict):
+        return None
+    project = data.get("project") or data.get("project_slug") or ""
+    event = data.get("event") if isinstance(data.get("event"), dict) else {}
+    payload = data.get("data") if isinstance(data.get("data"), dict) else {}
+    issue = payload.get("issue") if isinstance(payload.get("issue"), dict) else payload
+    if isinstance(project, dict):
+        project = project.get("slug") or project.get("name") or ""
+    if not project and isinstance(issue, dict) and isinstance(issue.get("project"), dict):
+        project = issue["project"].get("slug") or issue["project"].get("name") or ""
+    project = str(project or "").strip()
+    if not project:
+        return None
+    title = ""
+    culprit = ""
+    if isinstance(event, dict):
+        title = event.get("title") or event.get("message") or ""
+        culprit = event.get("culprit") or ""
+    if not title and isinstance(issue, dict):
+        title = issue.get("title") or ""
+        culprit = culprit or issue.get("culprit") or ""
+    text = str(title or data.get("message") or "New event")
+    if culprit:
+        text = f"{text}\n{culprit}"
+    return project, text[:1500]
 
 
 def norm(s):
@@ -247,6 +275,7 @@ class CheckListAppBackendUseCase:
         checklists = self._with_late_tolerance(self._with_service_descriptions(self.checklist_history.for_day(datetime.date.today())))
         if paused:
             checklists = [card for card in checklists if not _checklist_paused(card, paused)]
+        self._tell_checklist_problems(checklists)
         return {
             "items": items,
             "checklists": checklists,
@@ -339,6 +368,70 @@ class CheckListAppBackendUseCase:
         self._items[a.id] = a
         if ((not (old and old.hasError)) and a.hasError) or from_last_updated_at.seconds > 300:
             self._on_new_error(a)
+
+    def machines_for_service(self, name: str) -> list[str]:
+        key = (name or "").strip().lower()
+        if not key:
+            return []
+        ips = []
+        for item in getattr(self, "_items", {}).values():
+            service = (getattr(item, "service", None) or "").strip().lower()
+            ip = (getattr(item, "machine_ip", None) or "").strip()
+            if service != key or not ip or ip in ips:
+                continue
+            ips.append(ip)
+        return ips
+
+    def _tell_checklist_problems(self, groups: list[dict]):
+        seen = getattr(self, "_checklist_told", set())
+        current = set()
+        fresh = []
+        for group in groups or []:
+            service = str(group.get("service_name") or group.get("service") or "").strip()
+            label = str(group.get("service") or service)
+            for card in group.get("checklists") or []:
+                title = str(card.get("title") or "Checklist")
+                for step in card.get("steps") or []:
+                    status = str(step.get("status") or "")
+                    if status not in ("error", "overdue"):
+                        continue
+                    ips = self.machines_for_service(service)
+                    if not ips:
+                        continue
+                    name = str(step.get("name") or "step")
+                    key = f"{service}|{card.get('id')}|{name}|{status}"
+                    current.add(key)
+                    if key not in seen:
+                        fresh.append((ips, f"Checklist '{title}' on {label}: '{name}' is {status}."))
+        self._checklist_told = current
+        for ips, text in fresh[:8]:
+            for ip in ips:
+                try:
+                    self.paas_admin.notify_machine_duty(ip, "Checklist", text)
+                except Exception:
+                    pass
+
+    def _on_sentry_event(self, data):
+        parsed = _sentry_notice(data)
+        if parsed is None:
+            return
+        project, text = parsed
+        key = f"{project}|{text[:180]}"
+        now = datetime.datetime.now()
+        told = getattr(self, "_sentry_told", {})
+        last = told.get(key)
+        if last is not None and (now - last).total_seconds() < 300:
+            return
+        ips = self.machines_for_service(project)
+        if not ips:
+            return
+        told[key] = now
+        self._sentry_told = told
+        for ip in ips:
+            try:
+                self.paas_admin.notify_machine_duty(ip, f"Sentry: {project}", text)
+            except Exception:
+                pass
 
     def _on_new_error(self, item: Item):
         """A new error card was stored. Notification stays in the list itself."""
@@ -455,6 +548,7 @@ class CheckListAppBackendUseCase:
         add_event(self._on_deploy_healthcheck_fixed, EVENT_DEPLOY_HEALTHCHECK_FIXED)
         add_event(self._on_deploy_healthcheck_completed, EVENT_DEPLOY_HEALTHCHECK_COMPLETED)
         add_event(self._on_healthcheck_normal, EVENT_DEPLOY_HEALTHCHECK_NORMAL)
+        add_event(self._on_sentry_event, EVENT_SENTRY_EVENT)
         # add_event(self._on_deploy_action_finished, EVENT_DEPLOY_STOPPED)
         # add_event(self._on_deploy_action_finished, EVENT_DEPLOY_RESTARTED)
         # add_event(self._on_deploy_error_received, EVENT_DEPLOY_ERRORS_RECEIVED)

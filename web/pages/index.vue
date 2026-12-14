@@ -34,6 +34,7 @@ const {
 } = usePullToRefresh(fetchProjects)
 
 const selectedProjectId = ref<ProjectId | null>(null)
+const dutyByIp = ref<Record<string, string>>({})
 
 /** Search string (user input) */
 const searchQuery = ref('')
@@ -381,11 +382,31 @@ watch(selectedProjectId, (id) => {
     return () => window.removeEventListener('keydown', handler)
 })
 
+async function loadDutyRoster() {
+    try {
+        const response = await fetchAdmin('/machine/duty/roster')
+        const json = await response.json().catch(() => ({}))
+        const rows = json?.result
+        const next: Record<string, string> = {}
+        if (Array.isArray(rows)) {
+            for (const row of rows) {
+                const ip = typeof row?.ip === 'string' ? row.ip : ''
+                const name = typeof row?.name === 'string' ? row.name.trim() : ''
+                if (ip && name) next[ip] = name
+            }
+        }
+        dutyByIp.value = next
+    } catch {
+        dutyByIp.value = {}
+    }
+}
+
 onMounted(() => {
     loadSearchHistory()
 })
 
 let tickIntervalId: ReturnType<typeof setInterval> | undefined
+let dutyTimer: ReturnType<typeof setInterval> | undefined
 let cleanupPull: (() => void) | undefined
 
 watch(
@@ -396,6 +417,11 @@ watch(
                 clearInterval(tickIntervalId)
                 tickIntervalId = undefined
             }
+            if (dutyTimer !== undefined) {
+                clearInterval(dutyTimer)
+                dutyTimer = undefined
+            }
+            dutyByIp.value = {}
             if (cleanupPull) {
                 cleanupPull()
                 cleanupPull = undefined
@@ -404,6 +430,8 @@ watch(
         }
         tickIntervalId = startTickInterval()
         cleanupPull = setupPullListeners()
+        void loadDutyRoster()
+        dutyTimer = setInterval(() => void loadDutyRoster(), 30000)
     },
     { immediate: true }
 )
@@ -527,6 +555,7 @@ onUnmounted(() => {
             <ProjectList
                 :projects="filteredProjects"
                 :updated-ids="updatedIds"
+                :duty-by-ip="dutyByIp"
                 @select="onSelectProject"
             />
             </main>

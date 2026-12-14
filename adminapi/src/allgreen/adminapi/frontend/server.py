@@ -335,6 +335,16 @@ class Server:
                 await self.controller.assign_machine_duty(
                     self.caller(request), body.get("ip"), body.get("user_id")))
 
+        @self.fast_api.post("/machine/duty/clear")
+        async def clear_machine_duty(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.clear_machine_duty(self.caller(request), body.get("ip")))
+
+        @self.fast_api.get("/machine/duty/roster")
+        async def machine_duty_roster(request: Request):
+            return self.presenter.present(
+                await self.controller.machine_duty_roster(self.caller(request)))
+
         @self.fast_api.post("/machine/duty/notify")
         async def notify_machine_duty(request: Request, body: dict = Body(...)):
             return self.presenter.present(

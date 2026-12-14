@@ -10,17 +10,6 @@ from src.allgreen.adminapi.backend.usecase.check_account_permission import Check
 from src.allgreen.adminapi.backend.usecase.machine_duty import MachineDutyUseCase, actor_name
 
 
-def _machine_ips(raw) -> list[str]:
-    if not isinstance(raw, list):
-        return []
-    ips = []
-    for item in raw:
-        text = str(item or "").strip()
-        if text and text not in ips:
-            ips.append(text)
-    return ips[:20]
-
-
 class ServiceHealthSettingsUseCase(Protocol):
 
     def get(self, session: Session) -> dict:
@@ -54,7 +43,11 @@ class ServiceHealthSettingsUseCaseImpl(ServiceHealthSettingsUseCase):
     def apply(self, session: Session, body: dict) -> dict:
         session = self.get_user_action.run(session)
         self.check_permissions_uc.check_permission(session, USER_PERMISSION_USER_CU)
-        return self.service_api.apply_health_settings(body or {})
+        result = self.service_api.apply_health_settings(body or {})
+        self.machine_duty_uc.tell_everyone(
+            f"Health settings were changed.\nBy: {actor_name(session)}.",
+        )
+        return result
 
     def get_service(self, session: Session, service: str) -> dict:
         session = self.get_user_action.run(session)
@@ -65,12 +58,12 @@ class ServiceHealthSettingsUseCaseImpl(ServiceHealthSettingsUseCase):
         session = self.get_user_action.run(session)
         self.check_permissions_uc.check_permission(session, USER_PERMISSION_USER_CU)
         body = dict(body or {})
-        ips = _machine_ips(body.pop("machine_ips", None))
+        extra = body.pop("machine_ips", None)
         reset = body.get("reset") is True
         result = self.service_api.apply_service_health_settings(service, body)
         verb = "reset to the defaults" if reset else "changed"
         text = f"Health limits for {service} were {verb}.\nBy: {actor_name(session)}."
-        for ip in ips:
+        for ip in self._hosts(service, extra):
             self.machine_duty_uc.tell(ip, text)
         return result
 
@@ -80,6 +73,19 @@ class ServiceHealthSettingsUseCaseImpl(ServiceHealthSettingsUseCase):
         result = self.service_api.set_service_healthcheck(service, enabled)
         state = "resumed" if enabled else "stopped"
         text = f"Health checks for {service} were {state}.\nBy: {actor_name(session)}."
-        for ip in _machine_ips(machine_ips):
+        for ip in self._hosts(service, machine_ips):
             self.machine_duty_uc.tell(ip, text)
         return result
+
+    def _hosts(self, service: str, extra) -> list[str]:
+        found = []
+        try:
+            found = self.service_api.service_machines(service) or []
+        except Exception:
+            found = []
+        ips = []
+        for item in list(found) + list(extra or []):
+            text = str(item or "").strip()
+            if text and text not in ips:
+                ips.append(text)
+        return ips[:50]

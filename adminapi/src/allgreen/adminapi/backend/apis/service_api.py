@@ -40,6 +40,9 @@ class ServiceApi(Protocol):
     def set_service_healthcheck(self, service: str, enabled: bool) -> dict:
         ...
 
+    def service_machines(self, service: str) -> list:
+        ...
+
 
 @dataclass
 class _Config:
@@ -114,6 +117,14 @@ class ServiceApiImpl(ServiceApi):
             url=self._get_endpoint_url("healthcheck/enabled"),
             json={"service": service, "enabled": bool(enabled)},
             timeout=15)) or {}
+
+    def service_machines(self, service: str) -> list:
+        result = parse_response(self._session.get(
+            url=self._get_endpoint_url("healthcheck/machines"),
+            params={"service": service},
+            timeout=10,
+        ))
+        return result if isinstance(result, list) else []
 
     def _get_endpoint_url(self, endpoint):
         return f"{self.config.url}/{endpoint}"

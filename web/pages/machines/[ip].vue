@@ -129,9 +129,37 @@ function dutyPressable(member: MachinePerson) {
     return can('take_machine_duty') && isMe(member)
 }
 
+function dutyClearable(member: MachinePerson) {
+    if (!member.on_duty || member.id == null) return false
+    if (can('assign_machine_duty')) return true
+    return isMe(member)
+}
+
+const dutyLeaving = ref(false)
+
+function askLeave(member: MachinePerson) {
+    const current = machine.value
+    if (!current || dutyBusy.value || !dutyClearable(member)) return
+    dutyLeaving.value = true
+    dutyTarget.value = member
+    const label = current.name || current.ip
+    const who = member.name || member.username || 'this person'
+    dialog.value = {
+        title: isMe(member) ? 'Leave duty?' : `Take ${who} off duty?`,
+        body: isMe(member)
+            ? `You will leave duty on ${label}.`
+            : `${who} will leave duty on ${label}.`,
+        confirmLabel: isMe(member) ? 'Leave duty' : 'Take off duty',
+        danger: false,
+        busy: false,
+        onConfirm: confirmDuty,
+    }
+}
+
 function askDuty(member: MachinePerson) {
     const current = machine.value
     if (!current || dutyBusy.value || !dutyPressable(member)) return
+    dutyLeaving.value = false
     dutyTarget.value = member
     const label = current.name || current.ip
     const who = member.name || member.username || 'this person'
@@ -163,10 +191,11 @@ async function confirmDuty() {
     dutyBusy.value = true
     actionNote.value = ''
     try {
-        const response = await fetchAdmin('/machine/duty', {
+        const leaving = dutyLeaving.value
+        const response = await fetchAdmin(leaving ? '/machine/duty/clear' : '/machine/duty', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ip: current.ip, user_id: target.id }),
+            body: JSON.stringify(leaving ? { ip: current.ip } : { ip: current.ip, user_id: target.id }),
         })
         const json = await response.json().catch(() => ({}))
         if (!response.ok || json?.error) {
@@ -174,11 +203,17 @@ async function confirmDuty() {
         }
         const who = target.name || target.username || 'This person'
         const result = json?.result ?? {}
-        actionNote.value = result.already
-            ? `${who} is already on duty.`
-            : result.notified
-                ? `${who} is on duty. A Telegram message was sent.`
-                : `${who} is on duty. No Telegram message was sent.`
+        actionNote.value = leaving
+            ? (result.cleared === false
+                ? 'Nobody is on duty.'
+                : result.notified
+                    ? `${who} is off duty. A Telegram message was sent.`
+                    : `${who} is off duty. No Telegram message was sent.`)
+            : result.already
+                ? `${who} is already on duty.`
+                : result.notified
+                    ? `${who} is on duty. A Telegram message was sent.`
+                    : `${who} is on duty. No Telegram message was sent.`
         dialog.value = null
         dutyTarget.value = null
         await load()
@@ -186,7 +221,7 @@ async function confirmDuty() {
         dialog.value = null
         const message = error instanceof Error ? error.message : ''
         if (message) actionNote.value = message
-        else showRequestFailed('Could not assign duty', error)
+        else showRequestFailed(dutyLeaving.value ? 'Could not leave duty' : 'Could not assign duty', error)
     } finally {
         dutyBusy.value = false
     }
@@ -656,15 +691,25 @@ onBeforeUnmount(() => {
                 />
                 <template v-else>
                     <p v-if="!machine.team.length" class="note">No one is assigned to this machine.</p>
+                    <p v-else-if="!machine.team.some((member) => member.on_duty)" class="note">Nobody is on duty.</p>
                     <article v-for="member in machine.team" :key="`${member.id}-${member.username}`" class="member">
                         <button
                             v-if="dutyPressable(member)"
                             type="button"
                             class="duty"
-                            :class="{ 'duty--on': member.on_duty }"
-                            :title="isMe(member) ? 'Take duty' : 'Assign duty'"
+                            title="Take duty"
                             :aria-label="isMe(member) ? 'Take duty' : `Assign duty to ${member.name || member.username}`"
                             @click="askDuty(member)"
+                        >
+                            <MetaIcon name="duty" />
+                        </button>
+                        <button
+                            v-else-if="dutyClearable(member)"
+                            type="button"
+                            class="duty duty--on"
+                            :title="isMe(member) ? 'Leave duty' : 'Take off duty'"
+                            :aria-label="isMe(member) ? 'Leave duty' : `Take ${member.name || member.username} off duty`"
+                            @click="askLeave(member)"
                         >
                             <MetaIcon name="duty" />
                         </button>
@@ -683,6 +728,12 @@ onBeforeUnmount(() => {
                                 <p v-if="member.username" class="member-line">{{ member.username }}</p>
                             </div>
                         </div>
+                        <p v-if="member.on_duty && machine.duty" class="member-line">
+                            <MetaIcon name="clock" />
+                            <span>
+                                on duty<span v-if="machine.duty.since"> since {{ machine.duty.since }}</span><span v-if="machine.duty.assigned_by"> · {{ machine.duty.assigned_by }}</span>
+                            </span>
+                        </p>
                         <p v-if="member.role" class="member-line">
                             <MetaIcon name="user" />
                             {{ member.role }}

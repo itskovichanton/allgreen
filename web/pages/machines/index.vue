@@ -19,6 +19,11 @@ const hasLoadError = ref(false)
 const searchQuery = ref('')
 let refreshTimer: ReturnType<typeof setInterval> | null = null
 
+function dutyName(item: MachineCard) {
+    const person = item.team.find((member) => member.on_duty)
+    return person ? (person.name || person.username) : ''
+}
+
 function title(item: MachineCard) {
     return item.name || item.hostname || item.ip
 }
@@ -175,6 +180,10 @@ onBeforeUnmount(() => {
                     <div>
                         <dt>Team</dt>
                         <dd>{{ item.team.length ? item.team.length : '—' }}</dd>
+                    </div>
+                    <div>
+                        <dt>Duty</dt>
+                        <dd>{{ dutyName(item) || 'Nobody' }}</dd>
                     </div>
                 </dl>
                 <div class="meters">
@@ -418,9 +427,15 @@ h1 {
 
 .facts {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 0.6rem;
     margin: 0.85rem 0 0;
+}
+
+@media (max-width: 720px) {
+    .facts {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
 }
 
 .facts dt {

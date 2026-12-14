@@ -150,6 +150,18 @@ class MachineDutyM(BaseModel):
         table_name = 'machine_duty'
 
 
+class MachineDutyLogM(BaseModel):
+    id = AutoField()
+    ip = CharField(max_length=255, index=True)
+    user_id = IntegerField(null=True)
+    actor_id = IntegerField(null=True)
+    text = TextField()
+    created_at = DateTimeField(null=True)
+
+    class Meta:
+        table_name = 'machine_duty_log'
+
+
 class UserPermissionM(BaseModel):
     permission_id = IntegerField()
     user_id = IntegerField()

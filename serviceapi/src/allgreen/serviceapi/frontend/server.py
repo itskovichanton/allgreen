@@ -55,6 +55,10 @@ class Server:
         async def reboot_machine(request: Request, ip: str):
             return self.presenter.present(await self.controller.reboot_machine(ip))
 
+        @self.fast_api.get("/healthcheck/machines")
+        async def health_machines(request: Request, service: str = ""):
+            return self.presenter.present(await self.controller.service_machines(service))
+
         @self.fast_api.get("/healthcheck/settings")
         async def health_settings(request: Request):
             return self.presenter.present(await self.controller.health_settings())

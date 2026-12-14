@@ -106,6 +106,11 @@ class Controller:
 
         return await self.action_runner.run(run)
 
+    async def service_machines(self, service: str):
+        return await self.action_runner.run(
+            lambda _arg: self.checklist_app_uc.machines_for_service(service or ""),
+        )
+
     async def set_service_healthcheck(self, body: dict):
         body = body or {}
         return await self.action_runner.run(

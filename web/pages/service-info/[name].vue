@@ -551,8 +551,14 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                             <span>{{ member.name || '—' }}</span>
                         </p>
                     </div>
-                    <p v-if="member.role" class="member-line">role: {{ member.role }}</p>
-                    <p v-if="member.serviceRole" class="member-line">service role: {{ member.serviceRole }}</p>
+                    <p v-if="member.role" class="member-line">
+                        <MetaIcon name="user" />
+                        {{ member.role }}
+                    </p>
+                    <p v-if="member.serviceRole" class="member-line">
+                        <MetaIcon name="gear" />
+                        {{ member.serviceRole }}
+                    </p>
                     <p v-if="member.email" class="member-line">
                         <MetaIcon name="mail" />
                         <a class="text-link" :href="mailHref(member.email)">{{ member.email }}</a>

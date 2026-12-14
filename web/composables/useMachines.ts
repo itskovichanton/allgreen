@@ -41,6 +41,17 @@ export type MachineProcess = {
     mem_percent: number | null
 }
 
+export type MachineDuty = {
+    user_id: number | null
+    since: string
+    assigned_by: string
+}
+
+export type MachineDutyLog = {
+    at: string
+    text: string
+}
+
 export type MachinePerson = {
     id: number | null
     username: string
@@ -76,6 +87,8 @@ export type MachineCard = {
     memory_hogs: MachineProcess[]
     connections: MachineConnection[]
     team: MachinePerson[]
+    duty: MachineDuty | null
+    duty_log: MachineDutyLog[]
 }
 
 function asText(value: unknown): string {
@@ -97,6 +110,29 @@ function volume(raw: unknown): MachineVolume | null {
     const used = asNum(row.used)
     if (total == null && used == null) return null
     return { total, used, available: asNum(row.available) }
+}
+
+function dutyInfo(raw: unknown): MachineDuty | null {
+    if (!raw || typeof raw !== 'object') return null
+    const row = raw as Record<string, unknown>
+    const since = asText(row.since)
+    const assignedBy = asText(row.assigned_by)
+    if (row.user_id == null && !since && !assignedBy) return null
+    return {
+        user_id: asNum(row.user_id),
+        since,
+        assigned_by: assignedBy,
+    }
+}
+
+function dutyLog(raw: unknown): MachineDutyLog[] {
+    if (!Array.isArray(raw)) return []
+    return raw.flatMap((item) => {
+        const row = item && typeof item === 'object' ? item as Record<string, unknown> : {}
+        const text = asText(row.text)
+        if (!text) return []
+        return [{ at: asText(row.at), text }]
+    })
 }
 
 function person(raw: unknown): MachinePerson {
@@ -172,6 +208,8 @@ export function toMachineCard(raw: unknown): MachineCard | null {
             }
         }).filter((item) => item.command),
         team: team.map(person),
+        duty: dutyInfo(row.duty),
+        duty_log: dutyLog(row.duty_log),
     }
 }
 

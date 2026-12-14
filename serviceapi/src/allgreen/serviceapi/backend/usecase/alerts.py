@@ -1,5 +1,6 @@
 import datetime
 import json
+import re
 
 from src.mybootstrap_core_itskovichanton.logger import LoggerService
 from src.mybootstrap_core_itskovichanton.redis_service import RedisService
@@ -79,14 +80,72 @@ def _get_recipients(recipients: list[User]):
             recipients] or _default_recipients
 
 
-def _get_deploy_healthcheck_msg(healthcheck_result: HealthcheckResult):
+_U_ESCAPE = re.compile(r"\\u([0-9a-fA-F]{4})")
+
+
+def _decode_u_escapes(text: str) -> str:
+    if "\\u" not in text:
+        return text
+    return _U_ESCAPE.sub(lambda match: chr(int(match.group(1), 16)), text)
+
+
+def _parse_json(text: str):
+    stripped = text.strip()
+    if not stripped or stripped[0] not in "{[":
+        return None
+    try:
+        return json.loads(stripped)
+    except Exception:
+        decoded = _decode_u_escapes(stripped)
+        if decoded == stripped:
+            return None
+        try:
+            return json.loads(decoded)
+        except Exception:
+            return None
+
+
+def _expand(value):
+    if isinstance(value, str):
+        nested = _parse_json(value)
+        if isinstance(nested, (dict, list)):
+            return _expand(nested)
+        return _decode_u_escapes(value)
+    if isinstance(value, list):
+        return [_expand(item) for item in value]
+    if isinstance(value, dict):
+        return {
+            (_expand(key) if isinstance(key, str) else key): _expand(item)
+            for key, item in value.items()
+        }
+    return value
+
+
+def _format_output(output) -> str:
+    if isinstance(output, (dict, list)):
+        data = output
+    elif isinstance(output, str):
+        data = _parse_json(output)
+        if data is None:
+            return _decode_u_escapes(output)
+    else:
+        return "" if output is None else _decode_u_escapes(str(output))
+    return json.dumps(_expand(data), ensure_ascii=False, indent=2)
+
+
+def _check_lines(checks) -> str:
     return "\n".join(
-        [f"Check: {f['checker']}\n\nResult:\n{f['output']}" for f in healthcheck_result.get_fails()])
+        f"Check: {item['checker']}\n\nResult:\n{_format_output(item.get('output'))}"
+        for item in checks
+    )
+
+
+def _get_deploy_healthcheck_msg(healthcheck_result: HealthcheckResult):
+    return _check_lines(healthcheck_result.get_fails())
 
 
 def _get_deploy_healthcheck_warning(healthcheck_result: HealthcheckResult):
-    return "\n".join(
-        [f"Check: {f['checker']}\n\nResult:\n{f['output']}" for f in healthcheck_result.get_warnings()])
+    return _check_lines(healthcheck_result.get_warnings())
 
 
 def _sql_query(message):
@@ -212,23 +271,23 @@ class Alerts:
                                  level=1)
 
     def _on_machine_healthcheck_bad(self, symptoms: set, machine: Machine):
-        if not self.enabled:
-            return
-        self.send_to_machine_team(subject=f"Machine {machine.ip} healthcheck reported poor health",
-                                  thread=machine.category,
-                                  message=f"Symptoms: {symptoms}\n"
-                                          f"{_get_machine_msg(machine)}\n"
-                                          f"{_get_cpu_recommendations(machine.info.cpu.full_info if machine.info.cpu else None)}\n\n"
-                                          f"{_get_machine_resource_guttlers(machine.info.guttlers) if machine.info else None}\n",
-                                  ip=machine.ip,
-                                  level=1)
+        subject = f"Machine {machine.ip} healthcheck reported poor health"
+        message = (f"Symptoms: {symptoms}\n"
+                   f"{_get_machine_msg(machine)}\n"
+                   f"{_get_cpu_recommendations(machine.info.cpu.full_info if machine.info.cpu else None)}\n\n"
+                   f"{_get_machine_resource_guttlers(machine.info.guttlers) if machine.info else None}\n")
+        if self.enabled:
+            self.send_to_machine_team(subject=subject, thread=machine.category, message=message, ip=machine.ip, level=1)
+        else:
+            self._tell_duty(machine.ip, subject, message)
 
     def _on_machine_healthcheck_fixed(self, machine: Machine):
-        self.send_to_machine_team(subject=f"Machine {machine.ip} healthcheck returned to normal",
-                                  thread=machine.category,
-                                  message=_get_machine_msg(machine),
-                                  ip=machine.ip,
-                                  level=1)
+        subject = f"Machine {machine.ip} healthcheck returned to normal"
+        message = _get_machine_msg(machine)
+        if self.enabled:
+            self.send_to_machine_team(subject=subject, thread=machine.category, message=message, ip=machine.ip, level=1)
+        else:
+            self._tell_duty(machine.ip, subject, message)
 
     def _on_deploy_healthcheck_warning(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
         if not self.enabled:

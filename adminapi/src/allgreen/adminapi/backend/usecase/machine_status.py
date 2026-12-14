@@ -61,9 +61,11 @@ class MachineStatusUseCaseImpl(MachineStatusUseCase):
         machines = self.service_api.machine_status(ip or None)
         if not isinstance(machines, list):
             return []
-        duty = self.machine_duty_uc.officer_ids([
-            machine.get("ip") for machine in machines if isinstance(machine, dict)
-        ])
+        ips = [machine.get("ip") for machine in machines if isinstance(machine, dict)]
+        duty = self.machine_duty_uc.officer_ids(ips)
+        info = self.machine_duty_uc.details(ips)
+        focused = (ip or "").strip()
+        history = self.machine_duty_uc.recent(focused) if focused else None
         for machine in machines:
             if not isinstance(machine, dict):
                 continue
@@ -73,6 +75,9 @@ class MachineStatusUseCaseImpl(MachineStatusUseCase):
             for person in people:
                 person["on_duty"] = officer is not None and person.get("id") == officer
             machine["team"] = people
+            machine["duty"] = info.get(machine.get("ip"))
+            if history is not None and machine.get("ip") == focused:
+                machine["duty_log"] = history
         return machines
 
     def reboot(self, session: Session, ip: str):

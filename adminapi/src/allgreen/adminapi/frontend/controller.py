@@ -250,6 +250,14 @@ class Controller:
                                             call={"session": caller.session, "ip": ip, "user_id": user_id},
                                             unbox_call=True)
 
+    async def clear_machine_duty(self, caller: Caller, ip: str):
+        return await self.action_runner.run(self.machine_duty_uc.clear,
+                                            call={"session": caller.session, "ip": ip}, unbox_call=True)
+
+    async def machine_duty_roster(self, caller: Caller):
+        return await self.action_runner.run(self.machine_duty_uc.roster,
+                                            call={"session": caller.session}, unbox_call=True)
+
     async def notify_machine_duty(self, caller: Caller, ip: str, subject: str, message: str):
         return await self.action_runner.run(self.machine_duty_uc.notify,
                                             call={"session": caller.session, "ip": ip, "subject": subject,
