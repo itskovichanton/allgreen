@@ -140,6 +140,16 @@ class UserMachineRolesM(BaseModel):
         primary_key = False
 
 
+class MachineDutyM(BaseModel):
+    ip = CharField(max_length=255, primary_key=True)
+    user_id = IntegerField()
+    assigned_by = IntegerField(null=True)
+    assigned_at = DateTimeField(null=True)
+
+    class Meta:
+        table_name = 'machine_duty'
+
+
 class UserPermissionM(BaseModel):
     permission_id = IntegerField()
     user_id = IntegerField()

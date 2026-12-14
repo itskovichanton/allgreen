@@ -15,6 +15,7 @@ from src.allgreen.adminapi.backend.repo.machine_catalog import MachineCatalogM, 
 from src.allgreen.adminapi.backend.repo.schema import UserMachineRolesM
 from src.allgreen.adminapi.backend.repo.user import DBUserRepo
 from src.allgreen.adminapi.backend.usecase.check_account_permission import CheckAccountPermissionUseCase
+from src.allgreen.adminapi.backend.usecase.machine_duty import MachineDutyUseCase, actor_name
 
 
 class ManageMachinesUseCase(Protocol):
@@ -92,6 +93,7 @@ class ManageMachinesUseCaseImpl(ManageMachinesUseCase):
     check_permissions_uc: CheckAccountPermissionUseCase
     get_user_action: GetUserAction
     user_repo: DBUserRepo
+    machine_duty_uc: MachineDutyUseCase
 
     def list_machines(self, session: Session) -> list:
         self._require(session, USER_PERMISSION_USER_READ, USER_PERMISSION_USER_CU)
@@ -104,9 +106,12 @@ class ManageMachinesUseCaseImpl(ManageMachinesUseCase):
         if not ip:
             raise CoreException(message="ip is required")
         original = _clean(body.get("original_ip")) or ip
+        previous_checks = None
         try:
             with service_database.atomic():
                 current = MachineCatalogM.get_or_none(MachineCatalogM.ip == original)
+                if current is not None:
+                    previous_checks = current.healthcheck_enabled is not False
                 data = {
                     "ip": ip,
                     "name": _clean(body.get("name")) or None,
@@ -135,6 +140,13 @@ class ManageMachinesUseCaseImpl(ManageMachinesUseCase):
             raise CoreException(message="A machine with this IP already exists")
         if ip != original:
             UserMachineRolesM.update(ip=ip).where(UserMachineRolesM.ip == original).execute()
+            self.machine_duty_uc.rename_machine(original, ip)
+        if previous_checks is not None and previous_checks != bool(data["healthcheck_enabled"]):
+            state = "resumed" if data["healthcheck_enabled"] else "stopped"
+            self.machine_duty_uc.tell(
+                ip,
+                f"Health checks on {self.machine_duty_uc.label(ip)} were {state}.\nBy: {actor_name(session)}.",
+            )
         return _card(current)
 
     def delete_machine(self, session: Session, ip: str) -> dict:
@@ -145,6 +157,7 @@ class ManageMachinesUseCaseImpl(ManageMachinesUseCase):
         deleted = MachineCatalogM.delete().where(MachineCatalogM.ip == ip).execute()
         if not deleted:
             raise CoreException(message="Machine was not found")
+        self.machine_duty_uc.clear_machine(ip)
         return {"deleted": True}
 
     def _require(self, session: Session, *permissions: str):

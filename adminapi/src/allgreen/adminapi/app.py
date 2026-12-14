@@ -7,8 +7,10 @@ from src.mybootstrap_pyauth_itskovichanton.backend.auth import Authentificator, 
 from src.mybootstrap_pyauth_itskovichanton.entities import User
 
 from src.allgreen.adminapi.backend.entity.common import (
+    USER_PERMISSION_ASSIGN_MACHINE_DUTY,
     USER_PERMISSION_OPERATE_DEPLOYS,
     USER_PERMISSION_SERVICE_ACTIONS,
+    USER_PERMISSION_TAKE_MACHINE_DUTY,
 )
 from src.allgreen.adminapi.backend.repo.db import DB
 from src.allgreen.adminapi.backend.repo.schema import DictUserPermissionM, UserM, UserPermissionM
@@ -40,7 +42,20 @@ class AdminApiApp(Application):
             secret = self.password_validator.generate_hash(self.auth.password)
             self.auther.register(User(username=self.auth.username, password=secret), idempotent=True)
         self._ensure_greeny()
+        self._ensure_duty_permissions()
         self.server.start()
+
+    def _ensure_duty_permissions(self):
+        admin = UserM.get_or_none((UserM.username == "admin") & UserM.deleted_at.is_null())
+        for name in (USER_PERMISSION_TAKE_MACHINE_DUTY, USER_PERMISSION_ASSIGN_MACHINE_DUTY):
+            perm, _created = DictUserPermissionM.get_or_create(name=name)
+            if admin is None:
+                continue
+            exists = UserPermissionM.select().where(
+                (UserPermissionM.user_id == admin.id) & (UserPermissionM.permission_id == perm.id)
+            ).first()
+            if exists is None:
+                UserPermissionM.insert(user_id=admin.id, permission_id=perm.id).execute()
 
     def _ensure_greeny(self):
         """Строка в списке пользователей и права на стоп/рестарт. Пароль живёт рядом, в карточке его нет."""

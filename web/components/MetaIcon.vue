@@ -1,6 +1,6 @@
 <script setup lang="ts">
 defineProps<{
-    name: 'doc' | 'layers' | 'user' | 'tag' | 'link' | 'calendar' | 'git' | 'hash' | 'clock' | 'bolt' | 'plug' | 'sentry' | 'gear' | 'server' | 'monitor' | 'activity' | 'play' | 'gauge' | 'restart' | 'stop' | 'mail' | 'phone' | 'telegram' | 'box' | 'database' | 'redis' | 'pencil' | 'check' | 'x' | 'trash' | 'user-plus' | 'user-minus' | 'arrow-left' | 'chevron-right' | 'chevron-down'
+    name: 'doc' | 'layers' | 'user' | 'tag' | 'link' | 'calendar' | 'git' | 'hash' | 'clock' | 'bolt' | 'plug' | 'sentry' | 'gear' | 'server' | 'monitor' | 'activity' | 'play' | 'gauge' | 'restart' | 'stop' | 'mail' | 'phone' | 'telegram' | 'box' | 'database' | 'redis' | 'pencil' | 'check' | 'x' | 'trash' | 'user-plus' | 'user-minus' | 'arrow-left' | 'chevron-right' | 'chevron-down' | 'duty'
 }>()
 </script>
 
@@ -163,6 +163,17 @@ defineProps<{
         </template>
         <template v-else-if="name === 'chevron-down'">
             <polyline points="6 9 12 15 18 9"/>
+        </template>
+        <template v-else-if="name === 'duty'">
+            <circle cx="12" cy="12" r="3"/>
+            <line x1="12" y1="2" x2="12" y2="5"/>
+            <line x1="12" y1="19" x2="12" y2="22"/>
+            <line x1="2" y1="12" x2="5" y2="12"/>
+            <line x1="19" y1="12" x2="22" y2="12"/>
+            <line x1="4.9" y1="4.9" x2="7" y2="7"/>
+            <line x1="17" y1="17" x2="19.1" y2="19.1"/>
+            <line x1="17" y1="7" x2="19.1" y2="4.9"/>
+            <line x1="4.9" y1="19.1" x2="7" y2="17"/>
         </template>
     </svg>
 </template>

@@ -1,5 +1,5 @@
 import uvicorn
-from fastapi import FastAPI
+from fastapi import Body, FastAPI
 from src.allgreen.infra_middleware import HTTP_LOG_EXCLUSIONS, InfraFastAPISupport
 from src.mybootstrap_core_itskovichanton.logger import LoggerService
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
@@ -42,3 +42,7 @@ class Server:
         @self.fast_api.post("/telegram/post")
         async def post_telegram(request: Request, alert: Alert, platforms: list[Platform] = None):
             return self.presenter.present(await self.controller.post(alert, platforms))
+
+        @self.fast_api.post("/telegram/dm")
+        async def telegram_dm(body: dict = Body(...)):
+            return self.presenter.present(await self.controller.dm(body.get("chat_id"), body.get("text") or ""))

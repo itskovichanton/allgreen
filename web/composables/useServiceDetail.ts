@@ -579,10 +579,15 @@ export function useServiceDetail(serviceName: Ref<string>, machine: Ref<string>)
             showServerError('Missing OS unit')
             return
         }
+        const machineIp = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(current.machine) ? current.machine : ''
         const response = await fetchAdmin('/service/healthcheck', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ service: unit, enabled }),
+            body: JSON.stringify({
+                service: unit,
+                enabled,
+                machine_ips: machineIp ? [machineIp] : [],
+            }),
         })
         await readJson(response)
         const next = { ...current, healthcheckEnabled: enabled }

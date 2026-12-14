@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { barWidth, cpuStateLabel, formatBytes, formatCpu, formatKb, formatLoad, formatUptime, rememberMachine, usedPercent, type MachineCard, type MachineVolume } from '~/composables/useMachines'
+import { barWidth, cpuStateLabel, formatBytes, formatCpu, formatKb, formatLoad, formatUptime, rememberMachine, usedPercent, type MachineCard, type MachinePerson, type MachineVolume } from '~/composables/useMachines'
 
 const route = useRoute()
 const router = useRouter()
-const { can } = useAccess()
+const { fetchAdmin } = useAdminApi()
+const { can, accountId } = useAccess()
 const { machines, loadMachines, reboot, saveMachine, showRequestFailed } = useMachines()
 
 const FLAG_SRC: Record<string, string> = {
@@ -21,12 +22,15 @@ const machine = ref<MachineCard | null>(machineFromCache(decodeURIComponent(Stri
 const isLoading = ref(!machine.value)
 const hasLoadError = ref(false)
 const rebooting = ref(false)
+const dutyBusy = ref(false)
+const dutyTarget = ref<MachinePerson | null>(null)
 const actionNote = ref('')
 const teamEditing = ref(false)
 const editing = ref(false)
 const saving = ref(false)
 const processesOpen = ref(false)
 const memoryOpen = ref(false)
+const networkOpen = ref(false)
 const togglingChecks = ref(false)
 const draftChecks = ref(true)
 const draftIp = ref('')
@@ -113,6 +117,79 @@ async function load() {
 function closeDialog() {
     if (dialog.value?.busy) return
     dialog.value = null
+}
+
+function isMe(member: MachinePerson) {
+    return accountId.value != null && member.id === accountId.value
+}
+
+function dutyPressable(member: MachinePerson) {
+    if (member.on_duty || member.id == null || !member.can_take_duty) return false
+    if (can('assign_machine_duty')) return true
+    return can('take_machine_duty') && isMe(member)
+}
+
+function askDuty(member: MachinePerson) {
+    const current = machine.value
+    if (!current || dutyBusy.value || !dutyPressable(member)) return
+    dutyTarget.value = member
+    const label = current.name || current.ip
+    const who = member.name || member.username || 'this person'
+    const previous = current.team.find((item) => item.on_duty)
+    const previousName = previous ? (previous.name || previous.username) : ''
+    const body = isMe(member)
+        ? (previousName
+            ? `You will take duty on ${label}. ${previousName} is on duty now.`
+            : `You will take duty on ${label}. Nobody is on duty now.`)
+        : (previousName
+            ? `${who} will take duty on ${label}. ${previousName} is on duty now.`
+            : `${who} will take duty on ${label}.`)
+    dialog.value = {
+        title: isMe(member) ? 'Take duty?' : `Assign duty to ${who}?`,
+        body,
+        confirmLabel: isMe(member) ? 'Take duty' : 'Assign',
+        danger: false,
+        busy: false,
+        onConfirm: confirmDuty,
+    }
+}
+
+async function confirmDuty() {
+    const current = machine.value
+    const target = dutyTarget.value
+    const pending = dialog.value
+    if (!current || !target || target.id == null || !pending || dutyBusy.value) return
+    pending.busy = true
+    dutyBusy.value = true
+    actionNote.value = ''
+    try {
+        const response = await fetchAdmin('/machine/duty', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ip: current.ip, user_id: target.id }),
+        })
+        const json = await response.json().catch(() => ({}))
+        if (!response.ok || json?.error) {
+            throw new Error(json?.error?.message || `Error ${response.status}`)
+        }
+        const who = target.name || target.username || 'This person'
+        const result = json?.result ?? {}
+        actionNote.value = result.already
+            ? `${who} is already on duty.`
+            : result.notified
+                ? `${who} is on duty. A Telegram message was sent.`
+                : `${who} is on duty. No Telegram message was sent.`
+        dialog.value = null
+        dutyTarget.value = null
+        await load()
+    } catch (error) {
+        dialog.value = null
+        const message = error instanceof Error ? error.message : ''
+        if (message) actionNote.value = message
+        else showRequestFailed('Could not assign duty', error)
+    } finally {
+        dutyBusy.value = false
+    }
 }
 
 function askReboot() {
@@ -287,6 +364,7 @@ watch(ip, () => {
     editing.value = false
     processesOpen.value = false
     memoryOpen.value = false
+    networkOpen.value = false
     dialog.value = null
     const known = machineFromCache(ip.value)
     machine.value = known
@@ -488,12 +566,16 @@ onBeforeUnmount(() => {
                     </tbody>
                 </table>
 
-                <h2>Network</h2>
-                <p class="note net-line">
+                <button type="button" class="fold" :aria-expanded="networkOpen" @click="networkOpen = !networkOpen">
+                    <MetaIcon :name="networkOpen ? 'chevron-down' : 'chevron-right'" />
+                    Network
+                    <span class="fold-count">{{ machine.connections?.length ?? 0 }}</span>
+                </button>
+                <p v-if="networkOpen" class="note net-line">
                     Since boot · {{ formatBytes(machine.network?.rx_bytes ?? null) }} in · {{ formatBytes(machine.network?.tx_bytes ?? null) }} out
                 </p>
-                <p v-if="!(machine.connections?.length)" class="note">The agent did not report open connections.</p>
-                <table v-else class="procs">
+                <p v-if="networkOpen && !(machine.connections?.length)" class="note">The agent did not report open connections.</p>
+                <table v-else-if="networkOpen" class="procs">
                     <thead>
                         <tr>
                             <th>Process</th>
@@ -575,6 +657,25 @@ onBeforeUnmount(() => {
                 <template v-else>
                     <p v-if="!machine.team.length" class="note">No one is assigned to this machine.</p>
                     <article v-for="member in machine.team" :key="`${member.id}-${member.username}`" class="member">
+                        <button
+                            v-if="dutyPressable(member)"
+                            type="button"
+                            class="duty"
+                            :class="{ 'duty--on': member.on_duty }"
+                            :title="isMe(member) ? 'Take duty' : 'Assign duty'"
+                            :aria-label="isMe(member) ? 'Take duty' : `Assign duty to ${member.name || member.username}`"
+                            @click="askDuty(member)"
+                        >
+                            <MetaIcon name="duty" />
+                        </button>
+                        <span
+                            v-else-if="member.on_duty"
+                            class="duty duty--on duty--static"
+                            title="On duty"
+                            aria-label="On duty"
+                        >
+                            <MetaIcon name="duty" />
+                        </span>
                         <div class="member-head">
                             <UserAvatar v-if="member.id != null" :user-id="member.id" :has-avatar="member.has_avatar" />
                             <div>
@@ -582,7 +683,10 @@ onBeforeUnmount(() => {
                                 <p v-if="member.username" class="member-line">{{ member.username }}</p>
                             </div>
                         </div>
-                        <p v-if="member.role" class="member-line">role: {{ member.role }}</p>
+                        <p v-if="member.role" class="member-line">
+                            <MetaIcon name="user" />
+                            {{ member.role }}
+                        </p>
                         <p v-if="member.email" class="member-line">
                             <MetaIcon name="mail" />
                             <a :href="`mailto:${member.email}`">{{ member.email }}</a>
@@ -1019,14 +1123,44 @@ dd {
     display: flex;
     align-items: center;
     gap: 0.65rem;
+    padding-right: 1.8rem;
 }
 
 .member {
+    position: relative;
     margin-top: 0.7rem;
     padding: 0.8rem 0.85rem;
     border: 1px solid rgba(0, 0, 0, 0.12);
     border-radius: 12px;
     background: #fff;
+}
+
+.duty {
+    position: absolute;
+    top: 0.55rem;
+    right: 0.55rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.7rem;
+    height: 1.7rem;
+    padding: 0;
+    color: #9aa0a6;
+    background: #fff;
+    border: 1px solid rgba(0, 0, 0, 0.16);
+    border-radius: 999px;
+    cursor: pointer;
+}
+
+.duty--on {
+    color: #c4840a;
+    background: #fff6df;
+    border-color: #e0b15a;
+    box-shadow: 0 0 0 3px rgba(224, 177, 90, 0.45);
+}
+
+.duty--static {
+    cursor: default;
 }
 
 .member-name {

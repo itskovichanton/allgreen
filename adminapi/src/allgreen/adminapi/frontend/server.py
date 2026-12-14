@@ -329,6 +329,18 @@ class Server:
             return self.presenter.present(
                 await self.controller.reboot_machine(self.caller(request), body.get("ip")))
 
+        @self.fast_api.post("/machine/duty")
+        async def assign_machine_duty(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.assign_machine_duty(
+                    self.caller(request), body.get("ip"), body.get("user_id")))
+
+        @self.fast_api.post("/machine/duty/notify")
+        async def notify_machine_duty(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.notify_machine_duty(
+                    self.caller(request), body.get("ip"), body.get("subject"), body.get("message")))
+
         @self.fast_api.post("/telegram/verify")
         async def telegram_verify(request: Request, body: dict = Body(...)):
             return self.presenter.present(await self.controller.telegram_verify(

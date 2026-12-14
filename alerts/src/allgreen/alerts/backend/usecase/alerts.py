@@ -29,6 +29,9 @@ class Alerts(Protocol):
     async def post(self, a: Alert, platforms: list[Platform] = None):
         ...
 
+    async def dm(self, chat_id: int, text: str):
+        ...
+
 
 @bean
 class AlertsImpl(Alerts):
@@ -52,3 +55,14 @@ class AlertsImpl(Alerts):
         #     recipients = [f"@{x}" for x in a.recipients]
         #     msg += "\n\nTo:\n" + '\n'.join(recipients)
         await self.tg.send_msg(text=msg, thread=a.thread, key=a.key, ttl_sec=a.ttl_sec)
+
+    async def dm(self, chat_id: int, text: str):
+        text = (text or "").strip()
+        if not chat_id or not text:
+            return {"ok": False}
+        try:
+            chat = int(chat_id)
+        except (TypeError, ValueError):
+            return {"ok": False}
+        sent = await self.tg.send_dm(chat, text[:3500])
+        return {"ok": sent is not None}

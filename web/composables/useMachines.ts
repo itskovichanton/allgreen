@@ -49,6 +49,8 @@ export type MachinePerson = {
     telegram_username: string
     role: string
     has_avatar: boolean
+    can_take_duty: boolean
+    on_duty: boolean
 }
 
 export type MachineCard = {
@@ -107,6 +109,8 @@ function person(raw: unknown): MachinePerson {
         telegram_username: asText(row.telegram_username),
         role: asText(row.role),
         has_avatar: row.has_avatar === true,
+        can_take_duty: row.can_take_duty === true,
+        on_duty: row.on_duty === true,
     }
 }
 

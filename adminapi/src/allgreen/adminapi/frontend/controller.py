@@ -9,6 +9,7 @@ from src.allgreen.adminapi.backend.usecase.get_commons import GetCommonsUseCase
 from src.allgreen.adminapi.backend.usecase.get_machine_team import GetMachineTeamUseCase
 from src.allgreen.adminapi.backend.usecase.get_service_team import GetServiceTeamUseCase
 from src.allgreen.adminapi.backend.usecase.get_user import GetUserUseCase
+from src.allgreen.adminapi.backend.usecase.machine_duty import MachineDutyUseCase
 from src.allgreen.adminapi.backend.usecase.machine_status import MachineStatusUseCase
 from src.allgreen.adminapi.backend.usecase.manage_machines import ManageMachinesUseCase
 from src.allgreen.adminapi.backend.usecase.manage_users import ManageUsersUseCase
@@ -40,6 +41,7 @@ class Controller:
     manage_users_uc: ManageUsersUseCase
     manage_machines_uc: ManageMachinesUseCase
     machine_status_uc: MachineStatusUseCase
+    machine_duty_uc: MachineDutyUseCase
     system_settings_uc: SystemSettingsUseCase
     service_health_settings_uc: ServiceHealthSettingsUseCase
     update_service_uc: UpdateServiceUseCase
@@ -161,7 +163,12 @@ class Controller:
         body = body or {}
         return await self.action_runner.run(
             self.service_health_settings_uc.set_enabled,
-            call={"session": caller.session, "service": body.get("service"), "enabled": body.get("enabled") is not False},
+            call={
+                "session": caller.session,
+                "service": body.get("service"),
+                "enabled": body.get("enabled") is not False,
+                "machine_ips": body.get("machine_ips"),
+            },
             unbox_call=True,
         )
 
@@ -237,6 +244,17 @@ class Controller:
     async def reboot_machine(self, caller: Caller, ip: str):
         return await self.action_runner.run(self.machine_status_uc.reboot,
                                             call={"session": caller.session, "ip": ip}, unbox_call=True)
+
+    async def assign_machine_duty(self, caller: Caller, ip: str, user_id: int):
+        return await self.action_runner.run(self.machine_duty_uc.assign,
+                                            call={"session": caller.session, "ip": ip, "user_id": user_id},
+                                            unbox_call=True)
+
+    async def notify_machine_duty(self, caller: Caller, ip: str, subject: str, message: str):
+        return await self.action_runner.run(self.machine_duty_uc.notify,
+                                            call={"session": caller.session, "ip": ip, "subject": subject,
+                                                  "message": message},
+                                            unbox_call=True)
 
     async def telegram_verify(self, caller: Caller, telegram_username: str, chat_id: int):
         return await self.action_runner.run(

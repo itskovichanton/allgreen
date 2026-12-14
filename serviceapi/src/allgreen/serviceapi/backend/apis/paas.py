@@ -42,6 +42,9 @@ class PaaS(Protocol):
     def get_machine_team(self, ip: str) -> list[User]:
         ...
 
+    def notify_machine_duty(self, ip: str, subject: str, message: str):
+        ...
+
     def login(self, username, pin):
         ...
 
@@ -72,6 +75,14 @@ class PaaSImpl(PaaS):
     def get_machine_team(self, ip: str) -> list[User]:
         return parse_response(self._session.get(timeout=20, url=f"{self.config.url}/machine/team", params={"ip": ip}),
                               cl=list[User])
+
+    def notify_machine_duty(self, ip: str, subject: str, message: str):
+        response = self._session.post(
+            timeout=20,
+            url=f"{self.config.url}/machine/duty/notify",
+            json={"ip": ip, "subject": subject or "", "message": message or ""},
+        )
+        response.raise_for_status()
 
     def login(self, username, pin):
         return parse_response(self._session.post(timeout=20, url=f"{self.config.url}/login/pin",

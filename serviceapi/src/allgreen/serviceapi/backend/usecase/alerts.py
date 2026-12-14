@@ -1,6 +1,7 @@
 import datetime
 import json
 
+from src.mybootstrap_core_itskovichanton.logger import LoggerService
 from src.mybootstrap_core_itskovichanton.redis_service import RedisService
 from src.mybootstrap_core_itskovichanton.utils import trim_string, md5
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
@@ -134,6 +135,7 @@ class Alerts:
     paas_api: PaaS
     list_deploys_uc: ListDeploysUseCase
     rds: RedisService
+    logger_service: LoggerService
 
     def send_to_machine_team(self, subject, ip, message, thread=None, level=0):
         self.alerts.send(Alert(subject=subject,
@@ -144,6 +146,15 @@ class Alerts:
                                message=message,
                                recipients=_get_recipients(self.paas_api.get_machine_team(ip) or _default_recipients)),
                          )
+        self._tell_duty(ip, subject, message)
+
+    def _tell_duty(self, ip, subject, message):
+        if not ip:
+            return
+        try:
+            self.paas_api.notify_machine_duty(ip, subject, message)
+        except Exception:
+            self._logger.exception("duty message for %s was not delivered", ip)
 
     def send_to_deploy_team(self, subject, deploy: Deploy, message, level=1):
         key = f"deploy-healthcheck:{deploy.machine.ip}:{deploy.systemd_name}:{md5(message)}"
@@ -151,15 +162,19 @@ class Alerts:
             return
         teammates = self.paas_api.get_service_team(deploy.name) or _default_recipients
         machine_title = _get_machine_title(deploy.machine) if deploy.machine else ""
-        self.alerts.send(Alert(subject=f"{subject} ({deploy.systemd_name})",
+        subject_line = f"{subject} ({deploy.systemd_name})"
+        report = f"Report:\n{trim_string(message, limit=2000)}\n{machine_title}".strip()
+        self.alerts.send(Alert(subject=subject_line,
                                ttl_sec=60,
                                key=key,
                                level=level,
-                               message=f"Report:\n{trim_string(message, limit=2000)}\n{machine_title}".strip(),
+                               message=report,
                                thread=deploy.machine.category,
                                recipients=_get_recipients(teammates)),
                          )
         self._last_pushed_keys.set(key, datetime.datetime.now().isoformat())
+        if deploy.machine and deploy.machine.ip:
+            self._tell_duty(deploy.machine.ip, subject_line, report)
 
     def _can_push(self, key: str) -> bool:
         last = self._last_pushed_keys.get(key)
@@ -260,6 +275,7 @@ class Alerts:
         # )
 
     def init(self, **kwargs):
+        self._logger = self.logger_service.get_file_logger("alerts")
         self._last_times = {}
         self._last_pushed_keys = self.rds.make_map(
             value_class=str, hname="alert_last_pushed", deserializer=lambda _vc, value: value,

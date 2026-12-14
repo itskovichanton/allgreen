@@ -32,6 +32,7 @@ from src.allgreen.adminapi.backend.repo.schema import (
 )
 from src.allgreen.adminapi.backend.repo.user import DBUserRepo
 from src.allgreen.adminapi.backend.usecase.check_account_permission import CheckAccountPermissionUseCase
+from src.allgreen.adminapi.backend.usecase.machine_duty import MachineDutyUseCase
 
 
 class ManageUsersUseCase(Protocol):
@@ -130,6 +131,7 @@ class ManageUsersUseCaseImpl(ManageUsersUseCase):
     get_user_action: GetUserAction
     user_repo: DBUserRepo
     storage: ObjectStorage
+    machine_duty_uc: MachineDutyUseCase
 
     def me(self, session: Session) -> dict:
         session = self.get_user_action.run(session)
@@ -220,6 +222,7 @@ class ManageUsersUseCaseImpl(ManageUsersUseCase):
             raise CoreException(message="The admin account cannot be deleted")
         row.deleted_at = datetime.now(timezone.utc).replace(tzinfo=None)
         row.save()
+        self.machine_duty_uc.clear_user(row.id)
         return {"id": row.id}
 
     def set_avatar(self, session: Session, user_id: int, data: bytes) -> dict:
@@ -388,6 +391,7 @@ class ManageUsersUseCaseImpl(ManageUsersUseCase):
                 machine_rows.append({"user_id": user_id, "ip": ip, "user_role": role})
         if machine_rows:
             UserMachineRolesM.insert_many(machine_rows).execute()
+        self.machine_duty_uc.keep_user_machines(user_id, [item["ip"] for item in machine_rows])
 
     def _permission_names(self, user_id) -> list:
         if not isinstance(user_id, int):

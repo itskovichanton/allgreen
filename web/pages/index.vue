@@ -308,16 +308,20 @@ async function saveLimits(reset: boolean) {
     limitsError.value = ''
     limitsNote.value = ''
     try {
+        const machineIps = [...new Set(projects.value.flatMap((item) => (
+            item.service === limitsService.value && item.machine_ip ? [item.machine_ip] : []
+        )))]
         const response = await fetchAdmin(`/settings/service/${encodeURIComponent(limitsService.value)}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(reset
-                ? { reset: true }
+                ? { reset: true, machine_ips: machineIps }
                 : {
                     server_response_max_time_sec: Number(serviceResponseSec.value),
                     external_urls_response_max_time_sec: Number(outboundSec.value),
                     port_max_latency_seconds: Number(portSec.value),
                     checklist_late_tolerance_min: Number(lateMin.value),
+                    machine_ips: machineIps,
                 }),
         })
         const json = await response.json().catch(() => ({}))

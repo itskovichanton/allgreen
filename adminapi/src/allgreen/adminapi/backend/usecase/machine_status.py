@@ -9,6 +9,7 @@ from src.allgreen.adminapi.backend.apis.service_api import ServiceApi
 from src.allgreen.adminapi.backend.entity.common import USER_PERMISSION_MACHINE_OPERATOR
 from src.allgreen.adminapi.backend.repo.machine import MachineRepo
 from src.allgreen.adminapi.backend.usecase.check_account_permission import CheckAccountPermissionUseCase
+from src.allgreen.adminapi.backend.usecase.machine_duty import MachineDutyUseCase, actor_name
 
 
 class MachineStatusUseCase(Protocol):
@@ -42,6 +43,8 @@ def _person(row) -> dict:
         "telegram_username": _text(row, "telegram_username"),
         "role": _text(row, "user_role"),
         "has_avatar": _flag(row, "has_avatar"),
+        "can_take_duty": _flag(row, "can_take_duty"),
+        "on_duty": False,
     }
 
 
@@ -51,17 +54,25 @@ class MachineStatusUseCaseImpl(MachineStatusUseCase):
     get_user_action: GetUserAction
     service_api: ServiceApi
     machine_repo: MachineRepo
+    machine_duty_uc: MachineDutyUseCase
 
     def overview(self, session: Session, ip: str = None) -> list:
         self.get_user_action.run(session)
         machines = self.service_api.machine_status(ip or None)
         if not isinstance(machines, list):
             return []
+        duty = self.machine_duty_uc.officer_ids([
+            machine.get("ip") for machine in machines if isinstance(machine, dict)
+        ])
         for machine in machines:
             if not isinstance(machine, dict):
                 continue
             team = self.machine_repo.get_team(machine.get("ip")) or []
-            machine["team"] = [_person(row) for row in team]
+            officer = duty.get(machine.get("ip"))
+            people = [_person(row) for row in team]
+            for person in people:
+                person["on_duty"] = officer is not None and person.get("id") == officer
+            machine["team"] = people
         return machines
 
     def reboot(self, session: Session, ip: str):
@@ -69,4 +80,9 @@ class MachineStatusUseCaseImpl(MachineStatusUseCase):
         self.check_permissions_uc.check_permission(session, USER_PERMISSION_MACHINE_OPERATOR)
         if not ip:
             raise CoreException(message="Machine address is required")
-        return self.service_api.reboot_machine(ip)
+        result = self.service_api.reboot_machine(ip)
+        self.machine_duty_uc.tell(
+            ip,
+            f"{self.machine_duty_uc.label(ip)} is rebooting.\nBy: {actor_name(session)}.",
+        )
+        return result

@@ -30,6 +30,8 @@ const PERMISSIONS: { name: string; label: string }[] = [
     { name: 'edit_service_teams', label: 'Edit service teams' },
     { name: 'avatar_set_others', label: 'Set avatars for other users' },
     { name: 'machine_operator', label: 'Reboot machines' },
+    { name: 'take_machine_duty', label: 'Take machine duty' },
+    { name: 'assign_machine_duty', label: 'Assign machine duty to others' },
 ]
 
 const { fetchAdmin } = useAdminApi()

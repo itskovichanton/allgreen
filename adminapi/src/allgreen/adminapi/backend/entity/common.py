@@ -19,6 +19,8 @@ USER_PERMISSION_EDIT_SERVICE_TEAMS = "edit_service_teams"
 USER_PERMISSION_AVATAR_SET_OTHERS = "avatar_set_others"
 USER_PERMISSION_MACHINE_OPERATOR = "machine_operator"
 USER_PERMISSION_EDIT_LINK_NODES = "edit_link_nodes"
+USER_PERMISSION_TAKE_MACHINE_DUTY = "take_machine_duty"
+USER_PERMISSION_ASSIGN_MACHINE_DUTY = "assign_machine_duty"
 
 # The services and links pages are in the nav for every signed-in account.
 # read_deploys and read_service were only ever granted to admin, so a normal
@@ -62,6 +64,8 @@ MANAGED_USER_PERMISSIONS = (
     USER_PERMISSION_AVATAR_SET_OTHERS,
     USER_PERMISSION_MACHINE_OPERATOR,
     USER_PERMISSION_EDIT_LINK_NODES,
+    USER_PERMISSION_TAKE_MACHINE_DUTY,
+    USER_PERMISSION_ASSIGN_MACHINE_DUTY,
 )
 
 
