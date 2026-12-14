@@ -150,6 +150,16 @@ class MachineDutyM(BaseModel):
         table_name = 'machine_duty'
 
 
+class ServiceDutyM(BaseModel):
+    service_id = BigIntegerField(primary_key=True)
+    user_id = IntegerField()
+    assigned_by = IntegerField(null=True)
+    assigned_at = DateTimeField(null=True)
+
+    class Meta:
+        table_name = 'service_duty'
+
+
 class MachineDutyLogM(BaseModel):
     id = AutoField()
     ip = CharField(max_length=255, index=True)

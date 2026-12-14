@@ -16,6 +16,7 @@ from src.allgreen.adminapi.backend.repo.machine_catalog import MachineCatalogM
 from src.allgreen.adminapi.backend.repo.schema import CategoryM, ServiceGroupM, ServiceM, UserServiceRolesM, database
 from src.allgreen.adminapi.backend.repo.service import ServiceRepo
 from src.allgreen.adminapi.backend.usecase.check_account_permission import CheckAccountPermissionUseCase
+from src.allgreen.adminapi.backend.usecase.service_duty import ServiceDutyUseCase
 
 _TITLE_MAX = 200
 _DESCRIPTION_MAX = 2000
@@ -77,6 +78,7 @@ class UpdateServiceUseCaseImpl(UpdateServiceUseCase):
     get_user_action: GetUserAction
     service_repo: ServiceRepo
     service_api: ServiceApi
+    service_duty_uc: ServiceDutyUseCase
 
     def update(self, session: Session, body: dict) -> Service:
         session = self.get_user_action.run(session)
@@ -144,6 +146,7 @@ class UpdateServiceUseCaseImpl(UpdateServiceUseCase):
                       .exists())
             if not exists:
                 UserServiceRolesM.create(service_id=created.id, user_id=user_id, user_role="admin")
+        self.service_duty_uc.ensure_singleton(created.id)
 
     def _category_from_deploy(self, name: str) -> str:
         try:

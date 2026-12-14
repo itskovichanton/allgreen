@@ -32,6 +32,8 @@ const PERMISSIONS: { name: string; label: string }[] = [
     { name: 'machine_operator', label: 'Reboot machines' },
     { name: 'take_machine_duty', label: 'Take machine duty' },
     { name: 'assign_machine_duty', label: 'Assign machine duty to others' },
+    { name: 'take_service_duty', label: 'Take service duty' },
+    { name: 'assign_service_duty', label: 'Assign service duty to others' },
 ]
 
 const { fetchAdmin } = useAdminApi()

@@ -232,8 +232,33 @@ class Alerts:
                                recipients=_get_recipients(teammates)),
                          )
         self._last_pushed_keys.set(key, datetime.datetime.now().isoformat())
-        if deploy.machine and deploy.machine.ip:
-            self._tell_duty(deploy.machine.ip, subject_line, report)
+        self._tell_service(deploy, subject_line, report)
+
+    def _tell_service(self, deploy: Deploy, subject, message):
+        name = ""
+        try:
+            name = deploy.get_name()
+        except Exception:
+            name = getattr(deploy, "name", "") or ""
+        machine = getattr(deploy, "machine", None)
+        ip = getattr(machine, "ip", "") if machine is not None else ""
+        try:
+            self.paas_api.notify_service_duty(name, subject, message, [ip] if ip else [])
+        except Exception:
+            self._logger.exception("service duty message for %s was not delivered", name)
+
+    def _notify_deploy_duty(self, deploy: Deploy, subject, message):
+        machine = getattr(deploy, "machine", None)
+        ip = getattr(machine, "ip", "") if machine is not None else ""
+        unit = getattr(deploy, "systemd_name", "") or ""
+        key = f"deploy-duty:{ip}:{unit}:{md5(message)}"
+        if not self._can_push(key):
+            return
+        subject_line = f"{subject} ({unit})" if unit else subject
+        machine_title = _get_machine_title(machine) if machine else ""
+        report = f"Report:\n{trim_string(message, limit=2000)}\n{machine_title}".strip()
+        self._tell_service(deploy, subject_line, report)
+        self._last_pushed_keys.set(key, datetime.datetime.now().isoformat())
 
     def _can_push(self, key: str) -> bool:
         last = self._last_pushed_keys.get(key)
@@ -290,16 +315,14 @@ class Alerts:
             self._tell_duty(machine.ip, subject, message)
 
     def _on_deploy_healthcheck_warning(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
-        if not self.enabled:
+        subject = f"Deploy '{deploy.get_name()}' reported a warning"
+        message = _get_deploy_healthcheck_warning(healthcheck_result)
+        if self.enabled:
+            self.send_to_deploy_team(subject=subject, message=message, deploy=deploy, level=1)
             return
-        self.send_to_deploy_team(subject=f"Deploy '{deploy.get_name()}' reported a warning",
-                                 message=_get_deploy_healthcheck_warning(healthcheck_result),
-                                 deploy=deploy,
-                                 level=1)
+        self._notify_deploy_duty(deploy, subject, message)
 
     def _on_deploy_error_received(self, sender, data, project: HealthcheckResult):
-        if not self.enabled:
-            return
         try:
             q = _sql_query(data.get("message"))
         except Exception:
@@ -320,10 +343,12 @@ class Alerts:
         deploy = self.list_deploys_uc.find_by_unit(sender["systemd-unit"], sender["machine-ip"], light=True)
         deploy.name = sender['app-name']
         deploy.prepare()
-        self.send_to_deploy_team(
-            subject=f"Deploy {deploy.get_name()} sent a report", deploy=deploy, message=_get_error_details(data),
-            level=1,
-        )
+        subject = f"Deploy {deploy.get_name()} sent a report"
+        message = _get_error_details(data)
+        if self.enabled:
+            self.send_to_deploy_team(subject=subject, deploy=deploy, message=message, level=1)
+            return
+        self._notify_deploy_duty(deploy, subject, message)
 
     def _on_sentry_event_received(self, data):
         print(data)

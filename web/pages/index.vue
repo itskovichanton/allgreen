@@ -35,6 +35,7 @@ const {
 
 const selectedProjectId = ref<ProjectId | null>(null)
 const dutyByIp = ref<Record<string, string>>({})
+const dutyByService = ref<Record<string, string>>({})
 
 /** Search string (user input) */
 const searchQuery = ref('')
@@ -384,20 +385,38 @@ watch(selectedProjectId, (id) => {
 
 async function loadDutyRoster() {
     try {
-        const response = await fetchAdmin('/machine/duty/roster')
-        const json = await response.json().catch(() => ({}))
-        const rows = json?.result
-        const next: Record<string, string> = {}
-        if (Array.isArray(rows)) {
-            for (const row of rows) {
+        const [machines, services] = await Promise.all([
+            fetchAdmin('/machine/duty/roster'),
+            fetchAdmin('/service/duty/roster'),
+        ])
+        const machineJson = await machines.json().catch(() => ({}))
+        const serviceJson = await services.json().catch(() => ({}))
+        const machineRows = machineJson?.result
+        const nextMachines: Record<string, string> = {}
+        if (Array.isArray(machineRows)) {
+            for (const row of machineRows) {
                 const ip = typeof row?.ip === 'string' ? row.ip : ''
                 const name = typeof row?.name === 'string' ? row.name.trim() : ''
-                if (ip && name) next[ip] = name
+                if (ip && name) nextMachines[ip] = name
             }
         }
-        dutyByIp.value = next
+        const serviceRows = serviceJson?.result
+        const nextServices: Record<string, string> = {}
+        if (Array.isArray(serviceRows)) {
+            for (const row of serviceRows) {
+                const name = typeof row?.name === 'string' ? row.name.trim() : ''
+                const keys = [row?.service, row?.deploy_name]
+                if (!name) continue
+                for (const key of keys) {
+                    if (typeof key === 'string' && key.trim()) nextServices[key.trim().toLowerCase()] = name
+                }
+            }
+        }
+        dutyByIp.value = nextMachines
+        dutyByService.value = nextServices
     } catch {
         dutyByIp.value = {}
+        dutyByService.value = {}
     }
 }
 
@@ -422,6 +441,7 @@ watch(
                 dutyTimer = undefined
             }
             dutyByIp.value = {}
+            dutyByService.value = {}
             if (cleanupPull) {
                 cleanupPull()
                 cleanupPull = undefined
@@ -556,6 +576,7 @@ onUnmounted(() => {
                 :projects="filteredProjects"
                 :updated-ids="updatedIds"
                 :duty-by-ip="dutyByIp"
+                :duty-by-service="dutyByService"
                 @select="onSelectProject"
             />
             </main>

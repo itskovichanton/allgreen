@@ -18,6 +18,8 @@ const EVERY_UI_PERMISSION = [
     'machine_operator',
     'take_machine_duty',
     'assign_machine_duty',
+    'take_service_duty',
+    'assign_service_duty',
 ]
 
 export function useAccess() {

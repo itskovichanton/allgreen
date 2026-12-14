@@ -2,11 +2,12 @@ PYTHON ?= /Library/Frameworks/Python.framework/Versions/3.12/bin/python3
 FW ?= /Library/Frameworks/Python.framework/Versions/3.12/lib/python3.12/site-packages/src
 PACKAGES := mybootstrap_core_itskovichanton mybootstrap_ioc_itskovichanton mybootstrap_mvc_itskovichanton mybootstrap_mvc_fastapi_itskovichanton mybootstrap_pyauth_itskovichanton
 
-.PHONY: help config framework sdk-wheel images up down logs ps dev dev-db web test test-unit test-integration test-ui
+.PHONY: help config framework sdk-wheel images up down logs ps dev dev-stop dev-db web test test-unit test-integration test-ui
 
 help:
 	@echo "make config             write local config.yml files (localhost, demo password allgreen)"
 	@echo "make dev                infra in Docker; serviceapi, adminapi, alerts, and Nuxt on this Mac"
+	@echo "make dev-stop           stop that dev stack; database volumes stay"
 	@echo "make dev-db             start Postgres, Redis, and GlitchTip"
 	@echo "make web                Nuxt dev server on :3000"
 	@echo "make images             build Docker images (needs the framework checkout and ../allgreen-sdk)"
@@ -97,6 +98,9 @@ ps:
 
 dev:
 	SDK="$(SDK)" PYTHON="$(PYTHON)" zsh deploy/dev.sh
+
+dev-stop:
+	zsh deploy/dev-stop.sh
 
 dev-db:
 	docker compose up -d postgres redis migrate glitchtip-db glitchtip

@@ -396,20 +396,19 @@ class CheckListAppBackendUseCase:
                     if status not in ("error", "overdue"):
                         continue
                     ips = self.machines_for_service(service)
-                    if not ips:
+                    if not service and not ips:
                         continue
                     name = str(step.get("name") or "step")
                     key = f"{service}|{card.get('id')}|{name}|{status}"
                     current.add(key)
                     if key not in seen:
-                        fresh.append((ips, f"Checklist '{title}' on {label}: '{name}' is {status}."))
+                        fresh.append((service, ips, f"Checklist '{title}' on {label}: '{name}' is {status}."))
         self._checklist_told = current
-        for ips, text in fresh[:8]:
-            for ip in ips:
-                try:
-                    self.paas_admin.notify_machine_duty(ip, "Checklist", text)
-                except Exception:
-                    pass
+        for service, ips, text in fresh[:8]:
+            try:
+                self.paas_admin.notify_service_duty(service, "Checklist", text, ips)
+            except Exception:
+                pass
 
     def _on_sentry_event(self, data):
         parsed = _sentry_notice(data)
@@ -423,15 +422,14 @@ class CheckListAppBackendUseCase:
         if last is not None and (now - last).total_seconds() < 300:
             return
         ips = self.machines_for_service(project)
-        if not ips:
+        if not project and not ips:
             return
         told[key] = now
         self._sentry_told = told
-        for ip in ips:
-            try:
-                self.paas_admin.notify_machine_duty(ip, f"Sentry: {project}", text)
-            except Exception:
-                pass
+        try:
+            self.paas_admin.notify_service_duty(project, f"Sentry: {project}", text, ips)
+        except Exception:
+            pass
 
     def _on_new_error(self, item: Item):
         """A new error card was stored. Notification stays in the list itself."""

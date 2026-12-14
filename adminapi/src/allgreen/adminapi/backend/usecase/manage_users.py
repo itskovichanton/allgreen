@@ -18,6 +18,7 @@ from src.allgreen.adminapi.backend.entity.common import (
     USER_PERMISSION_SERVICE_ACTIONS,
     USER_PERMISSION_EDIT_SERVICE_TEAMS,
     USER_PERMISSION_TAKE_MACHINE_DUTY,
+    USER_PERMISSION_TAKE_SERVICE_DUTY,
     USER_PERMISSION_USER_CU,
     USER_PERMISSION_USER_DELETE,
     USER_PERMISSION_USER_READ,
@@ -34,6 +35,7 @@ from src.allgreen.adminapi.backend.repo.schema import (
 from src.allgreen.adminapi.backend.repo.user import DBUserRepo
 from src.allgreen.adminapi.backend.usecase.check_account_permission import CheckAccountPermissionUseCase
 from src.allgreen.adminapi.backend.usecase.machine_duty import MachineDutyUseCase
+from src.allgreen.adminapi.backend.usecase.service_duty import ServiceDutyUseCase
 
 
 class ManageUsersUseCase(Protocol):
@@ -133,6 +135,7 @@ class ManageUsersUseCaseImpl(ManageUsersUseCase):
     user_repo: DBUserRepo
     storage: ObjectStorage
     machine_duty_uc: MachineDutyUseCase
+    service_duty_uc: ServiceDutyUseCase
 
     def me(self, session: Session) -> dict:
         session = self.get_user_action.run(session)
@@ -222,6 +225,7 @@ class ManageUsersUseCaseImpl(ManageUsersUseCase):
         if row.username == "admin":
             raise CoreException(message="The admin account cannot be deleted")
         self.machine_duty_uc.release_user(row.id, "Your account was removed.")
+        self.service_duty_uc.release_user(row.id, "Your account was removed.")
         row.deleted_at = datetime.now(timezone.utc).replace(tzinfo=None)
         row.save()
         return {"id": row.id}
@@ -393,9 +397,14 @@ class ManageUsersUseCaseImpl(ManageUsersUseCase):
         if machine_rows:
             UserMachineRolesM.insert_many(machine_rows).execute()
         self.machine_duty_uc.keep_user_machines(user_id, [item["ip"] for item in machine_rows])
+        self.service_duty_uc.keep_user_services(user_id, [item["service_id"] for item in service_rows])
         if USER_PERMISSION_TAKE_MACHINE_DUTY not in wanted:
             self.machine_duty_uc.release_user(
                 user_id, "You no longer have permission to take machine duty.",
+            )
+        if USER_PERMISSION_TAKE_SERVICE_DUTY not in wanted:
+            self.service_duty_uc.release_user(
+                user_id, "You no longer have permission to take service duty.",
             )
 
     def _permission_names(self, user_id) -> list:

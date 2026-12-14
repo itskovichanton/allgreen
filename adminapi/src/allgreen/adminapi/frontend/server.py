@@ -351,6 +351,33 @@ class Server:
                 await self.controller.notify_machine_duty(
                     self.caller(request), body.get("ip"), body.get("subject"), body.get("message")))
 
+        @self.fast_api.post("/service/duty")
+        async def assign_service_duty(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.assign_service_duty(
+                    self.caller(request), body.get("service_id"), body.get("user_id")))
+
+        @self.fast_api.post("/service/duty/clear")
+        async def clear_service_duty(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.clear_service_duty(self.caller(request), body.get("service_id")))
+
+        @self.fast_api.get("/service/duty/roster")
+        async def service_duty_roster(request: Request):
+            return self.presenter.present(
+                await self.controller.service_duty_roster(self.caller(request)))
+
+        @self.fast_api.post("/service/duty/notify")
+        async def notify_service_duty(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.notify_service_duty(
+                    self.caller(request),
+                    body.get("service"),
+                    body.get("subject"),
+                    body.get("message"),
+                    body.get("machine_ips"),
+                ))
+
         @self.fast_api.post("/telegram/verify")
         async def telegram_verify(request: Request, body: dict = Body(...)):
             return self.presenter.present(await self.controller.telegram_verify(

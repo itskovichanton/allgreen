@@ -20,6 +20,7 @@ from src.allgreen.adminapi.backend.repo.schema import (
     ServiceM,
     MachineDutyLogM,
     MachineDutyM,
+    ServiceDutyM,
     UserM,
     UserPermissionM,
     UserServiceRolesM,
@@ -74,6 +75,7 @@ class DBImpl(DB):
         database.create_tables([
             ServiceGroupM, CategoryM, DictUserPermissionM, DictUserStatusM, ServiceM, ServiceLinkM, UserM,
             UserPermissionM, UserServiceRolesM, AuditMsgM, QuickAccessM, MachineDutyM, MachineDutyLogM,
+            ServiceDutyM,
         ], safe=True)
 
     @singleton

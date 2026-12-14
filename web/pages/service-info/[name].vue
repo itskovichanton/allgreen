@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isPlaceholderRepo, type ServiceDetail } from '~/composables/useServiceDetail'
+import { isPlaceholderRepo, type ServiceDetail, type TeamMemberCard } from '~/composables/useServiceDetail'
 
 const route = useRoute()
 const router = useRouter()
@@ -11,7 +11,9 @@ const machine = computed(() => {
 })
 const { detail, files, links, downloading, isLoading, isRefreshing, hasLoadError, notFound, pendingAction, load, runAction, downloadFile, saveInfo, saveLinks, setHealthcheck, ensureCatalog } = useServiceDetail(serviceName, machine)
 const headerChrome = useHeaderChrome()
-const { can } = useAccess()
+const { can, accountId } = useAccess()
+const { fetchAdmin } = useAdminApi()
+const { showRequestFailed } = useToast()
 
 const editing = ref(false)
 const teamEditing = ref(false)
@@ -27,6 +29,11 @@ const draftLinks = ref<{ title: string; url: string }[]>([])
 const linksModal = ref(false)
 const modalLinks = ref<{ title: string; url: string }[]>([])
 const linksError = ref('')
+const dutyBusy = ref(false)
+const dutyLeaving = ref(false)
+const dutyNote = ref('')
+const dutyTarget = ref<TeamMemberCard | null>(null)
+const dutyDialog = ref<{ title: string; body: string; confirmLabel: string; busy: boolean } | null>(null)
 
 function cloneLinks(items: { title: string; url: string }[]) {
     return items.map((item) => ({ title: item.title, url: item.url }))
@@ -95,6 +102,112 @@ async function toggleChecks() {
         if (e instanceof Error && (e.message === 'access-denied' || e.name === 'HandledApiError')) return
     } finally {
         togglingChecks.value = false
+    }
+}
+
+function isMe(member: TeamMemberCard) {
+    return accountId.value != null && member.userId === accountId.value
+}
+
+function dutyPressable(member: TeamMemberCard) {
+    if (member.onDuty || member.userId == null || !member.canTakeDuty) return false
+    if (can('assign_service_duty')) return true
+    return can('take_service_duty') && isMe(member)
+}
+
+function dutyClearable(member: TeamMemberCard) {
+    if (!member.onDuty || member.userId == null) return false
+    if (can('assign_service_duty')) return true
+    return isMe(member)
+}
+
+function closeDutyDialog() {
+    if (dutyDialog.value?.busy) return
+    dutyDialog.value = null
+}
+
+function askLeave(member: TeamMemberCard) {
+    const current = detail.value
+    if (!current || dutyBusy.value || !dutyClearable(member)) return
+    dutyLeaving.value = true
+    dutyTarget.value = member
+    const who = member.name || 'this person'
+    dutyDialog.value = {
+        title: isMe(member) ? 'Leave duty?' : `Take ${who} off duty?`,
+        body: isMe(member)
+            ? `You will leave duty on ${current.title}.`
+            : `${who} will leave duty on ${current.title}.`,
+        confirmLabel: isMe(member) ? 'Leave duty' : 'Take off duty',
+        busy: false,
+    }
+}
+
+function askDuty(member: TeamMemberCard) {
+    const current = detail.value
+    if (!current || dutyBusy.value || !dutyPressable(member)) return
+    dutyLeaving.value = false
+    dutyTarget.value = member
+    const who = member.name || 'this person'
+    const previous = current.team.find((item) => item.onDuty)
+    const previousName = previous?.name || ''
+    dutyDialog.value = {
+        title: isMe(member) ? 'Take duty?' : `Assign duty to ${who}?`,
+        body: isMe(member)
+            ? (previousName
+                ? `You will take duty on ${current.title}. ${previousName} is on duty now.`
+                : `You will take duty on ${current.title}. Nobody is on duty now.`)
+            : (previousName
+                ? `${who} will take duty on ${current.title}. ${previousName} is on duty now.`
+                : `${who} will take duty on ${current.title}.`),
+        confirmLabel: isMe(member) ? 'Take duty' : 'Assign',
+        busy: false,
+    }
+}
+
+async function confirmDuty() {
+    const current = detail.value
+    const target = dutyTarget.value
+    const pending = dutyDialog.value
+    if (!current?.serviceId || !target || target.userId == null || !pending || dutyBusy.value) return
+    pending.busy = true
+    dutyBusy.value = true
+    dutyNote.value = ''
+    try {
+        const leaving = dutyLeaving.value
+        const response = await fetchAdmin(leaving ? '/service/duty/clear' : '/service/duty', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(leaving
+                ? { service_id: current.serviceId }
+                : { service_id: current.serviceId, user_id: target.userId }),
+        })
+        const json = await response.json().catch(() => ({}))
+        if (!response.ok || json?.error) {
+            throw new Error(json?.error?.message || `Error ${response.status}`)
+        }
+        const who = target.name || 'This person'
+        const result = json?.result ?? {}
+        dutyNote.value = leaving
+            ? (result.cleared === false
+                ? 'Nobody is on duty.'
+                : result.notified
+                    ? `${who} is off duty. A Telegram message was sent.`
+                    : `${who} is off duty. No Telegram message was sent.`)
+            : result.already
+                ? `${who} is already on duty.`
+                : result.notified
+                    ? `${who} is on duty. A Telegram message was sent.`
+                    : `${who} is on duty. No Telegram message was sent.`
+        dutyDialog.value = null
+        dutyTarget.value = null
+        await load()
+    } catch (error) {
+        dutyDialog.value = null
+        const message = error instanceof Error ? error.message : ''
+        if (message) dutyNote.value = message
+        else showRequestFailed(dutyLeaving.value ? 'Could not leave duty' : 'Could not assign duty', error)
+    } finally {
+        dutyBusy.value = false
     }
 }
 
@@ -538,19 +651,55 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                     :service-id="detail.serviceId"
                     @changed="load()"
                 />
-                <p v-else-if="detail.teamLoaded && !detail.team.length" class="team-empty">no members</p>
                 <template v-else>
+                <p v-if="detail.teamLoaded && !detail.team.length" class="team-empty">No members. Machine duty covers this service.</p>
+                <p v-else-if="detail.teamLoaded && !detail.team.some((member) => member.onDuty)" class="team-empty">Nobody is on duty. Until someone takes it, the machine duty officer receives these alerts.</p>
+                <p v-if="dutyNote" class="team-empty">{{ dutyNote }}</p>
                 <article
                     v-for="(member, index) in detail.team"
-                    :key="`${member.name}-${index}`"
+                    :key="`${member.userId}-${member.name}-${index}`"
                     class="member"
                 >
+                    <button
+                        v-if="dutyPressable(member)"
+                        type="button"
+                        class="duty"
+                        title="Take duty"
+                        :aria-label="isMe(member) ? 'Take duty' : `Assign duty to ${member.name}`"
+                        @click="askDuty(member)"
+                    >
+                        <MetaIcon name="duty" />
+                    </button>
+                    <button
+                        v-else-if="dutyClearable(member)"
+                        type="button"
+                        class="duty duty--on"
+                        :title="isMe(member) ? 'Leave duty' : 'Take off duty'"
+                        :aria-label="isMe(member) ? 'Leave duty' : `Take ${member.name} off duty`"
+                        @click="askLeave(member)"
+                    >
+                        <MetaIcon name="duty" />
+                    </button>
+                    <span
+                        v-else-if="member.onDuty"
+                        class="duty duty--on duty--static"
+                        title="On duty"
+                        aria-label="On duty"
+                    >
+                        <MetaIcon name="duty" />
+                    </span>
                     <div class="member-head">
                         <UserAvatar v-if="member.userId != null" :user-id="member.userId" :has-avatar="member.hasAvatar" />
                         <p class="member-name">
                             <span>{{ member.name || '—' }}</span>
                         </p>
                     </div>
+                    <p v-if="member.onDuty && detail.duty" class="member-line">
+                        <MetaIcon name="clock" />
+                        <span>
+                            on duty<span v-if="detail.duty.since"> since {{ detail.duty.since }}</span><span v-if="detail.duty.assignedBy"> · {{ detail.duty.assignedBy }}</span>
+                        </span>
+                    </p>
                     <p v-if="member.role" class="member-line">
                         <MetaIcon name="user" />
                         {{ member.role }}
@@ -602,6 +751,18 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                 <div class="links-actions">
                     <button type="button" class="refresh-btn" @click="closeLinksModal">Cancel</button>
                     <button type="button" class="refresh-btn refresh-btn--save" @click="applyLinksModal">Done</button>
+                </div>
+            </div>
+        </div>
+        <div v-if="dutyDialog" class="modal-overlay" @click.self="closeDutyDialog">
+            <div class="modal" role="dialog" aria-modal="true" :aria-label="dutyDialog.title">
+                <h2>{{ dutyDialog.title }}</h2>
+                <p>{{ dutyDialog.body }}</p>
+                <div class="modal-actions">
+                    <button type="button" class="refresh-btn" :disabled="dutyDialog.busy" @click="closeDutyDialog">Cancel</button>
+                    <button type="button" class="refresh-btn refresh-btn--save" :disabled="dutyDialog.busy" @click="confirmDuty">
+                        {{ dutyDialog.confirmLabel }}
+                    </button>
                 </div>
             </div>
         </div>
@@ -1184,6 +1345,7 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
 }
 
 .member {
+    position: relative;
     margin-top: 0.75rem;
     padding: 0.85rem 0.9rem;
     border: 1px solid rgba(0, 0, 0, 0.14);
@@ -1195,6 +1357,75 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
     display: flex;
     align-items: center;
     gap: 0.65rem;
+    padding-right: 1.8rem;
+}
+
+.duty {
+    position: absolute;
+    top: 0.55rem;
+    right: 0.55rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.7rem;
+    height: 1.7rem;
+    padding: 0;
+    color: #9aa0a6;
+    background: #fff;
+    border: 1px solid rgba(0, 0, 0, 0.16);
+    border-radius: 999px;
+    cursor: pointer;
+}
+
+.duty--on {
+    color: #c4840a;
+    background: #fff6df;
+    border-color: #e0b15a;
+    box-shadow: 0 0 0 3px rgba(224, 177, 90, 0.45);
+}
+
+.duty--static {
+    cursor: default;
+}
+
+.modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5rem;
+    background: rgba(20, 24, 20, 0.35);
+}
+
+.modal {
+    width: min(26rem, 100%);
+    padding: 1.15rem 1.2rem 1rem;
+    background: #fff;
+    border-radius: 16px;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.18);
+}
+
+.modal h2 {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 500;
+}
+
+.modal p {
+    margin: 0.55rem 0 0;
+    color: var(--gray);
+    font-size: 0.9rem;
+    font-weight: 300;
+    line-height: 1.45;
+}
+
+.modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.45rem;
+    margin-top: 1rem;
 }
 
 .member-name {

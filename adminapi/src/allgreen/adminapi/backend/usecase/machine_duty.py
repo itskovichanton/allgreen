@@ -46,7 +46,7 @@ class MachineDutyUseCase(Protocol):
     def tell_user(self, user_id: int, text: str) -> bool:
         ...
 
-    def tell_everyone(self, text: str):
+    def tell_everyone(self, text: str) -> set[int]:
         ...
 
     def notify(self, session: Session, ip: str, subject: str, message: str) -> dict:
@@ -306,12 +306,17 @@ class MachineDutyUseCaseImpl(MachineDutyUseCase):
             return False
         return self._dm(int(user.telegram_chat_id), text)
 
-    def tell_everyone(self, text: str):
+    def tell_everyone(self, text: str) -> set[int]:
+        told = set()
         text = _clean(text)
         if not text:
-            return
+            return told
         for row in MachineDutyM.select():
+            if row.user_id in told:
+                continue
+            told.add(row.user_id)
             self.tell_user(row.user_id, text)
+        return told
 
     def notify(self, session: Session, ip: str, subject: str, message: str) -> dict:
         self._service_only(session)

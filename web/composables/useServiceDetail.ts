@@ -33,6 +33,13 @@ export type ServiceDetail = {
     teamLoaded: boolean
     serviceId: number | null
     healthcheckEnabled: boolean
+    duty: ServiceDutyInfo | null
+}
+
+export type ServiceDutyInfo = {
+    userId: number | null
+    since: string
+    assignedBy: string
 }
 
 export type ServiceFile = {
@@ -54,6 +61,8 @@ export type TeamMemberCard = {
     email: string
     additionalContact: string
     telegramUsername: string
+    onDuty: boolean
+    canTakeDuty: boolean
 }
 
 function text(value: unknown): string {
@@ -93,12 +102,26 @@ function parseTeam(value: unknown): TeamMemberCard[] {
             email: text(record.email) || text(account.email),
             additionalContact: text(record.additional_contact) || text(account.additional_contact),
             telegramUsername: text(record.telegram_username) || text(account.telegram_username),
+            onDuty: record.on_duty === true,
+            canTakeDuty: record.can_take_duty === true,
         }
         if (member.name || member.role || member.serviceRole || member.email || member.additionalContact || member.telegramUsername) {
             members.push(member)
         }
     }
     return members
+}
+
+function parseDuty(value: unknown): ServiceDutyInfo | null {
+    if (!value || typeof value !== 'object') return null
+    const record = value as Record<string, unknown>
+    const userId = typeof record.user_id === 'number' && Number.isFinite(record.user_id) ? record.user_id : null
+    if (userId == null) return null
+    return {
+        userId,
+        since: text(record.since),
+        assignedBy: text(record.assigned_by),
+    }
 }
 
 function parseLinks(value: unknown): ServiceLink[] {
@@ -184,6 +207,7 @@ function buildDetail(name: string, deploy: DeployInfo | null, service: DeploySer
         teamLoaded: true,
         serviceId: asId(merged?.id) ?? asId(deploy?.service?.id) ?? asId(service?.id),
         healthcheckEnabled: deploy ? deploy.healthcheck_enabled !== false : true,
+        duty: parseDuty(service?.duty ?? merged?.duty),
     }
 }
 
@@ -226,6 +250,7 @@ function detailFromCard(card: ServiceCardModel): ServiceDetail {
         teamLoaded: false,
         serviceId: null,
         healthcheckEnabled: card.healthcheckEnabled !== false,
+        duty: null,
     }
 }
 
