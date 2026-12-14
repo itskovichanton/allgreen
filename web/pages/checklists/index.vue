@@ -34,6 +34,8 @@ const {
 } = useProjects()
 const { formatTimeAgo, nowTick } = useFormatTime()
 const { resolved: timeZone } = useTimezone()
+const { token } = useAuth()
+const { fetchWithFailover } = useApiBaseUrl()
 
 function today(): string {
     return ymdInZone(new Date(), timeZone.value)
@@ -174,6 +176,7 @@ const selectedCards = computed(() => {
     const views = (selected.value?.checklists || []).map((card) => ({
         card,
         tone: cardTone(card),
+        tones: tonesIn(card),
         past: cardIsPast(card),
         complete: cardIsComplete(card),
         runs: stepRuns(card),
@@ -342,11 +345,39 @@ watch(day, (value) => {
 
 const refreshing = ref(false)
 
+async function pullSelectedService() {
+    const service = selected.value?.service
+    if (!service) return
+    const response = await fetchWithFailover(`/healthcheck/run/${encodeURIComponent(service)}`, {
+        method: 'POST',
+        cache: 'no-store',
+        headers: {
+            ...(token.value ? { Authorization: `Bearer ${token.value}` } : {}),
+        },
+    })
+    const json = await response.json().catch(() => ({}))
+    if (!response.ok || json?.error) {
+        throw new Error(json?.error?.message || `Error ${response.status}`)
+    }
+    const result = json?.result ?? {}
+    if (result.running) throw new Error('A check of this service is already running')
+    if (!result.checked) throw new Error('No running copy of this service to check')
+}
+
 async function refresh() {
     if (refreshing.value) return
     refreshing.value = true
     try {
         if (isToday.value || isFuture.value) {
+            if (view.value === 'service') {
+                historyError.value = ''
+                try {
+                    await pullSelectedService()
+                } catch (err) {
+                    historyError.value = err instanceof Error ? err.message : 'Could not refresh this service'
+                    return
+                }
+            }
             await fetchProjects()
             return
         }
@@ -438,14 +469,10 @@ function toggleFold(cardId: string, past: boolean) {
     }
 }
 
-const hasOpenCompleted = computed(() =>
-    selectedCards.value.some((view) => view.complete && !isFolded(view.card.id, view.past)),
-)
-
 function collapseCompleted() {
     const next = { ...foldedCards.value }
     for (const view of selectedCards.value) {
-        if (view.complete) next[foldKey(view.card.id)] = true
+        if (!isFolded(view.card.id, view.past)) next[foldKey(view.card.id)] = true
     }
     foldedCards.value = next
 }
@@ -468,9 +495,10 @@ function toggleStep(cardId: string, name: string) {
     }
 }
 
-function cardMemo(view: { card: ChecklistCard, past: boolean, runs: StepRun[] }): string {
+function cardMemo(view: { card: ChecklistCard, past: boolean, runs: StepRun[], tones: StepTone[] }): string {
     const id = view.card.id
-    if (isFolded(id, view.past)) return 'closed'
+    const tones = view.tones.join(',')
+    if (isFolded(id, view.past)) return `closed:${tones}`
     let open = ''
     for (const run of view.runs) {
         if (run.steps.length > 1 && isRunOpen(id, run)) open += run.key
@@ -478,7 +506,7 @@ function cardMemo(view: { card: ChecklistCard, past: boolean, runs: StepRun[] })
             if (isStepOpen(id, step.name)) open += step.name
         }
     }
-    return `${nowTick.value}:${open}`
+    return `${nowTick.value}:${tones}:${open}`
 }
 
 type StepRun = {
@@ -492,6 +520,14 @@ const TONE_WORD: Record<StepTone, string> = {
     error: 'Error',
     overdue: 'Overdue',
     waiting: 'Waiting',
+}
+
+const TONE_ORDER: StepTone[] = ['error', 'overdue', 'waiting', 'success']
+
+function tonesIn(card: ChecklistCard): StepTone[] {
+    const present = new Set<StepTone>()
+    for (const step of card.steps || []) present.add(stepTone(step))
+    return TONE_ORDER.filter((tone) => present.has(tone))
 }
 
 const openRuns = ref<Record<string, boolean>>({})
@@ -543,10 +579,6 @@ function spanOf(labels: string[]): string {
 
 function runActual(run: StepRun): string {
     return spanOf(run.steps.map((step) => clockOf(step.actual_at)))
-}
-
-function runExpected(run: StepRun): string {
-    return spanOf(run.steps.map((step) => expectedLabel(step)))
 }
 
 function expectedLabel(step: ChecklistStep): string {
@@ -727,10 +759,14 @@ function stepLabel(step: ChecklistStep): string {
                     <button
                         type="button"
                         class="fold-done"
-                        :disabled="!hasOpenCompleted"
+                        title="Collapse open cards"
+                        aria-label="Collapse open cards"
                         @click="collapseCompleted"
                     >
-                        Collapse completed cards
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="m7 11 5-5 5 5"/>
+                            <path d="m7 17 5-5 5 5"/>
+                        </svg>
                     </button>
                 </header>
 
@@ -751,11 +787,14 @@ function stepLabel(step: ChecklistStep): string {
                             <MetaIcon :name="isFolded(view.card.id, view.past) ? 'chevron-right' : 'chevron-down'" />
                             <span class="card-title">{{ view.card.title || view.card.id }}</span>
                             <span class="card-count">{{ (view.card.steps || []).length }}</span>
-                            <span
-                                class="card-dot"
-                                :class="`card-dot--${view.tone}`"
-                                :aria-label="view.tone === 'success' ? 'On time' : TONE_WORD[view.tone]"
-                            ></span>
+                            <span class="card-dots" :aria-label="view.tones.map((tone) => TONE_WORD[tone]).join(', ')">
+                                <span
+                                    v-for="tone in view.tones"
+                                    :key="tone"
+                                    class="card-dot"
+                                    :class="`card-dot--${tone}`"
+                                ></span>
+                            </span>
                         </button>
                         <div v-if="!isFolded(view.card.id, view.past)" class="card-body">
                             <div class="table-wrap">
@@ -784,8 +823,8 @@ function stepLabel(step: ChecklistStep): string {
                                                 :aria-expanded="isRunOpen(view.card.id, run)"
                                                 @click="toggleRun(view.card.id, run)"
                                             >
-                                                <td class="time">{{ runActual(run) }}</td>
-                                                <td class="time">{{ runExpected(run) }}</td>
+                                                <td class="time time--range">{{ runActual(run) }}</td>
+                                                <td class="time"></td>
                                                 <td class="action">
                                                     <span class="run-action">
                                                         <MetaIcon :name="isRunOpen(view.card.id, run) ? 'chevron-down' : 'chevron-right'" />
@@ -1170,14 +1209,26 @@ function stepLabel(step: ChecklistStep): string {
 
 .fold-done {
     flex: 0 0 auto;
-    border: 1px solid #e7f3e6;
+    width: 2.25rem;
+    height: 2.25rem;
+    display: grid;
+    place-items: center;
+    border: 1px solid #e4e4e7;
     background: #fff;
     color: var(--dark);
-    border-radius: 999px;
-    padding: 0.4rem 0.8rem;
-    font: inherit;
-    font-size: 0.8rem;
+    border-radius: 12px;
+    padding: 0;
     cursor: pointer;
+}
+
+.fold-done svg {
+    width: 1.05rem;
+    height: 1.05rem;
+    fill: none;
+    stroke: #6b6b70;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 .fold-done:hover:not(:disabled) {
@@ -1185,10 +1236,6 @@ function stepLabel(step: ChecklistStep): string {
     border-color: #b7dfb4;
 }
 
-.fold-done:disabled {
-    opacity: 0.45;
-    cursor: default;
-}
 
 .service-head h1 {
     margin: 0;
@@ -1278,6 +1325,13 @@ function stepLabel(step: ChecklistStep): string {
     font-weight: 300;
 }
 
+.card-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.28rem;
+    flex: 0 0 auto;
+}
+
 .card-dot {
     flex: 0 0 auto;
     width: 0.55rem;
@@ -1346,11 +1400,11 @@ table {
 }
 
 .col-actual {
-    width: 6.5rem;
+    width: 12.5rem;
 }
 
 .col-expected {
-    width: 10rem;
+    width: 6.5rem;
 }
 
 .col-action {
@@ -1383,6 +1437,11 @@ td {
 .time {
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
+}
+
+.time--range {
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .step {
