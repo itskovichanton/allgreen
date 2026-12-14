@@ -171,12 +171,18 @@ const selected = computed(() => services.value.find((row) => row.service_name ==
 
 const selectedCards = computed(() => {
     void nowTick.value
-    const cards = [...(selected.value?.checklists || [])]
-    return cards.sort((a, b) => {
-        const aBad = cardHasAlert(a) ? 0 : 1
-        const bBad = cardHasAlert(b) ? 0 : 1
-        if (aBad !== bBad) return aBad - bBad
-        return (a.title || a.id || '').localeCompare(b.title || b.id || '', undefined, { sensitivity: 'base' })
+    const views = (selected.value?.checklists || []).map((card) => ({
+        card,
+        tone: cardTone(card),
+        past: cardIsPast(card),
+        complete: cardIsComplete(card),
+        runs: stepRuns(card),
+    }))
+    const rank = (tone: StepTone) => (tone === 'error' || tone === 'overdue' ? 0 : 1)
+    return views.sort((a, b) => {
+        const byTone = rank(a.tone) - rank(b.tone)
+        if (byTone) return byTone
+        return (a.card.title || a.card.id || '').localeCompare(b.card.title || b.card.id || '', undefined, { sensitivity: 'base' })
     })
 })
 
@@ -371,14 +377,43 @@ function stepIsLate(step: ChecklistStep, zone = standZone(selected.value)): bool
 }
 
 function cardHasError(card: ChecklistCard): boolean {
-    return card.status === 'error'
-        || (card.steps || []).some((step) => step.status === 'error')
+    return cardTone(card) === 'error'
 }
 
 function cardHasAlert(card: ChecklistCard, zone = standZone(selected.value)): boolean {
-    return cardHasError(card)
-        || card.status === 'overdue'
-        || (card.steps || []).some((step) => stepIsLate(step, zone))
+    const tone = cardTone(card, zone)
+    return tone === 'error' || tone === 'overdue'
+}
+
+function cardTone(card: ChecklistCard, zone = standZone(selected.value)): StepTone {
+    const steps = card.steps || []
+    if (card.status === 'error' || steps.some((step) => step.status === 'error' || stepTone(step) === 'error')) return 'error'
+    if (card.status === 'overdue' || steps.some((step) => stepIsLate(step, zone) || stepTone(step) === 'overdue')) return 'overdue'
+    if (steps.some((step) => stepTone(step) === 'waiting')) return 'waiting'
+    if (steps.length && steps.every((step) => stepTone(step) === 'success')) return 'success'
+    return 'waiting'
+}
+
+function stepIsFinal(step: ChecklistStep): boolean {
+    const tone = stepTone(step)
+    return tone === 'success' || tone === 'error'
+}
+
+function cardIsComplete(card: ChecklistCard): boolean {
+    const steps = card.steps || []
+    return steps.length > 0 && steps.every(stepIsFinal)
+}
+
+function momentIsPast(step: ChecklistStep): boolean {
+    if (stepIsFinal(step)) return true
+    const deadline = expectedDeadline(step, day.value || today(), standZone(selected.value))
+    if (!deadline) return false
+    return nowTick.value > deadline.getTime()
+}
+
+function cardIsPast(card: ChecklistCard): boolean {
+    const steps = card.steps || []
+    return steps.length > 0 && steps.every(momentIsPast)
 }
 
 function stepTone(step: ChecklistStep): StepTone {
@@ -389,16 +424,30 @@ function foldKey(cardId: string): string {
     return `${selectedName.value}::${cardId}`
 }
 
-function isFolded(cardId: string): boolean {
-    return !!foldedCards.value[foldKey(cardId)]
+function isFolded(cardId: string, past = false): boolean {
+    const stored = foldedCards.value[foldKey(cardId)]
+    if (stored !== undefined) return stored
+    return past
 }
 
-function toggleFold(cardId: string) {
+function toggleFold(cardId: string, past: boolean) {
     const key = foldKey(cardId)
     foldedCards.value = {
         ...foldedCards.value,
-        [key]: !foldedCards.value[key],
+        [key]: !isFolded(cardId, past),
     }
+}
+
+const hasOpenCompleted = computed(() =>
+    selectedCards.value.some((view) => view.complete && !isFolded(view.card.id, view.past)),
+)
+
+function collapseCompleted() {
+    const next = { ...foldedCards.value }
+    for (const view of selectedCards.value) {
+        if (view.complete) next[foldKey(view.card.id)] = true
+    }
+    foldedCards.value = next
 }
 
 const openSteps = ref<Record<string, boolean>>({})
@@ -417,6 +466,87 @@ function toggleStep(cardId: string, name: string) {
         ...openSteps.value,
         [key]: !openSteps.value[key],
     }
+}
+
+function cardMemo(view: { card: ChecklistCard, past: boolean, runs: StepRun[] }): string {
+    const id = view.card.id
+    if (isFolded(id, view.past)) return 'closed'
+    let open = ''
+    for (const run of view.runs) {
+        if (run.steps.length > 1 && isRunOpen(id, run)) open += run.key
+        for (const step of run.steps) {
+            if (isStepOpen(id, step.name)) open += step.name
+        }
+    }
+    return `${nowTick.value}:${open}`
+}
+
+type StepRun = {
+    key: string
+    tone: StepTone
+    steps: ChecklistStep[]
+}
+
+const TONE_WORD: Record<StepTone, string> = {
+    success: 'Success',
+    error: 'Error',
+    overdue: 'Overdue',
+    waiting: 'Waiting',
+}
+
+const openRuns = ref<Record<string, boolean>>({})
+
+function stepRuns(card: ChecklistCard): StepRun[] {
+    const runs: StepRun[] = []
+    for (const step of card.steps || []) {
+        const tone = stepTone(step)
+        const last = runs[runs.length - 1]
+        if (last && last.tone === tone) last.steps.push(step)
+        else runs.push({ key: `${tone}:${step.name}`, tone, steps: [step] })
+    }
+    return runs
+}
+
+function runKey(cardId: string, run: StepRun): string {
+    return `${selectedName.value}::${cardId}::${run.key}`
+}
+
+function isRunOpen(cardId: string, run: StepRun): boolean {
+    return !!openRuns.value[runKey(cardId, run)]
+}
+
+function toggleRun(cardId: string, run: StepRun) {
+    const key = runKey(cardId, run)
+    openRuns.value = { ...openRuns.value, [key]: !openRuns.value[key] }
+}
+
+function sameText(steps: ChecklistStep[], read: (step: ChecklistStep) => string): string {
+    const first = read(steps[0])
+    return steps.every((step) => read(step) === first) ? first : ''
+}
+
+function runAction(run: StepRun): string {
+    return sameText(run.steps, (step) => step.action || step.name) || `${run.steps.length} steps`
+}
+
+function runResult(run: StepRun): string {
+    return sameText(run.steps, (step) => step.result || '')
+}
+
+function spanOf(labels: string[]): string {
+    const present = labels.filter((label) => label && label !== '—')
+    if (!present.length) return '—'
+    const first = present[0]
+    const last = present[present.length - 1]
+    return first === last ? first : `${first} – ${last}`
+}
+
+function runActual(run: StepRun): string {
+    return spanOf(run.steps.map((step) => clockOf(step.actual_at)))
+}
+
+function runExpected(run: StepRun): string {
+    return spanOf(run.steps.map((step) => expectedLabel(step)))
 }
 
 function expectedLabel(step: ChecklistStep): string {
@@ -594,34 +724,40 @@ function stepLabel(step: ChecklistStep): string {
                         <h1>{{ selected.service }}</h1>
                         <p v-if="selected.description" class="service-blurb">{{ selected.description }}</p>
                     </div>
+                    <button
+                        type="button"
+                        class="fold-done"
+                        :disabled="!hasOpenCompleted"
+                        @click="collapseCompleted"
+                    >
+                        Collapse completed cards
+                    </button>
                 </header>
 
-                <TransitionGroup name="card-list" tag="div" class="card-list" move-class="card-list-move">
+                <div class="card-list">
                     <article
-                        v-for="card in selectedCards"
-                        :key="card.id"
+                        v-for="view in selectedCards"
+                        :key="view.card.id"
+                        v-memo="[cardMemo(view)]"
                         class="card"
-                        :class="{ 'card--folded': isFolded(card.id) }"
+                        :class="{ 'card--folded': isFolded(view.card.id, view.past) }"
                     >
                         <button
                             type="button"
                             class="card-head"
-                            :aria-expanded="!isFolded(card.id)"
-                            @click="toggleFold(card.id)"
+                            :aria-expanded="!isFolded(view.card.id, view.past)"
+                            @click="toggleFold(view.card.id, view.past)"
                         >
-                            <MetaIcon :name="isFolded(card.id) ? 'chevron-right' : 'chevron-down'" />
-                            <span class="card-title">{{ card.title || card.id }}</span>
-                            <span class="card-count">{{ (card.steps || []).length }}</span>
+                            <MetaIcon :name="isFolded(view.card.id, view.past) ? 'chevron-right' : 'chevron-down'" />
+                            <span class="card-title">{{ view.card.title || view.card.id }}</span>
+                            <span class="card-count">{{ (view.card.steps || []).length }}</span>
                             <span
                                 class="card-dot"
-                                :class="{
-                                    'card-dot--error': cardHasError(card),
-                                    'card-dot--overdue': !cardHasError(card) && cardHasAlert(card),
-                                }"
-                                :aria-label="cardHasError(card) ? 'Error' : (cardHasAlert(card) ? 'Overdue' : 'On time')"
+                                :class="`card-dot--${view.tone}`"
+                                :aria-label="view.tone === 'success' ? 'On time' : TONE_WORD[view.tone]"
                             ></span>
                         </button>
-                        <div v-show="!isFolded(card.id)" class="card-body">
+                        <div v-if="!isFolded(view.card.id, view.past)" class="card-body">
                             <div class="table-wrap">
                                 <table>
                                     <colgroup>
@@ -641,39 +777,67 @@ function stepLabel(step: ChecklistStep): string {
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        <template v-for="step in card.steps" :key="step.name">
+                                        <template v-for="run in view.runs" :key="run.key">
                                             <tr
-                                                class="step"
-                                                :class="{ 'step--open': isStepOpen(card.id, step.name) }"
-                                                :aria-expanded="isStepOpen(card.id, step.name)"
-                                                @click="toggleStep(card.id, step.name)"
+                                                v-if="run.steps.length > 1"
+                                                class="step step--run"
+                                                :aria-expanded="isRunOpen(view.card.id, run)"
+                                                @click="toggleRun(view.card.id, run)"
                                             >
-                                                <td class="time">{{ clockOf(step.actual_at) }}</td>
-                                                <td class="time">{{ expectedLabel(step) }}</td>
-                                                <td class="action">{{ step.action || step.name }}</td>
+                                                <td class="time">{{ runActual(run) }}</td>
+                                                <td class="time">{{ runExpected(run) }}</td>
+                                                <td class="action">
+                                                    <span class="run-action">
+                                                        <MetaIcon :name="isRunOpen(view.card.id, run) ? 'chevron-down' : 'chevron-right'" />
+                                                        <span class="run-action-text">{{ runAction(run) }}</span>
+                                                    </span>
+                                                </td>
                                                 <td class="result">
-                                                    <ChecklistResultCell :value="step.result" />
+                                                    <ChecklistResultCell v-if="runResult(run)" :value="runResult(run)" />
                                                 </td>
                                                 <td class="status">
-                                                    <span class="pill" :class="`pill--${stepTone(step)}`">{{ stepLabel(step) }}</span>
+                                                    <span class="pill" :class="`pill--${run.tone}`">{{ TONE_WORD[run.tone] }} · {{ run.steps.length }}</span>
                                                 </td>
                                             </tr>
-                                            <tr v-if="isStepOpen(card.id, step.name)" class="step-more" @click.stop>
-                                                <td colspan="5">
-                                                    <div class="step-more-grid">
-                                                        <div>
-                                                            <span class="step-more-label">Action</span>
-                                                            <p>{{ step.action || step.name }}</p>
-                                                        </div>
-                                                        <div v-if="step.result">
-                                                            <span class="step-more-label">Result</span>
-                                                            <ChecklistResultCell :value="step.result" expanded />
-                                                        </div>
-                                                    </div>
-                                                </td>
-                                            </tr>
+                                            <template v-if="run.steps.length === 1 || isRunOpen(view.card.id, run)">
+                                                <template v-for="step in run.steps" :key="step.name">
+                                                    <tr
+                                                        class="step"
+                                                        :class="{
+                                                            'step--open': isStepOpen(view.card.id, step.name),
+                                                            'step--nested': run.steps.length > 1,
+                                                        }"
+                                                        :aria-expanded="isStepOpen(view.card.id, step.name)"
+                                                        @click="toggleStep(view.card.id, step.name)"
+                                                    >
+                                                        <td class="time">{{ clockOf(step.actual_at) }}</td>
+                                                        <td class="time">{{ expectedLabel(step) }}</td>
+                                                        <td class="action">{{ step.action || step.name }}</td>
+                                                        <td class="result">
+                                                            <ChecklistResultCell :value="step.result" />
+                                                        </td>
+                                                        <td class="status">
+                                                            <span class="pill" :class="`pill--${stepTone(step)}`">{{ stepLabel(step) }}</span>
+                                                        </td>
+                                                    </tr>
+                                                    <tr v-if="isStepOpen(view.card.id, step.name)" class="step-more" @click.stop>
+                                                        <td colspan="5">
+                                                            <div class="step-more-grid">
+                                                                <div>
+                                                                    <span class="step-more-label">Action</span>
+                                                                    <p>{{ step.action || step.name }}</p>
+                                                                </div>
+                                                                <div v-if="step.result">
+                                                                    <span class="step-more-label">Result</span>
+                                                                    <ChecklistResultCell :value="step.result" expanded />
+                                                                </div>
+                                                            </div>
+                                                        </td>
+                                                    </tr>
+                                                </template>
+                                            </template>
                                         </template>
-                                        <tr v-if="!card.steps.length">
+                                        <tr v-if="!view.card.steps.length">
                                             <td colspan="5" class="empty-row">No steps.</td>
                                         </tr>
                                     </tbody>
@@ -681,7 +845,7 @@ function stepLabel(step: ChecklistStep): string {
                             </div>
                         </div>
                     </article>
-                </TransitionGroup>
+                </div>
             </template>
         </section>
         <div v-if="refreshing || historyLoading" class="refresh-cover" role="status">
@@ -994,6 +1158,7 @@ function stepLabel(step: ChecklistStep): string {
 .service-head {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 0.8rem;
     margin-bottom: 1rem;
 }
@@ -1001,6 +1166,28 @@ function stepLabel(step: ChecklistStep): string {
 .service-head-copy {
     min-width: 0;
     flex: 1;
+}
+
+.fold-done {
+    flex: 0 0 auto;
+    border: 1px solid #e7f3e6;
+    background: #fff;
+    color: var(--dark);
+    border-radius: 999px;
+    padding: 0.4rem 0.8rem;
+    font: inherit;
+    font-size: 0.8rem;
+    cursor: pointer;
+}
+
+.fold-done:hover:not(:disabled) {
+    background: #f4fbf3;
+    border-color: #b7dfb4;
+}
+
+.fold-done:disabled {
+    opacity: 0.45;
+    cursor: default;
 }
 
 .service-head h1 {
@@ -1031,31 +1218,9 @@ function stepLabel(step: ChecklistStep): string {
 }
 
 .card-list {
-    position: relative;
     display: flex;
     flex-direction: column;
     gap: 1rem;
-}
-
-.card-list-move {
-    transition: transform 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
-    will-change: transform;
-}
-
-.card-list-enter-active,
-.card-list-leave-active {
-    transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.card-list-enter-from,
-.card-list-leave-to {
-    opacity: 0;
-    transform: translateY(-8px);
-}
-
-.card-list-leave-active {
-    position: absolute;
-    width: 100%;
 }
 
 .card {
@@ -1118,7 +1283,15 @@ function stepLabel(step: ChecklistStep): string {
     width: 0.55rem;
     height: 0.55rem;
     border-radius: 50%;
+    background: #c7c7cc;
+}
+
+.card-dot--success {
     background: #3cae3a;
+}
+
+.card-dot--waiting {
+    background: #c7c7cc;
 }
 
 .card-dot--overdue {
@@ -1189,7 +1362,7 @@ table {
 }
 
 .col-status {
-    width: 5.75rem;
+    width: 8rem;
 }
 
 th {
@@ -1223,6 +1396,32 @@ td {
 .step--open td {
     background: #f3faf2;
     border-bottom-color: transparent;
+}
+
+.step--run td {
+    background: #f7fbf6;
+}
+
+.run-action {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-width: 0;
+}
+
+.run-action :deep(.meta-icon) {
+    flex: 0 0 auto;
+    color: var(--gray);
+}
+
+.run-action-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.step--nested td:first-child {
+    padding-left: 1.4rem;
 }
 
 .action,
