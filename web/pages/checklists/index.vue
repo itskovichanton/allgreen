@@ -910,6 +910,17 @@ function stepLabel(step: ChecklistStep): string {
     max-width: none;
 }
 
+.checklists--wide {
+    display: flex;
+    flex-direction: column;
+    height: calc(100dvh - 9.5rem);
+    min-height: 0;
+}
+
+.checklists--tv.checklists--wide {
+    height: 100dvh;
+}
+
 .view-tabs {
     display: inline-flex;
     gap: 0.25rem;
@@ -947,7 +958,11 @@ function stepLabel(step: ChecklistStep): string {
 
 .timeline-panel {
     position: relative;
-    padding: 0.5rem 1.5rem 2rem;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    padding: 0.5rem 1.5rem 0.75rem;
     min-width: 0;
 }
 

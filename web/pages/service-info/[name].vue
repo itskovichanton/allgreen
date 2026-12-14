@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ServiceDetail } from '~/composables/useServiceDetail'
+import { isPlaceholderRepo, type ServiceDetail } from '~/composables/useServiceDetail'
 
 const route = useRoute()
 const router = useRouter()
@@ -9,12 +9,13 @@ const machine = computed(() => {
     const value = Array.isArray(raw) ? raw[0] : raw
     return decodeURIComponent(String(value ?? '')).trim()
 })
-const { detail, files, links, downloading, isLoading, isRefreshing, hasLoadError, notFound, pendingAction, load, runAction, downloadFile, saveInfo, saveLinks, setHealthcheck } = useServiceDetail(serviceName, machine)
+const { detail, files, links, downloading, isLoading, isRefreshing, hasLoadError, notFound, pendingAction, load, runAction, downloadFile, saveInfo, saveLinks, setHealthcheck, ensureCatalog } = useServiceDetail(serviceName, machine)
 const headerChrome = useHeaderChrome()
 const { can } = useAccess()
 
 const editing = ref(false)
 const teamEditing = ref(false)
+const openingTeam = ref(false)
 const saving = ref(false)
 const togglingChecks = ref(false)
 const draftTitle = ref('')
@@ -36,7 +37,7 @@ function startEdit() {
     if (!current) return
     draftTitle.value = current.title
     draftDescription.value = current.description
-    draftRepo.value = current.repoUrl
+    draftRepo.value = isPlaceholderRepo(current.repoUrl) ? '' : current.repoUrl
     draftTags.value = current.tags
     draftLongread.value = current.longread
     draftLinks.value = cloneLinks(links.value)
@@ -97,14 +98,32 @@ async function toggleChecks() {
     }
 }
 
+async function toggleTeam() {
+    if (teamEditing.value) {
+        teamEditing.value = false
+        return
+    }
+    if (!detail.value || openingTeam.value) return
+    openingTeam.value = true
+    try {
+        if (!detail.value.serviceId) await ensureCatalog()
+        if (detail.value?.serviceId) teamEditing.value = true
+    } catch (e) {
+        if (e instanceof Error && (e.message === 'access-denied' || e.name === 'HandledApiError')) return
+    } finally {
+        openingTeam.value = false
+    }
+}
+
 async function saveEdit() {
     if (saving.value) return
     saving.value = true
     try {
+        const keptRepo = detail.value && isPlaceholderRepo(detail.value.repoUrl) ? detail.value.repoUrl : ''
         await saveInfo({
             title: draftTitle.value,
             description: draftDescription.value,
-            repoUrl: draftRepo.value,
+            repoUrl: draftRepo.value.trim() || keptRepo,
             longread: draftLongread.value,
             tags: draftTags.value,
         })
@@ -313,7 +332,7 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                     <span>{{ detail.description }}</span>
                 </p>
                 </template>
-                <p v-if="!editing && detail.repoUrl" class="line">
+                <p v-if="!editing && detail.repoUrl && !isPlaceholderRepo(detail.repoUrl)" class="line">
                     <MetaIcon name="git" />
                     <a
                         v-if="hrefOf(detail.repoUrl)"
@@ -503,13 +522,14 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                 <h2 class="side-title team-heading">
                     <span>Team</span>
                     <button
-                        v-if="can('edit_service_teams') && detail.serviceId"
+                        v-if="can('edit_service_teams')"
                         type="button"
                         class="team-edit"
-                        @click="teamEditing = !teamEditing"
+                        :disabled="openingTeam"
+                        @click="toggleTeam"
                     >
                         <MetaIcon :name="teamEditing ? 'check' : 'pencil'" />
-                        {{ teamEditing ? 'done' : 'edit' }}
+                        {{ openingTeam ? 'saving' : (teamEditing ? 'done' : 'edit') }}
                     </button>
                 </h2>
                 <div ref="teamScrollEl" class="team-scroll">

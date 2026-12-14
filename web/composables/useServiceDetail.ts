@@ -62,6 +62,19 @@ function text(value: unknown): string {
     return ''
 }
 
+export function isPlaceholderRepo(url: string): boolean {
+    return url.trim().toLowerCase().startsWith('deploy://')
+}
+
+function asId(value: unknown): number | null {
+    if (typeof value === 'number' && Number.isInteger(value) && value > 0) return value
+    if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+        const id = Number(value.trim())
+        return Number.isSafeInteger(id) && id > 0 ? id : null
+    }
+    return null
+}
+
 function parseTeam(value: unknown): TeamMemberCard[] {
     if (!Array.isArray(value)) return []
     const members: TeamMemberCard[] = []
@@ -169,7 +182,7 @@ function buildDetail(name: string, deploy: DeployInfo | null, service: DeploySer
         runLoad: text(deploy?.load),
         team: parseTeam(service?.team ?? deploy?.service?.team ?? deploy?.team),
         teamLoaded: true,
-        serviceId: typeof merged?.id === 'number' ? merged.id : null,
+        serviceId: asId(merged?.id) ?? asId(deploy?.service?.id) ?? asId(service?.id),
         healthcheckEnabled: deploy ? deploy.healthcheck_enabled !== false : true,
     }
 }
@@ -492,6 +505,30 @@ export function useServiceDetail(serviceName: Ref<string>, machine: Ref<string>)
         }
     }
 
+    async function ensureCatalog(): Promise<number | null> {
+        const current = detail.value
+        if (current?.serviceId) return current.serviceId
+        const name = serviceName.value.trim()
+        if (!name) return null
+        const title = current?.title.trim() || name
+        const repo = current?.repoUrl.trim() || `deploy://${name}`
+        const response = await fetchAdmin('/service/update', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                name,
+                title,
+                description: current?.description || '',
+                repo_url: repo,
+                longread: current?.longread || '',
+                tags: (current?.tags || '').split(',').map((tag) => tag.trim()).filter(Boolean),
+            }),
+        })
+        await readJson(response)
+        await load()
+        return detail.value?.serviceId ?? null
+    }
+
     async function saveInfo(input: { title: string; description: string; repoUrl: string; longread: string; tags: string }) {
         const name = serviceName.value.trim()
         if (!name) return
@@ -554,5 +591,5 @@ export function useServiceDetail(serviceName: Ref<string>, machine: Ref<string>)
         rememberServiceHealth(unit, enabled, current.machine)
     }
 
-    return { detail, files, links, downloading, isLoading, isRefreshing, hasLoadError, notFound, pendingAction, load, runAction, downloadFile, saveInfo, saveLinks, setHealthcheck }
+    return { detail, files, links, downloading, isLoading, isRefreshing, hasLoadError, notFound, pendingAction, load, runAction, downloadFile, saveInfo, saveLinks, setHealthcheck, ensureCatalog }
 }

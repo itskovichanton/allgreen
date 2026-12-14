@@ -11,6 +11,7 @@ type UserCard = {
     permissions: string[]
     service_roles: ServiceRole[]
     machine_roles: MachineRole[]
+    has_avatar: boolean
 }
 
 const props = defineProps<{
@@ -64,6 +65,40 @@ function withRole(user: UserCard, role: string): ServiceRole[] {
     return [...rest, { service_id: props.serviceId, user_role: next }]
 }
 
+function asCard(raw: unknown): UserCard | null {
+    if (!raw || typeof raw !== 'object') return null
+    const row = raw as Record<string, unknown>
+    const id = typeof row.id === 'number' ? row.id : Number(row.id)
+    if (!Number.isFinite(id)) return null
+    const serviceRoles = Array.isArray(row.service_roles) ? row.service_roles : []
+    const machineRoles = Array.isArray(row.machine_roles) ? row.machine_roles : []
+    return {
+        id,
+        username: typeof row.username === 'string' ? row.username : '',
+        name: typeof row.name === 'string' ? row.name : '',
+        email: typeof row.email === 'string' ? row.email : '',
+        role: typeof row.role === 'string' ? row.role : 'user',
+        telegram_username: typeof row.telegram_username === 'string' ? row.telegram_username : '',
+        permissions: Array.isArray(row.permissions) ? row.permissions.filter((item) => typeof item === 'string') : [],
+        has_avatar: row.has_avatar === true,
+        service_roles: serviceRoles.map((item) => {
+            const role = item && typeof item === 'object' ? item as Record<string, unknown> : {}
+            const serviceId = typeof role.service_id === 'number' ? role.service_id : Number(role.service_id)
+            return {
+                service_id: Number.isFinite(serviceId) ? serviceId : null,
+                user_role: typeof role.user_role === 'string' ? role.user_role : '',
+            }
+        }),
+        machine_roles: machineRoles.map((item) => {
+            const role = item && typeof item === 'object' ? item as Record<string, unknown> : {}
+            return {
+                ip: typeof role.ip === 'string' ? role.ip : '',
+                user_role: typeof role.user_role === 'string' ? role.user_role : '',
+            }
+        }),
+    }
+}
+
 function payload(user: UserCard, roles: ServiceRole[]) {
     return {
         id: user.id,
@@ -94,7 +129,8 @@ async function loadUsers() {
             body: '{}',
         })
         const json = await readJson(response)
-        users.value = Array.isArray(json?.result) ? json.result : []
+        const rows = Array.isArray(json?.result) ? json.result : []
+        users.value = rows.map(asCard).filter((item): item is UserCard => item !== null)
     } catch (err) {
         errorText.value = err instanceof Error ? err.message : 'Could not load users'
     } finally {
@@ -214,11 +250,15 @@ onMounted(loadUsers)
     <p v-else-if="!members.length" class="team-empty">no members</p>
 
     <article v-for="user in members" :key="user.id" class="member">
-        <p class="member-name">
-            <MetaIcon name="user" />
-            <span>{{ user.name || user.username }}</span>
-        </p>
-        <p class="member-line">{{ user.username }}</p>
+        <div class="member-head">
+            <UserAvatar :user-id="user.id" :has-avatar="user.has_avatar" />
+            <div>
+                <p class="member-name">
+                    <span>{{ user.name || user.username }}</span>
+                </p>
+                <p class="member-line member-line--tight">{{ user.username }}</p>
+            </div>
+        </div>
         <template v-if="editingId === user.id">
             <label class="team-field">
                 <span>Name</span>
@@ -248,8 +288,14 @@ onMounted(loadUsers)
             </div>
         </template>
         <template v-else>
-            <p v-if="user.email" class="member-line">{{ user.email }}</p>
-            <p v-if="user.telegram_username" class="member-line">@{{ user.telegram_username }}</p>
+            <p v-if="user.email" class="member-line">
+                <MetaIcon name="mail" />
+                <span>{{ user.email }}</span>
+            </p>
+            <p v-if="user.telegram_username" class="member-line">
+                <MetaIcon name="telegram" />
+                <span>@{{ user.telegram_username }}</span>
+            </p>
             <label class="team-field">
                 <span>Role on this service</span>
                 <input :value="roleOf(user)" type="text" @change="saveUser(user, withRole(user, ($event.target as HTMLInputElement).value), `role-${user.id}`)">
@@ -352,6 +398,12 @@ onMounted(loadUsers)
     background: #fff;
 }
 
+.member-head {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+}
+
 .member-name {
     display: flex;
     align-items: center;
@@ -362,7 +414,14 @@ onMounted(loadUsers)
     color: var(--dark);
 }
 
+.member-line--tight {
+    margin-top: 0.1rem;
+}
+
 .member-line {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
     margin: 0.3rem 0 0;
     font-size: 0.75rem;
     font-weight: 200;

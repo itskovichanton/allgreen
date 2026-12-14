@@ -580,11 +580,17 @@ const tvDate = computed(() => formatInZone(new Date(props.now), props.timeZone, 
     month: 'short',
 }))
 
+const sheetColumns = computed(() => props.tv
+    ? `4.2rem repeat(${visibleColumns.value.length}, minmax(16rem, 1fr))`
+    : `3.4rem repeat(${visibleColumns.value.length}, minmax(0, 240px))`)
+
+const headStyle = computed(() => ({
+    gridTemplateColumns: sheetColumns.value,
+}))
+
 const boardStyle = computed(() => ({
     '--band': bandHeight.value,
-    gridTemplateColumns: props.tv
-        ? `4.2rem repeat(${visibleColumns.value.length}, minmax(16rem, 1fr))`
-        : `3.4rem repeat(${visibleColumns.value.length}, minmax(0, 240px))`,
+    gridTemplateColumns: sheetColumns.value,
     gridTemplateRows: `auto ${slots.value.map((slot) => {
         if (slot.kind === 'gap' || slot.kind === 'fold') return '2.2rem'
         if (slot.fine) return 'minmax(1.4rem, auto)'
@@ -873,7 +879,38 @@ watch(() => props.tv, async (on) => {
         <p v-if="!services.length" class="tl-note">No checklists for this day.</p>
         <p v-else-if="!visibleColumns.length" class="tl-note">Turn on a service to see its day.</p>
 
-        <div v-else class="tl-board" :style="boardStyle">
+        <div v-else class="tl-scroll">
+            <div class="tl-pin" :style="headStyle">
+                <div class="tl-pin-rail"></div>
+                <header v-for="column in visibleColumns" :key="column.name" class="tl-head">
+                    <div class="tl-head-row">
+                        <button
+                            type="button"
+                            class="tl-fold"
+                            :aria-expanded="columnOpen(column.name)"
+                            :aria-label="columnOpen(column.name) ? `Collapse ${column.title}` : `Expand ${column.title}`"
+                            @click="toggleOpened(column.name)"
+                        >
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+                        </button>
+                        <button type="button" class="tl-head-name" :title="`Open ${column.title} by service`" @click="emit('open-service', column.name)">
+                            {{ column.title }}
+                        </button>
+                        <span class="tl-head-count">{{ column.happened }}/{{ column.total }}</span>
+                    </div>
+                    <div
+                        class="tl-progress"
+                        role="progressbar"
+                        aria-valuemin="0"
+                        :aria-valuemax="column.total"
+                        :aria-valuenow="column.happened"
+                        :aria-label="`${column.title}: ${column.happened} of ${column.total} steps happened`"
+                    >
+                        <span :style="{ width: column.total ? `${(column.happened / column.total) * 100}%` : '0%' }"></span>
+                    </div>
+                </header>
+            </div>
+        <div class="tl-board" :style="boardStyle">
             <div class="tl-rail">
                 <div class="tl-rail-head"></div>
                 <template v-for="slot in slots" :key="slot.key">
@@ -915,32 +952,34 @@ watch(() => props.tv, async (on) => {
                 :style="{ gridColumn: index + 2 }"
                 :aria-label="column.title"
             >
-                <header class="tl-head">
-                    <div class="tl-head-row">
-                        <button
-                            type="button"
-                            class="tl-fold"
-                            :aria-expanded="columnOpen(column.name)"
-                            :aria-label="columnOpen(column.name) ? `Collapse ${column.title}` : `Expand ${column.title}`"
-                            @click="toggleOpened(column.name)"
+                <div class="tl-unplaced">
+                    <header class="tl-head tl-head--inline">
+                        <div class="tl-head-row">
+                            <button
+                                type="button"
+                                class="tl-fold"
+                                :aria-expanded="columnOpen(column.name)"
+                                :aria-label="columnOpen(column.name) ? `Collapse ${column.title}` : `Expand ${column.title}`"
+                                @click="toggleOpened(column.name)"
+                            >
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+                            </button>
+                            <button type="button" class="tl-head-name" :title="`Open ${column.title} by service`" @click="emit('open-service', column.name)">
+                                {{ column.title }}
+                            </button>
+                            <span class="tl-head-count">{{ column.happened }}/{{ column.total }}</span>
+                        </div>
+                        <div
+                            class="tl-progress"
+                            role="progressbar"
+                            aria-valuemin="0"
+                            :aria-valuemax="column.total"
+                            :aria-valuenow="column.happened"
+                            :aria-label="`${column.title}: ${column.happened} of ${column.total} steps happened`"
                         >
-                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
-                        </button>
-                        <button type="button" class="tl-head-name" :title="`Open ${column.title} by service`" @click="emit('open-service', column.name)">
-                            {{ column.title }}
-                        </button>
-                        <span class="tl-head-count">{{ column.happened }}/{{ column.total }}</span>
-                    </div>
-                    <div
-                        class="tl-progress"
-                        role="progressbar"
-                        aria-valuemin="0"
-                        :aria-valuemax="column.total"
-                        :aria-valuenow="column.happened"
-                        :aria-label="`${column.title}: ${column.happened} of ${column.total} steps happened`"
-                    >
-                        <span :style="{ width: column.total ? `${(column.happened / column.total) * 100}%` : '0%' }"></span>
-                    </div>
+                            <span :style="{ width: column.total ? `${(column.happened / column.total) * 100}%` : '0%' }"></span>
+                        </div>
+                    </header>
                     <ul v-if="column.unplaced.length" class="tl-off">
                         <li v-for="item in column.unplaced" :key="item.key" :ref="(el) => setCardEl(item.key, el)">
                             <button
@@ -972,7 +1011,7 @@ watch(() => props.tv, async (on) => {
                             </dl>
                         </li>
                     </ul>
-                </header>
+                </div>
 
                 <template v-for="slot in slots" :key="slot.key">
                     <div
@@ -1068,6 +1107,7 @@ watch(() => props.tv, async (on) => {
                 </div>
             </div>
         </div>
+        </div>
 
         <section
             v-if="problems.length"
@@ -1127,6 +1167,8 @@ watch(() => props.tv, async (on) => {
     flex-direction: column;
     gap: 1rem;
     min-width: 0;
+    flex: 1;
+    min-height: 0;
 }
 
 .tl-toolbar {
@@ -1299,11 +1341,40 @@ watch(() => props.tv, async (on) => {
     font-size: 0.875rem;
 }
 
+.tl-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+}
+
+.tl-pin {
+    position: sticky;
+    top: 0;
+    z-index: 6;
+    display: grid;
+    column-gap: 0.75rem;
+    align-items: stretch;
+    background: #fff;
+    padding-bottom: 0.6rem;
+}
+
+.tl-pin-rail {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: #fff;
+}
+
+.tl-rail-head,
+.tl-unplaced:not(:has(.tl-off)) {
+    min-height: 0;
+    height: 0;
+}
+
 .tl-board {
     position: relative;
     display: grid;
     column-gap: 0.75rem;
-    overflow-x: auto;
     padding-bottom: 0.5rem;
 }
 
@@ -1524,11 +1595,7 @@ watch(() => props.tv, async (on) => {
 }
 
 .tl-head {
-    position: sticky;
-    top: 0;
-    z-index: 4;
     align-self: stretch;
-    margin-bottom: 0.6rem;
     background: #fff;
     border: 1px solid #e7f3e6;
     border-radius: 18px;
@@ -1536,6 +1603,10 @@ watch(() => props.tv, async (on) => {
     display: flex;
     flex-direction: column;
     gap: 0.55rem;
+}
+
+.tl-head--inline {
+    display: none;
 }
 
 .tl-head-row {
@@ -2025,8 +2096,8 @@ watch(() => props.tv, async (on) => {
     border-bottom: 1px solid #e7f3e6;
 }
 
-.timeline--tv .tl-head {
-    top: 3.25rem;
+.timeline--tv .tl-pin {
+    top: 0;
 }
 
 .timeline--tv .tl-problems {
@@ -2062,6 +2133,22 @@ watch(() => props.tv, async (on) => {
 
     .tl-stats {
         margin-left: 0;
+    }
+
+    .tl-pin {
+        display: none;
+    }
+
+    .tl-unplaced,
+    .tl-unplaced:not(:has(.tl-off)) {
+        height: auto;
+    }
+
+    .tl-head--inline {
+        display: flex;
+        position: sticky;
+        top: 0;
+        z-index: 4;
     }
 
     .tl-board {
