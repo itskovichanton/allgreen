@@ -222,6 +222,8 @@ function onDay(instant: Date | null): instant is Date {
     return !!instant && ymdInZone(instant, props.timeZone) === props.day
 }
 
+const toneNow = computed(() => Math.floor(props.now / 60_000) * 60_000)
+
 function buildColumn(group: ServiceChecklists): TimelineColumn {
     const zone = standZone(group)
     const cards = group.checklists || []
@@ -231,7 +233,7 @@ function buildColumn(group: ServiceChecklists): TimelineColumn {
     let happened = 0
     cards.forEach((card, cardIndex) => {
         (card.steps || []).forEach((step, stepIndex) => {
-            const tone = toneOfStep(step, props.day, zone, props.now, lateToleranceMs(group, step))
+            const tone = toneOfStep(step, props.day, zone, toneNow.value, lateToleranceMs(group, step))
             const actual = parseApiDate(step.actual_at)
             const deadline = expectedDeadline(step, props.day, zone)
             const done = tone === 'success' || tone === 'error'
@@ -282,7 +284,7 @@ function byName(a: TimelineColumn, b: TimelineColumn): number {
 }
 
 function nextEventAt(column: TimelineColumn): number {
-    const from = props.isToday ? props.now : Number.NEGATIVE_INFINITY
+    const from = props.isToday ? toneNow.value : Number.NEGATIVE_INFINITY
     let best = Number.POSITIVE_INFINITY
     for (const item of column.items) {
         if (item.sortMs >= from && item.sortMs < best) best = item.sortMs
@@ -298,7 +300,7 @@ function stepOrigin(): number | null {
 }
 
 function alertRank(column: TimelineColumn): [number, number] {
-    const now = props.isToday ? props.now : Number.POSITIVE_INFINITY
+    const now = props.isToday ? toneNow.value : Number.POSITIVE_INFINITY
     const origin = stepOrigin()
     let inStep = Number.POSITIVE_INFINITY
     let reached = Number.NEGATIVE_INFINITY
@@ -728,7 +730,7 @@ function lateLabel(item: TimelineItem): string {
         item.step,
         props.day,
         standZone(group),
-        props.now,
+        toneNow.value,
         lateToleranceMs(group, item.step),
     )
     return formatAccumulatedLateness(late)
@@ -981,7 +983,12 @@ watch(() => props.tv, async (on) => {
                         </div>
                     </header>
                     <ul v-if="column.unplaced.length" class="tl-off">
-                        <li v-for="item in column.unplaced" :key="item.key" :ref="(el) => setCardEl(item.key, el)">
+                        <li
+                            v-for="item in column.unplaced"
+                            :key="item.key"
+                            v-memo="[item.tone, item.expected, item.actual, expanded[item.key] ? 1 : 0]"
+                            :ref="(el) => setCardEl(item.key, el)"
+                        >
                             <button
                                 type="button"
                                 class="tl-card tl-card--compact"
@@ -1040,6 +1047,7 @@ watch(() => props.tv, async (on) => {
                         <div
                             v-for="item in bandItems(column, slot)"
                             :key="item.key"
+                            v-memo="[item.tone, item.expected, item.actual, expanded[item.key] ? 1 : 0]"
                             :ref="(el) => setCardEl(item.key, el)"
                             class="tl-item"
                         >

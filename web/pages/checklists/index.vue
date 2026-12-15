@@ -5,7 +5,6 @@ import {
     expectedDeadline,
     formatAccumulatedLateness,
     formatExpectedLabel,
-    isStepLate,
     lateToleranceMs,
     shiftIsoDay,
     standZone,
@@ -33,6 +32,7 @@ const {
     fetchChecklistHistory,
 } = useProjects()
 const { formatTimeAgo, nowTick } = useFormatTime()
+const toneNow = computed(() => Math.floor(nowTick.value / 60_000) * 60_000)
 const { resolved: timeZone } = useTimezone()
 const { token } = useAuth()
 const { fetchWithFailover } = useApiBaseUrl()
@@ -142,8 +142,9 @@ const source = computed(() => {
     return historyGroups.value
 })
 
-const services = computed(() => {
+const rankedServices = computed(() => {
     const words = query.value.trim().toLowerCase().split(/\s+/).filter(Boolean)
+    const dayIso = day.value || today()
     const rows = source.value.filter((group) => {
         const env = envFromUnit(group.service_name) || envFromUnit(group.service)
         if (!allowsEnvironment(env)) return false
@@ -151,13 +152,26 @@ const services = computed(() => {
         const description = (group.description || '').toLowerCase()
         return words.every((word) => name.includes(word) || description.includes(word))
     })
-    return [...rows].sort((a, b) => {
-        const aBad = serviceHasAlert(a) ? 0 : 1
-        const bBad = serviceHasAlert(b) ? 0 : 1
-        if (aBad !== bBad) return aBad - bBad
-        return (a.service || '').localeCompare(b.service || '', undefined, { sensitivity: 'base' })
-    })
+    return rows
+        .map((group) => {
+            const zone = standZone(group)
+            let alert = false
+            let error = false
+            for (const card of group.checklists || []) {
+                const tone = worstTone(stepTones(card, zone, group, dayIso))
+                if (tone === 'error') error = true
+                if (tone === 'error' || tone === 'overdue') alert = true
+                if (error && alert) break
+            }
+            return { group, alert, error }
+        })
+        .sort((a, b) => {
+            if (a.alert !== b.alert) return Number(b.alert) - Number(a.alert)
+            return (a.group.service || '').localeCompare(b.group.service || '', undefined, { sensitivity: 'base' })
+        })
 })
+
+const services = computed(() => rankedServices.value.map((row) => row.group))
 
 watch(services, (rows) => {
     if (!rows.length) {
@@ -172,15 +186,20 @@ watch(services, (rows) => {
 const selected = computed(() => services.value.find((row) => row.service_name === selectedName.value) || null)
 
 const selectedCards = computed(() => {
-    void nowTick.value
-    const views = (selected.value?.checklists || []).map((card) => ({
-        card,
-        tone: cardTone(card),
-        tones: tonesIn(card),
-        past: cardIsPast(card),
-        complete: cardIsComplete(card),
-        runs: stepRuns(card),
-    }))
+    const zone = standZone(selected.value)
+    const views = (selected.value?.checklists || []).map((card) => {
+        const tones = stepTones(card, zone)
+        const tone = worstTone(tones)
+        return {
+            card,
+            tone,
+            tones: presentTones(tones),
+            past: cardIsPast(card, tones, zone),
+            idle: tones.length > 0 && tones.every((item) => item === 'waiting'),
+            complete: tones.length > 0 && tones.every((item) => item === 'success' || item === 'error'),
+            runs: stepRuns(card, tones),
+        }
+    })
     const rank = (tone: StepTone) => (tone === 'error' || tone === 'overdue' ? 0 : 1)
     return views.sort((a, b) => {
         const byTone = rank(a.tone) - rank(b.tone)
@@ -393,72 +412,51 @@ async function refresh() {
     }
 }
 
-function serviceHasError(group: ServiceChecklists): boolean {
-    return (group.checklists || []).some((card) =>
-        card.status === 'error' || (card.steps || []).some((step) => step.status === 'error'))
+function stepTones(
+    card: ChecklistCard,
+    zone = standZone(selected.value),
+    group: ServiceChecklists | null = selected.value,
+    dayIso = day.value || today(),
+): StepTone[] {
+    return (card.steps || []).map((step) => toneOfStep(
+        step,
+        dayIso,
+        zone,
+        toneNow.value,
+        lateToleranceMs(group, step),
+    ))
 }
 
-function serviceHasAlert(group: ServiceChecklists): boolean {
-    const zone = standZone(group)
-    return (group.checklists || []).some((card) => cardHasAlert(card, zone))
+function worstTone(tones: StepTone[]): StepTone {
+    if (tones.includes('error')) return 'error'
+    if (tones.includes('overdue')) return 'overdue'
+    if (!tones.length || tones.includes('waiting')) return 'waiting'
+    return 'success'
 }
 
-function stepIsLate(step: ChecklistStep, zone = standZone(selected.value)): boolean {
-    return isStepLate(step, day.value || today(), zone, nowTick.value, lateToleranceMs(selected.value, step))
-}
-
-function cardHasError(card: ChecklistCard): boolean {
-    return cardTone(card) === 'error'
-}
-
-function cardHasAlert(card: ChecklistCard, zone = standZone(selected.value)): boolean {
-    const tone = cardTone(card, zone)
-    return tone === 'error' || tone === 'overdue'
-}
-
-function cardTone(card: ChecklistCard, zone = standZone(selected.value)): StepTone {
+function cardIsPast(card: ChecklistCard, tones: StepTone[], zone: string): boolean {
     const steps = card.steps || []
-    if (card.status === 'error' || steps.some((step) => step.status === 'error' || stepTone(step) === 'error')) return 'error'
-    if (card.status === 'overdue' || steps.some((step) => stepIsLate(step, zone) || stepTone(step) === 'overdue')) return 'overdue'
-    if (steps.some((step) => stepTone(step) === 'waiting')) return 'waiting'
-    if (steps.length && steps.every((step) => stepTone(step) === 'success')) return 'success'
-    return 'waiting'
-}
-
-function stepIsFinal(step: ChecklistStep): boolean {
-    const tone = stepTone(step)
-    return tone === 'success' || tone === 'error'
-}
-
-function cardIsComplete(card: ChecklistCard): boolean {
-    const steps = card.steps || []
-    return steps.length > 0 && steps.every(stepIsFinal)
-}
-
-function momentIsPast(step: ChecklistStep): boolean {
-    if (stepIsFinal(step)) return true
-    const deadline = expectedDeadline(step, day.value || today(), standZone(selected.value))
-    if (!deadline) return false
-    return nowTick.value > deadline.getTime()
-}
-
-function cardIsPast(card: ChecklistCard): boolean {
-    const steps = card.steps || []
-    return steps.length > 0 && steps.every(momentIsPast)
+    if (!steps.length) return false
+    return steps.every((step, index) => {
+        const tone = tones[index]
+        if (tone === 'success' || tone === 'error') return true
+        const deadline = expectedDeadline(step, day.value || today(), zone)
+        return !!deadline && toneNow.value > deadline.getTime()
+    })
 }
 
 function stepTone(step: ChecklistStep): StepTone {
-    return toneOfStep(step, day.value || today(), standZone(selected.value), nowTick.value, lateToleranceMs(selected.value, step))
+    return toneOfStep(step, day.value || today(), standZone(selected.value), toneNow.value, lateToleranceMs(selected.value, step))
 }
 
 function foldKey(cardId: string): string {
     return `${selectedName.value}::${cardId}`
 }
 
-function isFolded(cardId: string, past = false): boolean {
+function isFolded(cardId: string, folded = false): boolean {
     const stored = foldedCards.value[foldKey(cardId)]
     if (stored !== undefined) return stored
-    return past
+    return folded
 }
 
 function toggleFold(cardId: string, past: boolean) {
@@ -472,7 +470,7 @@ function toggleFold(cardId: string, past: boolean) {
 function collapseCompleted() {
     const next = { ...foldedCards.value }
     for (const view of selectedCards.value) {
-        if (!isFolded(view.card.id, view.past)) next[foldKey(view.card.id)] = true
+        if (!isFolded(view.card.id, view.past || view.idle)) next[foldKey(view.card.id)] = true
     }
     foldedCards.value = next
 }
@@ -495,10 +493,10 @@ function toggleStep(cardId: string, name: string) {
     }
 }
 
-function cardMemo(view: { card: ChecklistCard, past: boolean, runs: StepRun[], tones: StepTone[] }): string {
+function cardMemo(view: { card: ChecklistCard, past: boolean, idle: boolean, runs: StepRun[], tones: StepTone[] }): string {
     const id = view.card.id
     const tones = view.tones.join(',')
-    if (isFolded(id, view.past)) return `closed:${tones}`
+    if (isFolded(id, view.past || view.idle)) return `closed:${tones}`
     let open = ''
     for (const run of view.runs) {
         if (run.steps.length > 1 && isRunOpen(id, run)) open += run.key
@@ -506,7 +504,7 @@ function cardMemo(view: { card: ChecklistCard, past: boolean, runs: StepRun[], t
             if (isStepOpen(id, step.name)) open += step.name
         }
     }
-    return `${nowTick.value}:${tones}:${open}`
+    return `${Math.floor(nowTick.value / 60_000)}:${tones}:${open}`
 }
 
 type StepRun = {
@@ -524,22 +522,21 @@ const TONE_WORD: Record<StepTone, string> = {
 
 const TONE_ORDER: StepTone[] = ['error', 'overdue', 'waiting', 'success']
 
-function tonesIn(card: ChecklistCard): StepTone[] {
-    const present = new Set<StepTone>()
-    for (const step of card.steps || []) present.add(stepTone(step))
+function presentTones(tones: StepTone[]): StepTone[] {
+    const present = new Set(tones)
     return TONE_ORDER.filter((tone) => present.has(tone))
 }
 
 const openRuns = ref<Record<string, boolean>>({})
 
-function stepRuns(card: ChecklistCard): StepRun[] {
+function stepRuns(card: ChecklistCard, tones: StepTone[]): StepRun[] {
     const runs: StepRun[] = []
-    for (const step of card.steps || []) {
-        const tone = stepTone(step)
+    ;(card.steps || []).forEach((step, index) => {
+        const tone = tones[index]
         const last = runs[runs.length - 1]
         if (last && last.tone === tone) last.steps.push(step)
         else runs.push({ key: `${tone}:${step.name}`, tone, steps: [step] })
-    }
+    })
     return runs
 }
 
@@ -709,12 +706,12 @@ function stepLabel(step: ChecklistStep): string {
             <p v-else-if="!source.length" class="services-empty">No checklists for this day.</p>
             <p v-else-if="!services.length" class="services-empty">No services match.</p>
             <ul v-else class="service-list">
-                <li v-for="group in services" :key="group.service_name">
+                <li v-for="row in rankedServices" :key="row.group.service_name">
                     <button
                         type="button"
                         class="service"
-                        :class="{ 'service--current': group.service_name === selectedName }"
-                        @click="selectedName = group.service_name"
+                        :class="{ 'service--current': row.group.service_name === selectedName }"
+                        @click="selectedName = row.group.service_name"
                     >
                         <span class="service-mark" aria-hidden="true">
                             <svg viewBox="0 0 24 24">
@@ -723,16 +720,16 @@ function stepLabel(step: ChecklistStep): string {
                             </svg>
                         </span>
                         <span class="service-copy">
-                            <span class="service-name">{{ group.service }}</span>
-                            <span v-if="group.description" class="service-desc">{{ group.description }}</span>
+                            <span class="service-name">{{ row.group.service }}</span>
+                            <span v-if="row.group.description" class="service-desc">{{ row.group.description }}</span>
                         </span>
                         <span
                             class="dot"
                             :class="{
-                                'dot--error': serviceHasError(group),
-                                'dot--overdue': !serviceHasError(group) && serviceHasAlert(group),
+                                'dot--error': row.error,
+                                'dot--overdue': !row.error && row.alert,
                             }"
-                            :aria-label="serviceHasError(group) ? 'Error' : (serviceHasAlert(group) ? 'Overdue' : 'On time')"
+                            :aria-label="row.error ? 'Error' : (row.alert ? 'Overdue' : 'On time')"
                         ></span>
                     </button>
                 </li>
@@ -776,15 +773,15 @@ function stepLabel(step: ChecklistStep): string {
                         :key="view.card.id"
                         v-memo="[cardMemo(view)]"
                         class="card"
-                        :class="{ 'card--folded': isFolded(view.card.id, view.past) }"
+                        :class="{ 'card--folded': isFolded(view.card.id, view.past || view.idle) }"
                     >
                         <button
                             type="button"
                             class="card-head"
-                            :aria-expanded="!isFolded(view.card.id, view.past)"
+                            :aria-expanded="!isFolded(view.card.id, view.past || view.idle)"
                             @click="toggleFold(view.card.id, view.past)"
                         >
-                            <MetaIcon :name="isFolded(view.card.id, view.past) ? 'chevron-right' : 'chevron-down'" />
+                            <MetaIcon :name="isFolded(view.card.id, view.past || view.idle) ? 'chevron-right' : 'chevron-down'" />
                             <span class="card-title">{{ view.card.title || view.card.id }}</span>
                             <span class="card-count">{{ (view.card.steps || []).length }}</span>
                             <span class="card-dots" :aria-label="view.tones.map((tone) => TONE_WORD[tone]).join(', ')">
@@ -796,7 +793,7 @@ function stepLabel(step: ChecklistStep): string {
                                 ></span>
                             </span>
                         </button>
-                        <div v-if="!isFolded(view.card.id, view.past)" class="card-body">
+                        <div v-if="!isFolded(view.card.id, view.past || view.idle)" class="card-body">
                             <div class="table-wrap">
                                 <table>
                                     <colgroup>

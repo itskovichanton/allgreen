@@ -1,7 +1,27 @@
 /** Build and format instants in a chosen IANA timezone. */
 
+const formatters = new Map<string, Intl.DateTimeFormat>()
+
+function formatter(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+    const key = `${locale}\0${options.timeZone}\0${JSON.stringify(options)}`
+    let cached = formatters.get(key)
+    if (!cached) {
+        cached = new Intl.DateTimeFormat(locale, options)
+        formatters.set(key, cached)
+    }
+    return cached
+}
+
+const offsetByHour = new Map<string, number>()
+const ymdCache = new Map<string, string>()
+const formatCache = new Map<string, string>()
+
 function zoneOffsetMs(instant: Date, timeZone: string): number {
-    const dtf = new Intl.DateTimeFormat('en-US', {
+    const hour = Math.floor(instant.getTime() / 3_600_000)
+    const key = `${timeZone}\0${hour}`
+    const cached = offsetByHour.get(key)
+    if (cached !== undefined) return cached
+    const dtf = formatter('en-US', {
         timeZone,
         year: 'numeric',
         month: '2-digit',
@@ -24,7 +44,9 @@ function zoneOffsetMs(instant: Date, timeZone: string): number {
         Number(parts.minute),
         Number(parts.second),
     )
-    return asUtc - instant.getTime()
+    const offset = asUtc - instant.getTime()
+    offsetByHour.set(key, offset)
+    return offset
 }
 
 /** Wall-clock time in `timeZone` → UTC Date. */
@@ -63,7 +85,12 @@ export function formatInZone(
     timeZone: string,
     options: Intl.DateTimeFormatOptions,
 ): string {
-    return date.toLocaleString('en-GB', { ...options, timeZone })
+    const key = `${timeZone}\0${date.getTime()}\0${options.hour || ''}\0${options.minute || ''}\0${options.second || ''}\0${options.day || ''}\0${options.month || ''}\0${options.year || ''}\0${options.hourCycle || ''}\0${options.timeZoneName || ''}`
+    const cached = formatCache.get(key)
+    if (cached !== undefined) return cached
+    const text = formatter('en-GB', { ...options, timeZone }).format(date)
+    formatCache.set(key, text)
+    return text
 }
 
 export function clockInZone(date: Date, timeZone: string): string {
@@ -97,8 +124,11 @@ export function wallTimeAtOffset(
 }
 
 export function ymdInZone(date: Date, timeZone: string): string {
+    const key = `${timeZone}\0${date.getTime()}`
+    const cached = ymdCache.get(key)
+    if (cached !== undefined) return cached
     const parts = Object.fromEntries(
-        new Intl.DateTimeFormat('en-CA', {
+        formatter('en-CA', {
             timeZone,
             year: 'numeric',
             month: '2-digit',
@@ -108,5 +138,7 @@ export function ymdInZone(date: Date, timeZone: string): string {
             .filter((part) => part.type !== 'literal')
             .map((part) => [part.type, part.value]),
     ) as Record<string, string>
-    return `${parts.year}-${parts.month}-${parts.day}`
+    const ymd = `${parts.year}-${parts.month}-${parts.day}`
+    ymdCache.set(key, ymd)
+    return ymd
 }

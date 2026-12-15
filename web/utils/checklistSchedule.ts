@@ -71,7 +71,28 @@ export function shiftIsoDay(iso: string, days: number): string {
     return `${y}-${m}-${d}`
 }
 
+const deadlineCache = new Map<string, Date | null>()
+
 export function expectedDeadline(step: ChecklistStep, dayIso: string, zone: string): Date | null {
+    const key = [
+        zone,
+        dayIso,
+        step.expected_at || '',
+        step.schedule || '',
+        step.due_weekday ?? '',
+        step.due_day ?? '',
+        step.due_month ?? '',
+        step.kind || '',
+        step.gap_hours ?? '',
+    ].join('\0')
+    const cached = deadlineCache.get(key)
+    if (cached !== undefined) return cached
+    const value = deadlineOf(step, dayIso, zone)
+    deadlineCache.set(key, value)
+    return value
+}
+
+function deadlineOf(step: ChecklistStep, dayIso: string, zone: string): Date | null {
     const instant = expectedInstant(step)
     if (instant) return instant
     const clock = parseClock(step.expected_at)
@@ -141,6 +162,31 @@ export function formatAccumulatedLateness(ms: number): string {
     return `late ${secs}s`
 }
 
+/**
+ * A stored success or error belongs to this row only when it happened on the
+ * stand's calendar day of the deadline. Clock schedules are redrawn on the
+ * selected day, so yesterday's result must not stay green on a moment that
+ * has not come yet. An absolute expected instant already names one occurrence.
+ */
+const occurrenceCache = new Map<string, boolean>()
+
+function storedResultIsThisOccurrence(step: ChecklistStep, deadline: Date | null, zone: string): boolean {
+    const key = `${step.status}\0${step.actual_at || ''}\0${step.expected_at || ''}\0${deadline ? deadline.getTime() : ''}\0${zone}`
+    const cached = occurrenceCache.get(key)
+    if (cached !== undefined) return cached
+    const value = occurrenceOf(step, deadline, zone)
+    occurrenceCache.set(key, value)
+    return value
+}
+
+function occurrenceOf(step: ChecklistStep, deadline: Date | null, zone: string): boolean {
+    if (step.status !== 'success' && step.status !== 'error') return false
+    if (expectedInstant(step)) return true
+    const actual = step.actual_at ? parseApiDate(step.actual_at) : null
+    if (!deadline || !actual || !zone) return false
+    return ymdInZone(deadline, zone) === ymdInZone(actual, zone)
+}
+
 export function isStepLate(
     step: ChecklistStep,
     dayIso: string,
@@ -148,8 +194,8 @@ export function isStepLate(
     nowMs: number,
     toleranceMs = DEFAULT_LATE_TOLERANCE_MIN * 60_000,
 ): boolean {
-    if (step.status === 'success' || step.status === 'error') return false
     const deadline = expectedDeadline(step, dayIso, zone)
+    if (storedResultIsThisOccurrence(step, deadline, zone)) return false
     if (!deadline) return step.status === 'overdue'
     return nowMs > deadline.getTime() + Math.max(0, toleranceMs)
 }
@@ -161,20 +207,35 @@ export function toneOfStep(
     nowMs: number,
     toleranceMs = DEFAULT_LATE_TOLERANCE_MIN * 60_000,
 ): StepTone {
-    if (step.status === 'error') return 'error'
-    if (step.status === 'success') return 'success'
-    if (isStepLate(step, dayIso, zone, nowMs, toleranceMs)) return 'overdue'
+    const deadline = expectedDeadline(step, dayIso, zone)
+    if (storedResultIsThisOccurrence(step, deadline, zone)) {
+        return step.status === 'error' ? 'error' : 'success'
+    }
+    if (!deadline) return step.status === 'overdue' ? 'overdue' : 'waiting'
+    if (nowMs > deadline.getTime() + Math.max(0, toleranceMs)) return 'overdue'
     return 'waiting'
 }
 
+const zoneNameFormatters = new Map<string, Intl.DateTimeFormat>()
+const zoneNameCache = new Map<string, string>()
+
 function zoneShortName(instant: Date, zone: string): string {
+    const key = `${zone}\0${Math.floor(instant.getTime() / 3_600_000)}`
+    const cached = zoneNameCache.get(key)
+    if (cached !== undefined) return cached
+    let name = ''
     try {
-        return new Intl.DateTimeFormat('en-GB', { timeZone: zone, timeZoneName: 'short' })
-            .formatToParts(instant)
-            .find((part) => part.type === 'timeZoneName')?.value || ''
+        let dtf = zoneNameFormatters.get(zone)
+        if (!dtf) {
+            dtf = new Intl.DateTimeFormat('en-GB', { timeZone: zone, timeZoneName: 'short' })
+            zoneNameFormatters.set(zone, dtf)
+        }
+        name = dtf.formatToParts(instant).find((part) => part.type === 'timeZoneName')?.value || ''
     } catch {
-        return ''
+        name = ''
     }
+    zoneNameCache.set(key, name)
+    return name
 }
 
 /** When the moment happened, in the service timezone. Falls back to the viewer's zone. */
