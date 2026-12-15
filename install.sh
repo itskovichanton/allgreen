@@ -345,7 +345,11 @@ note "Downloading images. The first run can take a few minutes."
 compose pull $services
 printf '\n'
 note "Starting the containers."
-compose up -d --no-build $services
+if ! compose up -d --no-build $services; then
+  echo "A container failed. Last lines from migrate:" >&2
+  compose logs --tail 40 migrate >&2 || true
+  exit 1
+fi
 
 admin_pin=$(env_get ALLGREEN_ADMIN_PIN)
 sentry=$(env_get PUBLIC_SENTRY_URL)

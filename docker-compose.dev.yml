@@ -1,0 +1,8 @@
+# Local checkout only. deploy/dev.sh adds this file.
+# The installer must not mount this path. A machine that only downloaded
+# docker-compose.yml has no deploy/postgres, and Docker then hides the SQL
+# files shipped inside the serviceapi image. migrate exits 1.
+services:
+  migrate:
+    volumes:
+      - ./deploy/postgres:/opt/allgreen/deploy/postgres:ro

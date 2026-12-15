@@ -24,8 +24,6 @@ services:
     image: monako9255/allgreen-serviceapi:${TAG:-latest}
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    volumes:
-      - ./deploy/postgres:/opt/allgreen/deploy/postgres:ro
     environment:
       PGHOST: ${PGHOST:-postgres}
       PGPORT: ${PGPORT:-5432}
