@@ -40,6 +40,12 @@ class MachineDutyUseCase(Protocol):
     def roster(self, session: Session) -> list[dict]:
         ...
 
+    def coverage_for(self, user_id: int) -> list[dict]:
+        ...
+
+    def leave_owned(self, user_id: int, ip: str) -> dict:
+        ...
+
     def tell(self, ip: str, text: str) -> bool:
         ...
 
@@ -286,6 +292,39 @@ class MachineDutyUseCaseImpl(MachineDutyUseCase):
         rows = list(MachineDutyM.select())
         names = self._names(row.user_id for row in rows)
         return [{"ip": row.ip, "name": names.get(row.user_id) or "", "user_id": row.user_id} for row in rows]
+
+    def coverage_for(self, user_id: int) -> list[dict]:
+        try:
+            user_id = int(user_id)
+        except (TypeError, ValueError):
+            return []
+        rows = list(MachineDutyM.select().where(MachineDutyM.user_id == user_id))
+        result = []
+        for row in rows:
+            catalog = MachineCatalogM.get_or_none(MachineCatalogM.ip == row.ip)
+            result.append({
+                "kind": "machine",
+                "id": row.ip,
+                "name": _clean(catalog.name) if catalog is not None else "",
+                "label": self.label(row.ip),
+                "since": _stamp(row.assigned_at),
+            })
+        return result
+
+    def leave_owned(self, user_id: int, ip: str) -> dict:
+        ip = _clean(ip)
+        try:
+            user_id = int(user_id)
+        except (TypeError, ValueError):
+            return {"cleared": False}
+        row = MachineDutyM.get_or_none(MachineDutyM.ip == ip) if ip else None
+        if row is None or row.user_id != user_id:
+            return {"cleared": False}
+        user = UserM.get_or_none(UserM.id == user_id)
+        label = self.label(ip)
+        MachineDutyM.delete().where(MachineDutyM.ip == ip).execute()
+        self._log(ip, user_id, user_id, f"{_person_label(user)} left duty.")
+        return {"cleared": True, "label": label}
 
     def tell(self, ip: str, text: str) -> bool:
         ip = _clean(ip)

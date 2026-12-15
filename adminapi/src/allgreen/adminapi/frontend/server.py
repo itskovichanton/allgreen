@@ -404,6 +404,33 @@ class Server:
             return self.presenter.present(
                 await self.controller.sync_telegram_topic(self.caller(request), body))
 
+        @self.fast_api.post("/telegram/officer")
+        async def officer_snapshot(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.officer_snapshot(self.caller(request), body.get("telegram_username")))
+
+        @self.fast_api.post("/telegram/officer/leave")
+        async def officer_leave(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.officer_leave(
+                    self.caller(request),
+                    body.get("telegram_username"),
+                    body.get("kind"),
+                    body.get("ref"),
+                ))
+
+        @self.fast_api.post("/telegram/officer/unmute")
+        async def officer_unmute(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.officer_unmute(
+                    self.caller(request),
+                    body.get("telegram_username"),
+                    body.get("service"),
+                    body.get("unit"),
+                    body.get("category"),
+                    body.get("checker"),
+                ))
+
         @self.fast_api.post("/telegram/actor")
         async def telegram_actor(request: Request, body: dict = Body(...)):
             return self.presenter.present(

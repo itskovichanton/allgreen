@@ -39,6 +39,15 @@ class AdminApi(Protocol):
     def mute_check(self, service: str, unit: str, category: str, checker: str) -> bool:
         ...
 
+    def officer(self, telegram_username: str) -> dict:
+        ...
+
+    def leave_duty(self, telegram_username: str, kind: str, ref: str) -> dict:
+        ...
+
+    def unmute_check(self, telegram_username: str, service: str, unit: str, category: str, checker: str) -> dict:
+        ...
+
 
 @bean(config=("adminapi", _Config, _Config()))
 class AdminApiImpl(AdminApi):
@@ -118,6 +127,37 @@ class AdminApiImpl(AdminApi):
             )
             return False
         return True
+
+    def officer(self, telegram_username: str) -> dict:
+        result = self._result(self._session.post(
+            f"{self.config.url}/telegram/officer",
+            json={"telegram_username": telegram_username},
+        ))
+        return result if isinstance(result, dict) else {"ok": False}
+
+    def leave_duty(self, telegram_username: str, kind: str, ref: str) -> dict:
+        result = self._result(self._session.post(
+            f"{self.config.url}/telegram/officer/leave",
+            json={"telegram_username": telegram_username, "kind": kind, "ref": str(ref)},
+        ))
+        return result if isinstance(result, dict) else {"ok": False}
+
+    def unmute_check(self, telegram_username: str, service: str, unit: str, category: str, checker: str) -> dict:
+        try:
+            result = self._result(self._session.post(
+                f"{self.config.url}/telegram/officer/unmute",
+                json={
+                    "telegram_username": telegram_username,
+                    "service": service,
+                    "unit": unit,
+                    "category": category,
+                    "checker": checker,
+                },
+            ))
+        except Exception:
+            self.logger_service.get_file_logger("adminapi").exception("could not enable %s on %s", checker, service)
+            return {"ok": False}
+        return result if isinstance(result, dict) else {"ok": False}
 
     @staticmethod
     def _result(response):

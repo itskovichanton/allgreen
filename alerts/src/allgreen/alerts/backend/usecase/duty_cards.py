@@ -1,3 +1,5 @@
+import datetime
+
 from src.mybootstrap_core_itskovichanton.logger import LoggerService
 from src.mybootstrap_core_itskovichanton.redis_service import RedisService
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
@@ -97,10 +99,13 @@ class DutyCards:
         return {"ok": sent_any or not keep}
 
     async def _on_button(self, update, context, value: dict):
+        value = value or {}
+        if value.get("action") not in ("duty_disable", "duty_snooze"):
+            return False
         query = update.callback_query if update is not None else None
         note = ""
         try:
-            note = await self._handle(update, value or {})
+            note = await self._handle(update, value)
         except Exception:
             self._logger.exception("duty button")
             note = "Could not do that"
@@ -109,6 +114,7 @@ class DutyCards:
                 await query.answer(note or "")
             except Exception:
                 self._logger.exception("duty button answer")
+        return True
 
     async def _handle(self, update, value: dict) -> str:
         action = value.get("action")
@@ -130,7 +136,8 @@ class DutyCards:
 
     async def _snooze(self, chat_id: int, full: str) -> str:
         self._snoozes.delete(full)
-        self._snoozes.set(full, {"on": True}, ttl=_QUIET_SEC)
+        until = datetime.datetime.now() + datetime.timedelta(seconds=_QUIET_SEC)
+        self._snoozes.set(full, {"until": until.strftime("%H:%M")}, ttl=_QUIET_SEC)
         self._cards.delete(full)
         await self.tg.dismiss_dm(chat_id, full)
         return "Snoozed for 10 min"

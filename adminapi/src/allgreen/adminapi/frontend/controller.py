@@ -10,6 +10,7 @@ from src.allgreen.adminapi.backend.usecase.get_machine_team import GetMachineTea
 from src.allgreen.adminapi.backend.usecase.get_service_team import GetServiceTeamUseCase
 from src.allgreen.adminapi.backend.usecase.get_user import GetUserUseCase
 from src.allgreen.adminapi.backend.usecase.machine_duty import MachineDutyUseCase
+from src.allgreen.adminapi.backend.usecase.officer_bot import OfficerBotUseCase
 from src.allgreen.adminapi.backend.usecase.service_duty import ServiceDutyUseCase
 from src.allgreen.adminapi.backend.usecase.machine_status import MachineStatusUseCase
 from src.allgreen.adminapi.backend.usecase.manage_machines import ManageMachinesUseCase
@@ -44,6 +45,7 @@ class Controller:
     machine_status_uc: MachineStatusUseCase
     machine_duty_uc: MachineDutyUseCase
     service_duty_uc: ServiceDutyUseCase
+    officer_bot_uc: OfficerBotUseCase
     system_settings_uc: SystemSettingsUseCase
     service_health_settings_uc: ServiceHealthSettingsUseCase
     update_service_uc: UpdateServiceUseCase
@@ -329,6 +331,35 @@ class Controller:
                 "chat_id": body.get("chat_id"),
                 "thread_id": body.get("thread_id"),
                 "title": body.get("title"),
+            },
+            unbox_call=True,
+        )
+
+    async def officer_snapshot(self, caller: Caller, telegram_username: str):
+        return await self.action_runner.run(
+            self.officer_bot_uc.snapshot,
+            call={"session": caller.session, "telegram_username": telegram_username},
+            unbox_call=True,
+        )
+
+    async def officer_leave(self, caller: Caller, telegram_username: str, kind: str, ref: str):
+        return await self.action_runner.run(
+            self.officer_bot_uc.leave,
+            call={"session": caller.session, "telegram_username": telegram_username, "kind": kind, "ref": ref},
+            unbox_call=True,
+        )
+
+    async def officer_unmute(self, caller: Caller, telegram_username: str, service: str, unit: str,
+                             category: str, checker: str):
+        return await self.action_runner.run(
+            self.officer_bot_uc.unmute,
+            call={
+                "session": caller.session,
+                "telegram_username": telegram_username,
+                "service": service,
+                "unit": unit,
+                "category": category,
+                "checker": checker,
             },
             unbox_call=True,
         )

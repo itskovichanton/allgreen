@@ -1,4 +1,9 @@
-PYTHON ?= /Library/Frameworks/Python.framework/Versions/3.12/bin/python3
+MAC_PYTHON := /Library/Frameworks/Python.framework/Versions/3.12/bin/python3
+ifeq ($(wildcard $(MAC_PYTHON)),)
+PYTHON ?= python3
+else
+PYTHON ?= $(MAC_PYTHON)
+endif
 FW ?= /Library/Frameworks/Python.framework/Versions/3.12/lib/python3.12/site-packages/src
 PACKAGES := mybootstrap_core_itskovichanton mybootstrap_ioc_itskovichanton mybootstrap_mvc_itskovichanton mybootstrap_mvc_fastapi_itskovichanton mybootstrap_pyauth_itskovichanton
 
@@ -6,7 +11,7 @@ PACKAGES := mybootstrap_core_itskovichanton mybootstrap_ioc_itskovichanton myboo
 
 help:
 	@echo "make config             write local config.yml files (localhost, demo password allgreen)"
-	@echo "make dev                infra in Docker; serviceapi, adminapi, alerts, and Nuxt on this Mac"
+	@echo "make dev                infra in Docker; serviceapi, adminapi, alerts, and Nuxt on this machine"
 	@echo "make dev-stop           stop that dev stack; database volumes stay"
 	@echo "make dev-db             start Postgres, Redis, and GlitchTip"
 	@echo "make web                Nuxt dev server on :3000"
@@ -97,16 +102,16 @@ ps:
 	docker compose ps
 
 dev:
-	SDK="$(SDK)" PYTHON="$(PYTHON)" zsh deploy/dev.sh
+	SDK="$(SDK)" PYTHON="$(PYTHON)" bash deploy/dev.sh
 
 dev-stop:
-	zsh deploy/dev-stop.sh
+	bash deploy/dev-stop.sh
 
 dev-db:
 	docker compose up -d postgres redis migrate glitchtip-db glitchtip
 
 web:
-	zsh deploy/dev-ui.sh
+	bash deploy/dev-ui.sh
 
 test-unit:
 	$(PYTHON) -m pytest tests/unit -m unit

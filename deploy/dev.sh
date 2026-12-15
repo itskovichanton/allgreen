@@ -1,11 +1,19 @@
-#!/bin/zsh
-# Infra in Docker. serviceapi, adminapi, alerts, and Nuxt run on this Mac.
+#!/bin/bash
+# Infra in Docker. serviceapi, adminapi, alerts, and Nuxt run on this machine.
 # Ctrl+C stops the three Python services and the dev server.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
 
-python="${PYTHON:-/Library/Frameworks/Python.framework/Versions/3.12/bin/python3}"
+mac_python=/Library/Frameworks/Python.framework/Versions/3.12/bin/python3
+python="${PYTHON:-}"
+if [[ -z "$python" || ! -x "$python" ]]; then
+  if [[ -x "$mac_python" ]]; then
+    python=$mac_python
+  else
+    python=$(command -v python3)
+  fi
+fi
 sdk="${SDK:-$root/../allgreen-sdk}"
 
 export SERVICEAPI_INTERNAL_URL="${SERVICEAPI_INTERNAL_URL:-http://127.0.0.1:8081}"

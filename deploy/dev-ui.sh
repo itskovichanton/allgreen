@@ -1,5 +1,5 @@
-#!/bin/zsh
-# Local UI. Backend stays in Compose. Nuxt runs on this Mac so edits apply
+#!/bin/bash
+# Local UI. Backend stays in Compose. Nuxt runs on this machine so edits apply
 # without an image rebuild. The proxy must use the published ports: inside
 # the web image those names are serviceapi and adminapi.
 set -euo pipefail

@@ -1,5 +1,5 @@
-#!/bin/zsh
-# Stop what deploy/dev.sh and deploy/dev-ui.sh start on this Mac, then stop
+#!/bin/bash
+# Stop what deploy/dev.sh and deploy/dev-ui.sh start on this machine, then stop
 # the Docker services those scripts bring up. Volumes stay.
 set -u
 cd "$(dirname "$0")/.."
@@ -10,8 +10,7 @@ ask_stop() {
   kill -INT "$pid" 2>/dev/null || kill "$pid" 2>/dev/null || true
 }
 
-for pid in ${(f)"$(pgrep -f 'deploy/dev(-ui)?\.sh' 2>/dev/null || true)"}; do
-  [[ -n "$pid" ]] || continue
+for pid in $(pgrep -f 'deploy/dev(-ui)?\.sh' 2>/dev/null || true); do
   ask_stop "$pid"
 done
 
@@ -28,8 +27,7 @@ belongs_here() {
 stop_listeners() {
   local port=$1 signal=$2
   local pid
-  for pid in ${(f)"$(lsof -nP -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null || true)"}; do
-    [[ -n "$pid" ]] || continue
+  for pid in $(lsof -nP -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null || true); do
     belongs_here "$pid" || continue
     kill "$signal" "$pid" 2>/dev/null || true
   done

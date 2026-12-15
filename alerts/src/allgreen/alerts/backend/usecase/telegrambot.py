@@ -44,6 +44,19 @@ def _retry_wait(ex: BaseException):
     return None
 
 
+def _message_gone(ex: BaseException) -> bool:
+    text = str(ex).lower()
+    return any(phrase in text for phrase in (
+        "message to edit not found",
+        "message to be edited not found",
+        "message to delete not found",
+        "message_id_invalid",
+        "message identifier is not specified",
+        "message can't be found",
+        "message not found",
+    ))
+
+
 def _prepare_text(text: str, ttl_sec=None) -> str:
     text = text.strip()
     if ttl_sec:
@@ -75,10 +88,13 @@ class TelegramBotClient(Protocol):
     async def delete_msg(self, msg_id, thread=None, key=None, chat_id=None) -> bool:
         ...
 
+    async def pin_message(self, message_id: int, chat_id=None) -> bool:
+        ...
+
     async def send_error(self, text: str | BaseException, thread=None):
         ...
 
-    def add_command_handler(self, command, handler, filters=None):
+    def add_command_handler(self, command, handler, filters=None, group: int = 0):
         ...
 
     def has_work_group(self) -> bool:
@@ -346,8 +362,15 @@ class TelegramBotClientImpl(TelegramBotClient):
                 if query is None:
                     return
                 value = self._button_callbacks.get(query.data) or {}
+                handled = False
                 for private in list(self._private_callbacks):
-                    await private(update, context, value)
+                    try:
+                        handled = bool(await private(update, context, value)) or handled
+                    except Exception:
+                        self._logger.exception("private button")
+                        handled = True
+                if not handled:
+                    await query.answer()
                 return
             if chat is None or chat.id != self.cfg.work_group_chat_id:
                 return
@@ -379,9 +402,9 @@ class TelegramBotClientImpl(TelegramBotClient):
     def work_chat_id(self) -> int | None:
         return self.cfg.work_group_chat_id
 
-    def add_command_handler(self, command, handler, filters=None):
-        def adder(app, command=command, handler=handler, filters=filters):
-            app.add_handler(CommandHandler(command, handler, filters=filters))
+    def add_command_handler(self, command, handler, filters=None, group: int = 0):
+        def adder(app, command=command, handler=handler, filters=filters, group=group):
+            app.add_handler(CommandHandler(command, handler, filters=filters), group=group)
 
         self._remember(adder)
 
@@ -528,19 +551,21 @@ class TelegramBotClientImpl(TelegramBotClient):
                     ))
                 except BaseException as ex:
                     ex_str = str(ex)
-                    if ('not modified' in ex_str) or ('different event loop' in ex_str):
-                        return Message(message_id=msg_entry.msg_id, text=text, reply_markup=reply_markup,
-                                       message_thread_id=msg_entry.thread_id, date=msg_entry.updated_at,
-                                       chat=Chat(id=chat_id, type=""))
+                    same = Message(message_id=msg_entry.msg_id, text=text, reply_markup=reply_markup,
+                                   message_thread_id=msg_entry.thread_id or thread, date=msg_entry.updated_at,
+                                   chat=Chat(id=chat_id, type=""))
+                    if ('not modified' in ex_str) or ('different event loop' in ex_str) or not _message_gone(ex):
+                        if 'not modified' not in ex_str and 'different event loop' not in ex_str:
+                            self._logger.info("kept telegram message %s: %s", _key, ex)
+                        return same
                     await self.delete_msg(msg_id=msg_entry.msg_id, thread=msg_entry.thread_id, key=_key)
-                    await self.send_error(ex, thread=msg_entry.thread_id)
 
             return await _idemp_send(_key=None)
 
         try:
             m = await _idemp_send(key)
             msg_entry = _Msg(ttl_sec=ttl_sec, msg_id=m.message_id,
-                             thread_id=m.message_thread_id, updated_at=datetime.datetime.now(),
+                             thread_id=m.message_thread_id or thread, updated_at=datetime.datetime.now(),
                              text=text[:50])
             self._msgs.set(key, value=msg_entry)
             return m
@@ -592,3 +617,18 @@ class TelegramBotClientImpl(TelegramBotClient):
         finally:
             self._msgs.delete(key)
             print(f"delete msg with={key}")
+
+    async def pin_message(self, message_id: int, chat_id=None) -> bool:
+        target = chat_id or self.cfg.work_group_chat_id
+        if self._bot is None or not target or not message_id:
+            return False
+        try:
+            await self._telegram(lambda: self._bot.pin_chat_message(
+                chat_id=int(target),
+                message_id=int(message_id),
+                disable_notification=True,
+            ))
+            return True
+        except BaseException as ex:
+            self._logger.info("could not pin message %s: %s", message_id, ex)
+            return False

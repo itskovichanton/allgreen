@@ -44,6 +44,12 @@ class ServiceDutyUseCase(Protocol):
     def roster(self, session: Session) -> list[dict]:
         ...
 
+    def coverage_for(self, user_id: int) -> list[dict]:
+        ...
+
+    def leave_owned(self, user_id: int, service_id: int) -> dict:
+        ...
+
     def deliver(self, service: str, text: str, machine_ips: list[str] | None = None) -> bool:
         ...
 
@@ -287,6 +293,45 @@ class ServiceDutyUseCaseImpl(ServiceDutyUseCase):
                 "user_id": row.user_id,
             })
         return result
+
+    def coverage_for(self, user_id: int) -> list[dict]:
+        try:
+            user_id = int(user_id)
+        except (TypeError, ValueError):
+            return []
+        rows = list(ServiceDutyM.select().where(ServiceDutyM.user_id == user_id))
+        if not rows:
+            return []
+        services = {
+            row.id: row
+            for row in ServiceM.select().where(ServiceM.id << [item.service_id for item in rows])
+        }
+        result = []
+        for row in rows:
+            service = services.get(row.service_id)
+            result.append({
+                "kind": "service",
+                "id": row.service_id,
+                "name": _clean(service.name) if service is not None else "",
+                "deploy_name": _clean(service.deploy_name) if service is not None else "",
+                "title": _clean(service.title) if service is not None else "",
+                "label": self.label(row.service_id),
+                "since": _stamp(row.assigned_at),
+            })
+        return result
+
+    def leave_owned(self, user_id: int, service_id: int) -> dict:
+        try:
+            user_id = int(user_id)
+            service_id = int(service_id)
+        except (TypeError, ValueError):
+            return {"cleared": False}
+        row = ServiceDutyM.get_or_none(ServiceDutyM.service_id == service_id)
+        if row is None or row.user_id != user_id:
+            return {"cleared": False}
+        label = self.label(service_id)
+        ServiceDutyM.delete().where(ServiceDutyM.service_id == service_id).execute()
+        return {"cleared": True, "label": label}
 
     def deliver(self, service: str, text: str, machine_ips: list[str] | None = None) -> bool:
         text = _clean(text)

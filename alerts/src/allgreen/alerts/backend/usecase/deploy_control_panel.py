@@ -139,15 +139,18 @@ class DeployControlPanel:
             print(f"_update_for_category for {category} = {len(deploys)}")
             key = f"control-panel:{category}"
             stored = self.tg.stored_message(key)
-            if stored and stored[1] != thread_id:
-                await self.tg.delete_msg(stored[0], thread=stored[1], key=key)
-            await self.tg.send_msg(
+            stored_thread = stored[1] if stored else None
+            if stored and stored_thread and int(stored_thread) != int(thread_id):
+                await self.tg.delete_msg(stored[0], thread=stored_thread, key=key)
+            sent = await self.tg.send_msg(
                 thread=thread_id,
                 text=f"Service control in {category} (as of {datetime.datetime.now()})",
                 reply_markup=self._create_deploys_keyboard(deploys, category),
                 key=key,
                 ttl_sec=30e6
             )
+            if sent is not None and getattr(sent, "message_id", None):
+                await self.tg.pin_message(sent.message_id)
 
         except BaseException as ex:
             await self.tg.send_error(ex, category)
