@@ -11,6 +11,7 @@ from src.allgreen.apis.alerts.alerts import Alerts, Alert
 from src.allgreen.serviceapi.backend.apis.paas import PaaS
 from src.allgreen.serviceapi.backend.entity.common import Deploy, HealthcheckResult, Machine, User
 from src.allgreen.serviceapi.backend.usecase.healthcheck_settings import HealthcheckSettings
+from src.allgreen.serviceapi.backend.usecase.logger_cards import is_logger_idle_checker, logger_idle_problems
 from src.allgreen.serviceapi.backend.usecase.deploy_actions import DEPLOY_ACTION_STATUS_STARTED, DEPLOY_ACTION_STATUS_DONE, \
     DEPLOY_ACTION_STATUS_FAILED, DEPLOY_ACTION_RESTART, DEPLOY_ACTION_STOP
 from src.allgreen.serviceapi.backend.usecase.list_deploys import ListDeploysUseCase
@@ -141,6 +142,257 @@ def _check_lines(checks) -> str:
     )
 
 
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+_ACRONYMS = {"http": "HTTP", "sql": "SQL", "cbr": "CBR", "db": "DB", "api": "API"}
+_SMALL_WORDS = {"by", "of", "the", "a"}
+_CHECK_TITLES = {
+    "_important_moments": "Important moments",
+    "_db_stats_warning": "DB",
+    "_server_stats_warning": "HTTP responses",
+    "_outcoming_requests_stats_warning": "Outgoing HTTP requests",
+    "_check_db": "DB",
+    "_outcoming_requests_stats": "Outgoing HTTP requests",
+    "_check_redis": "Redis",
+    "_server_stats": "HTTP responses",
+    "_cert_expiration": "Certificate expiration",
+}
+_VERDICT_MARK = {
+    "Warning": "⚠️",
+    "Poor health": "🔴",
+    "Recovered": "✅",
+}
+_SECTION_MARK = {
+    "Important moments": "📌",
+    "DB": "🗄️",
+    "HTTP responses": "📊",
+    "Outgoing HTTP requests": "🌐",
+    "Redis": "🟥",
+    "Certificate expiration": "🔒",
+}
+_BUCKET_MARK = {
+    "Overdue": "🔴",
+    "Fresh": "🟢",
+}
+_NO_NEW_SEND = re.compile(
+    r"no new send by (?P<due>\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)"
+    r"(?: \(last at (?P<last>\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)\))?",
+    re.IGNORECASE,
+)
+
+
+def _plain_output(output) -> str:
+    if isinstance(output, (dict, list)):
+        return json.dumps(output, ensure_ascii=False)
+    if output is None:
+        return ""
+    text = _decode_u_escapes(str(output)).strip()
+    if text.lower().startswith("warning:"):
+        text = text[8:].strip()
+    return text
+
+
+def _payload(output):
+    if isinstance(output, (dict, list)):
+        return _expand(output)
+    text = _plain_output(output)
+    parsed = _parse_json(text)
+    return _expand(parsed) if isinstance(parsed, (dict, list)) else None
+
+
+def _short_when(value: str) -> str:
+    match = re.match(r"(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})", str(value or "").strip())
+    if not match:
+        return str(value or "").strip()
+    month = int(match.group(2))
+    if month < 1 or month > 12:
+        return str(value).strip()
+    return f"{int(match.group(3))} {_MONTHS[month - 1]} {match.group(4)}:{match.group(5)}"
+
+
+def _span_minutes(total: int) -> str:
+    total = max(0, int(total))
+    hours, minutes = divmod(total, 60)
+    if hours and minutes:
+        return f"{hours} h {minutes} min"
+    if hours:
+        return f"{hours} h"
+    if minutes:
+        return f"{minutes} min"
+    return "less than a minute"
+
+
+def _span_ms(value) -> str:
+    return _span_minutes(round(float(value) / 60000))
+
+
+def _span_sec(value) -> str:
+    return _span_minutes(round(float(value) / 60))
+
+
+def _label_word(token: str, first: bool) -> str:
+    low = token.lower()
+    if low in _ACRONYMS:
+        return _ACRONYMS[low]
+    if not first and low in _SMALL_WORDS:
+        return low
+    return token[:1].upper() + token[1:] if token else token
+
+
+def _channel_label(name: str) -> str:
+    words = []
+    first = True
+    for token in re.split(r"[_\s]+", str(name or "").strip()):
+        if not token:
+            continue
+        words.append("-".join(_label_word(part, first and not index) for index, part in enumerate(token.split("-"))))
+        first = False
+    return " ".join(words) or str(name or "").strip()
+
+
+def _check_title(checker: str) -> str:
+    if checker in _CHECK_TITLES:
+        return _CHECK_TITLES[checker]
+    name = str(checker or "").strip().lstrip("_").replace("_", " ")
+    return name[:1].upper() + name[1:] if name else "Check"
+
+
+def _marked(mark: str, text: str) -> str:
+    body = str(text or "").strip()
+    return f"{mark} {body}" if body else mark
+
+
+def _section_mark(title: str) -> str:
+    if str(title or "").startswith("Logger"):
+        return "💤"
+    return _SECTION_MARK.get(title, "⚙️")
+
+
+def _moment_lines(bucket: str, key, value) -> list[str]:
+    key_text = str(key or "").strip()
+    value_text = value.strip() if isinstance(value, str) else ""
+    title = value_text or key_text
+    if value_text and (key_text.startswith(value_text) or value_text.startswith(key_text)):
+        title = value_text if len(value_text) <= len(key_text) else key_text
+    found = _NO_NEW_SEND.search(key_text) or _NO_NEW_SEND.search(value_text)
+    lines = [_marked(_BUCKET_MARK.get(bucket, "▫️"), f"{bucket}: {title}")]
+    if found:
+        lines.append(f"   ⏳ no new send by {_short_when(found.group('due'))}")
+        if found.group("last"):
+            lines.append(f"   📤 last send {_short_when(found.group('last'))}")
+        return lines
+    if value_text and value_text != title and value_text not in title and title not in value_text:
+        lines.append(f"   {value_text}")
+    elif not value_text and key_text and key_text != title:
+        lines.append(f"   {key_text}")
+    return lines
+
+
+def _duty_moments(data: dict) -> str:
+    blocks = []
+    for bucket in ("Overdue", "Fresh"):
+        value = data.get(bucket)
+        if value in (None, 0, "0", [], {}):
+            continue
+        if isinstance(value, list):
+            for entry in value:
+                if isinstance(entry, dict):
+                    for key, item in entry.items():
+                        blocks.append("\n".join(_moment_lines(bucket, key, item)))
+                elif str(entry or "").strip():
+                    blocks.append(_marked(_BUCKET_MARK.get(bucket, "▫️"), f"{bucket}: {str(entry).strip()}"))
+            continue
+        if isinstance(value, (int, float)) and value:
+            blocks.append(_marked(_BUCKET_MARK.get(bucket, "▫️"), f"{bucket}: {value}"))
+        elif isinstance(value, str) and value.strip():
+            blocks.append(_marked(_BUCKET_MARK.get(bucket, "▫️"), f"{bucket}: {value.strip()}"))
+    return "\n".join(blocks)
+
+
+def _duty_idle_section(items: list) -> str:
+    rows = []
+    limits = set()
+    for item in items:
+        output = item.get("output")
+        payload = _payload(output)
+        problems = logger_idle_problems(payload if isinstance(payload, dict) else output)
+        if not problems and isinstance(payload, dict):
+            problems = [(name, row) for name, row in payload.items() if isinstance(row, dict)]
+        for channel, row in problems:
+            if isinstance(row, dict) and isinstance(row.get("limit_sec"), (int, float)):
+                limits.add(int(row["limit_sec"]))
+            if isinstance(row, dict) and isinstance(row.get("idle_ms"), (int, float)):
+                rows.append(_marked("⏱️", f"{_channel_label(channel)} — {_span_ms(row['idle_ms'])}"))
+            else:
+                rows.append(_marked("⏱️", _channel_label(channel)))
+    if not rows:
+        return ""
+    if len(limits) == 1:
+        title = f"Loggers idle, longer than {_span_sec(next(iter(limits)))}"
+        if len(rows) == 1:
+            title = title.replace("Loggers", "Logger", 1)
+    else:
+        title = "Loggers idle"
+    return _marked(_section_mark(title), title) + "\n" + "\n".join(rows)
+
+
+def _duty_check_section(item: dict) -> str:
+    checker = str(item.get("checker") or "")
+    if is_logger_idle_checker(checker):
+        return ""
+    payload = _payload(item.get("output"))
+    title = _marked(_section_mark(_check_title(checker)), _check_title(checker))
+    if checker == "_important_moments" and isinstance(payload, dict):
+        body = _duty_moments(payload)
+        return f"{title}\n{body}" if body else ""
+    if isinstance(payload, (dict, list)):
+        return title + "\n" + json.dumps(payload, ensure_ascii=False, indent=2)
+    text = _plain_output(item.get("output"))
+    if not text or text.lower() in {"ok", "warning:ok"}:
+        return ""
+    return f"{title}\n{text}"
+
+
+def _duty_machine_line(machine) -> str:
+    if machine is None:
+        return ""
+    parts = []
+    for value in (getattr(machine, "name", None), getattr(machine, "ip", None), getattr(machine, "description", None)):
+        text = str(value or "").strip()
+        if text and text not in parts:
+            parts.append(text)
+    return " · ".join(parts)
+
+
+def _duty_notice(verdict: str, deploy, checks) -> str:
+    try:
+        name = deploy.get_name()
+    except Exception:
+        name = getattr(deploy, "name", "") or "service"
+    lines = [_marked(_VERDICT_MARK.get(verdict, "ℹ️"), f"{verdict} · {name}")]
+    machine = _duty_machine_line(getattr(deploy, "machine", None))
+    if machine:
+        lines.append(_marked("🖥️", machine))
+    sections = []
+    idle = []
+    for item in checks or []:
+        if not isinstance(item, dict):
+            continue
+        checker = str(item.get("checker") or "")
+        if is_logger_idle_checker(checker):
+            idle.append(item)
+            continue
+        section = _duty_check_section(item)
+        if section:
+            sections.append(section)
+    idle_section = _duty_idle_section(idle)
+    if idle_section:
+        sections.append(idle_section)
+    if sections:
+        lines.append("")
+        lines.append("\n\n".join(sections))
+    return "\n".join(lines).strip()
+
+
 def _get_deploy_healthcheck_msg(healthcheck_result: HealthcheckResult):
     return _check_lines(healthcheck_result.get_fails())
 
@@ -240,8 +492,7 @@ class Alerts:
         if duty_text is _DUTY_SAME:
             self._tell_service(deploy, subject_line, report)
             return
-        duty_report = f"Report:\n{trim_string(duty_text, limit=2000)}\n{machine_title}".strip()
-        self._tell_service(deploy, subject_line, duty_report)
+        self._tell_service(deploy, "", trim_string(str(duty_text), limit=2500))
 
     def _check_muted(self, deploy: Deploy, item) -> bool:
         if not isinstance(item, dict):
@@ -258,17 +509,15 @@ class Alerts:
             checker,
         )
 
-    def _duty_body(self, deploy: Deploy, checks, message):
-        """Text for the duty officer. None means this update is only about muted checks."""
-        checks = list(checks or [])
-        if not checks:
-            return message
-        audible = [item for item in checks if not self._check_muted(deploy, item)]
+    def _duty_health_text(self, verdict: str, deploy: Deploy, checks) -> str | None:
+        """Readable private text. None means every check in this update is muted."""
+        rows = [item for item in (checks or []) if isinstance(item, dict)]
+        if not rows:
+            return _duty_notice(verdict, deploy, [])
+        audible = [item for item in rows if not self._check_muted(deploy, item)]
         if not audible:
             return None
-        if len(audible) == len(checks):
-            return message
-        return _check_lines(audible)
+        return _duty_notice(verdict, deploy, audible)
 
     def _tell_service(self, deploy: Deploy, subject, message):
         name = ""
@@ -313,25 +562,23 @@ class Alerts:
     def _on_healthcheck_bad(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
         fails = healthcheck_result.get_fails()
         message = _check_lines(fails)
-        duty_text = self._duty_body(deploy, fails, message)
         self.send_to_deploy_team(
             subject=f"Deploy '{deploy.get_name()}' healthcheck reported poor health",
             message=message,
             deploy=deploy,
             level=1,
-            duty_text=duty_text,
+            duty_text=self._duty_health_text("Poor health", deploy, fails),
         )
 
     def _on_healthcheck_fixed(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
         fails = healthcheck_result.get_fails()
         message = _check_lines(fails)
-        duty_text = self._duty_body(deploy, fails, message)
         self.send_to_deploy_team(
             subject=f"Healthcheck recovered for deploy '{deploy.get_name()}'",
             message=message,
             deploy=deploy,
             level=1,
-            duty_text=duty_text,
+            duty_text=self._duty_health_text("Recovered", deploy, fails),
         )
 
     def _on_deploy_action_finished(self, deploy: Deploy, action: str, machine: Machine | str, status: str, err=None,
@@ -365,13 +612,13 @@ class Alerts:
     def _on_deploy_healthcheck_warning(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
         warnings = healthcheck_result.get_warnings()
         message = _check_lines(warnings)
-        duty_text = self._duty_body(deploy, warnings, message)
+        duty_text = self._duty_health_text("Warning", deploy, warnings)
         subject = f"Deploy '{deploy.get_name()}' reported a warning"
         if self.enabled:
             self.send_to_deploy_team(subject=subject, message=message, deploy=deploy, level=1, duty_text=duty_text)
             return
         if duty_text is not None:
-            self._notify_deploy_duty(deploy, subject, duty_text)
+            self._tell_service(deploy, "", trim_string(duty_text, limit=2500))
 
     def _on_deploy_error_received(self, sender, data, project: HealthcheckResult):
         try:
