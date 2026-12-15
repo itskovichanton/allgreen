@@ -347,7 +347,17 @@ printf '\n'
 note "Starting the containers."
 if ! compose up -d --no-build $services; then
   echo "A container failed. Last lines from migrate:" >&2
-  compose logs --tail 40 migrate >&2 || true
+  logs=$(compose logs --tail 40 migrate 2>&1 || true)
+  printf '%s\n' "$logs" >&2
+  if printf '%s\n' "$logs" | grep -q "password authentication failed"; then
+    echo "Postgres is already initialized with a different password." >&2
+    echo "A new ALLGREEN_PASSWORD does not change that volume." >&2
+    echo "A volume created by make dev uses the password allgreen." >&2
+    echo "To keep that database, set ALLGREEN_PASSWORD=allgreen in .env and run sh install.sh again." >&2
+    echo "To start empty instead, from this directory:" >&2
+    echo "  docker compose down -v" >&2
+    echo "  sh install.sh" >&2
+  fi
   exit 1
 fi
 

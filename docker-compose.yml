@@ -42,7 +42,20 @@ services:
         stable=""
         start=""
         while [ "$$i" -lt 40 ]; do
-          start=$$(psql -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER" -d postgres -tAc "SELECT extract(epoch from pg_postmaster_start_time())" 2>/dev/null || true)
+          err=$$(psql -h "$$PGHOST" -p "$$PGPORT" -U "$$PGUSER" -d postgres -tAc "SELECT extract(epoch from pg_postmaster_start_time())" 2>&1) || true
+          case "$$err" in
+            *password\ authentication\ failed*)
+              echo "Postgres rejected user $$PGUSER. The data volume was created with a different password." >&2
+              echo "ALLGREEN_PASSWORD in .env does not change an existing volume." >&2
+              echo "Set ALLGREEN_PASSWORD to the password used when the volume was created," >&2
+              echo "or discard it: docker compose down -v" >&2
+              exit 1
+              ;;
+          esac
+          start=$$(printf '%s' "$$err" | tr -d '[:space:]')
+          case "$$start" in
+            *[!0-9.]*) start="" ;;
+          esac
           if [ -n "$$start" ] && [ "$$start" = "$$stable" ]; then
             break
           fi
