@@ -4,6 +4,7 @@
 # the web image those names are serviceapi and adminapi.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+bash deploy/ensure-dev-env.sh
 
 export SERVICEAPI_INTERNAL_URL="${SERVICEAPI_INTERNAL_URL:-http://127.0.0.1:8081}"
 export ADMINAPI_INTERNAL_URL="${ADMINAPI_INTERNAL_URL:-http://127.0.0.1:8082}"

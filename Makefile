@@ -108,6 +108,7 @@ dev-stop:
 	bash deploy/dev-stop.sh
 
 dev-db:
+	bash deploy/ensure-dev-env.sh
 	docker compose up -d postgres redis migrate glitchtip-db glitchtip
 
 web:

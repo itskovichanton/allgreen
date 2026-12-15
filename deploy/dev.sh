@@ -16,6 +16,11 @@ if [[ -z "$python" || ! -x "$python" ]]; then
 fi
 sdk="${SDK:-$root/../allgreen-sdk}"
 
+bash "$root/deploy/ensure-dev-env.sh"
+if [[ ! -f "$root/serviceapi/config.yml" || ! -f "$root/adminapi/config.yml" || ! -f "$root/alerts/config.yml" ]]; then
+  make -C "$root" config
+fi
+
 export SERVICEAPI_INTERNAL_URL="${SERVICEAPI_INTERNAL_URL:-http://127.0.0.1:8081}"
 export ADMINAPI_INTERNAL_URL="${ADMINAPI_INTERNAL_URL:-http://127.0.0.1:8082}"
 export NUXT_PUBLIC_SERVICE_API_URL="${NUXT_PUBLIC_SERVICE_API_URL:-http://127.0.0.1:8081}"
