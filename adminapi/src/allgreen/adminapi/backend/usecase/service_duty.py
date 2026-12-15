@@ -77,6 +77,34 @@ def _clean(value) -> str:
     return str(value or "").strip()
 
 
+def _lookup_keys(service: str) -> list[str]:
+    """Names that can point at one catalog service.
+
+    A checklist calls with the unit, ``allgreen__name_example__env_prod__....service``.
+    A health card calls with ``example-prod``. Duty is stored on ``example``.
+    """
+    keys = []
+
+    def add(value: str):
+        value = _clean(value).lower()
+        if value and value not in keys:
+            keys.append(value)
+
+    raw = _clean(service)
+    add(raw)
+    text = raw
+    if text.endswith(".service"):
+        text = text[:-len(".service")]
+    body = text[len("allgreen__"):] if text.lower().startswith("allgreen__") else text
+    for part in body.split("__"):
+        if part.lower().startswith("name_") and len(part) > 5:
+            add(part[5:])
+    head, _, tail = raw.lower().rpartition("-")
+    if tail in {"prod", "dev", "test", "stage", "staging"}:
+        add(head)
+    return keys
+
+
 def _person_label(row: UserM | None) -> str:
     if row is None:
         return ""
@@ -447,12 +475,21 @@ class ServiceDutyUseCaseImpl(ServiceDutyUseCase):
         return ServiceDutyM.get_or_none(ServiceDutyM.service_id == row.id)
 
     def _find(self, service: str):
-        key = _clean(service).lower()
-        if not key:
+        keys = _lookup_keys(service)
+        if not keys:
             return None
-        return (ServiceM.select()
-                .where((fn.Lower(ServiceM.name) == key) | (fn.Lower(ServiceM.deploy_name) == key))
-                .first())
+        rows = list(ServiceM.select().where(
+            fn.Lower(ServiceM.name).in_(keys) | fn.Lower(ServiceM.deploy_name).in_(keys)
+        ))
+        by_name = {_clean(row.name).lower(): row for row in rows}
+        by_deploy = {_clean(row.deploy_name).lower(): row for row in rows if _clean(row.deploy_name)}
+        for key in keys:
+            if key in by_name:
+                return by_name[key]
+        for key in keys:
+            if key in by_deploy:
+                return by_deploy[key]
+        return None
 
     def _team_ids(self, service_id: int) -> list[int]:
         rows = (UserServiceRolesM

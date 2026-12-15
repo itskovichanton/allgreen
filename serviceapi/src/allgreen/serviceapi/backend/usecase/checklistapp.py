@@ -1,5 +1,6 @@
 import datetime
 import json
+import threading
 from collections import defaultdict
 from dataclasses import dataclass
 from time import sleep
@@ -117,6 +118,21 @@ def _as_utc(value: datetime.datetime) -> datetime.datetime:
     if value.tzinfo is None:
         return value.replace(tzinfo=datetime.timezone.utc)
     return value.astimezone(datetime.timezone.utc)
+
+
+def _catalog_service_name(unit: str, display: str) -> str:
+    """Catalog name for a checklist group. Duty is stored on that name, not on the unit."""
+    text = (unit or "").strip()
+    if text.endswith(".service"):
+        text = text[:-len(".service")]
+    body = text[len("allgreen__"):] if text.lower().startswith("allgreen__") else text
+    for part in body.split("__"):
+        if part.lower().startswith("name_") and len(part) > 5:
+            return part[5:]
+    short = (display or "").strip()
+    if short and short != (unit or "").strip():
+        return short
+    return (unit or short).strip()
 
 
 @dataclass
@@ -390,32 +406,49 @@ class CheckListAppBackendUseCase:
         return ips
 
     def _tell_checklist_problems(self, groups: list[dict]):
+        """Tell the service's duty officer about a moment that is no longer waiting or success.
+
+        One message per step and status. The same status is not sent again. A status
+        that returns to waiting or success can be sent the next time it leaves those two.
+        """
+        lock = getattr(self, "_checklist_lock", None)
+        if lock is None:
+            lock = self._checklist_lock = threading.Lock()
+        with lock:
+            self._tell_checklist_problems_locked(groups)
+
+    def _tell_checklist_problems_locked(self, groups: list[dict]):
         seen = getattr(self, "_checklist_told", set())
         current = set()
         fresh = []
         for group in groups or []:
-            service = str(group.get("service_name") or group.get("service") or "").strip()
-            label = str(group.get("service") or service)
+            unit = str(group.get("service_name") or "").strip()
+            label = str(group.get("service") or unit).strip()
+            service = _catalog_service_name(unit, label)
             for card in group.get("checklists") or []:
                 title = str(card.get("title") or "Checklist")
                 for step in card.get("steps") or []:
-                    status = str(step.get("status") or "")
-                    if status not in ("error", "overdue"):
+                    status = str(step.get("status") or "").strip()
+                    if not status or status in ("waiting", "success"):
                         continue
-                    ips = self.machines_for_service(service)
+                    ips = self.machines_for_service(service) or self.machines_for_service(label)
                     if not service and not ips:
                         continue
                     name = str(step.get("name") or "step")
+                    action = str(step.get("action") or name).strip() or name
                     key = f"{service}|{card.get('id')}|{name}|{status}"
                     current.add(key)
                     if key not in seen:
-                        fresh.append((service, ips, f"Checklist '{title}' on {label}: '{name}' is {status}."))
-        self._checklist_told = current
-        for service, ips, text in fresh[:8]:
+                        fresh.append((key, service, ips, f"Checklist '{title}' on {label}: '{action}' is {status}."))
+        told = seen & current
+        for key, service, ips, text in fresh[:8]:
             try:
-                self.paas_admin.notify_service_duty(service, "Checklist", text, ips)
+                delivered = self.paas_admin.notify_service_duty(service, "Checklist", text, ips)
             except Exception:
-                pass
+                continue
+            if delivered is not False:
+                told.add(key)
+        self._checklist_told = told
 
     def _on_sentry_event(self, data):
         parsed = _sentry_notice(data)

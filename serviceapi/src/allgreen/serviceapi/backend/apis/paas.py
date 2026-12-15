@@ -104,6 +104,11 @@ class PaaSImpl(PaaS):
             json=body,
         )
         response.raise_for_status()
+        payload = response.json() if response.content else {}
+        result = payload.get("result") if isinstance(payload, dict) else None
+        if isinstance(result, dict) and "ok" in result:
+            return bool(result.get("ok"))
+        return True
 
     def login(self, username, pin):
         return parse_response(self._session.post(timeout=20, url=f"{self.config.url}/login/pin",
