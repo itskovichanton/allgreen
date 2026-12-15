@@ -61,8 +61,11 @@ class ServiceHealthSettingsUseCaseImpl(ServiceHealthSettingsUseCase):
         self.check_permissions_uc.check_permission(session, USER_PERMISSION_USER_CU)
         body = dict(body or {})
         extra = body.pop("machine_ips", None)
+        track_only = isinstance(body.get("track_check"), dict) and set(body.keys()) <= {"track_check"}
         reset = body.get("reset") is True
         result = self.service_api.apply_service_health_settings(service, body)
+        if track_only:
+            return result
         verb = "reset to the defaults" if reset else "changed"
         text = f"Health limits for {service} were {verb}.\nBy: {actor_name(session)}."
         self.service_duty_uc.deliver(service, text, self._hosts(service, extra))

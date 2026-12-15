@@ -10,6 +10,7 @@ from src.allgreen.apis.alerts.alerts import Alerts, Alert
 
 from src.allgreen.serviceapi.backend.apis.paas import PaaS
 from src.allgreen.serviceapi.backend.entity.common import Deploy, HealthcheckResult, Machine, User
+from src.allgreen.serviceapi.backend.usecase.healthcheck_settings import HealthcheckSettings
 from src.allgreen.serviceapi.backend.usecase.deploy_actions import DEPLOY_ACTION_STATUS_STARTED, DEPLOY_ACTION_STATUS_DONE, \
     DEPLOY_ACTION_STATUS_FAILED, DEPLOY_ACTION_RESTART, DEPLOY_ACTION_STOP
 from src.allgreen.serviceapi.backend.usecase.list_deploys import ListDeploysUseCase
@@ -186,6 +187,7 @@ def _retrieve_err_msg(a):
 
 
 _PUSH_INTERVAL = datetime.timedelta(minutes=5)
+_DUTY_SAME = object()
 
 
 @bean(enabled=("alerts.enabled", bool, False))
@@ -193,6 +195,7 @@ class Alerts:
     alerts: Alerts
     paas_api: PaaS
     list_deploys_uc: ListDeploysUseCase
+    healthcheck_settings: HealthcheckSettings
     rds: RedisService
     logger_service: LoggerService
 
@@ -215,7 +218,7 @@ class Alerts:
         except Exception:
             self._logger.exception("duty message for %s was not delivered", ip)
 
-    def send_to_deploy_team(self, subject, deploy: Deploy, message, level=1):
+    def send_to_deploy_team(self, subject, deploy: Deploy, message, level=1, duty_text=_DUTY_SAME):
         key = f"deploy-healthcheck:{deploy.machine.ip}:{deploy.systemd_name}:{md5(message)}"
         if not self._can_push(key):
             return
@@ -232,7 +235,40 @@ class Alerts:
                                recipients=_get_recipients(teammates)),
                          )
         self._last_pushed_keys.set(key, datetime.datetime.now().isoformat())
-        self._tell_service(deploy, subject_line, report)
+        if duty_text is None:
+            return
+        if duty_text is _DUTY_SAME:
+            self._tell_service(deploy, subject_line, report)
+            return
+        duty_report = f"Report:\n{trim_string(duty_text, limit=2000)}\n{machine_title}".strip()
+        self._tell_service(deploy, subject_line, duty_report)
+
+    def _check_muted(self, deploy: Deploy, item) -> bool:
+        if not isinstance(item, dict):
+            return False
+        checker = item.get("checker")
+        if not checker:
+            return False
+        machine = getattr(deploy, "machine", None)
+        category = getattr(machine, "category", "") if machine is not None else ""
+        return self.healthcheck_settings.checker_muted(
+            getattr(deploy, "systemd_name", "") or "",
+            getattr(deploy, "name", "") or "",
+            category or "",
+            checker,
+        )
+
+    def _duty_body(self, deploy: Deploy, checks, message):
+        """Text for the duty officer. None means this update is only about muted checks."""
+        checks = list(checks or [])
+        if not checks:
+            return message
+        audible = [item for item in checks if not self._check_muted(deploy, item)]
+        if not audible:
+            return None
+        if len(audible) == len(checks):
+            return message
+        return _check_lines(audible)
 
     def _tell_service(self, deploy: Deploy, subject, message):
         name = ""
@@ -275,16 +311,28 @@ class Alerts:
         return False
 
     def _on_healthcheck_bad(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
-        self.send_to_deploy_team(subject=f"Deploy '{deploy.get_name()}' healthcheck reported poor health",
-                                 message=_get_deploy_healthcheck_msg(healthcheck_result),
-                                 deploy=deploy,
-                                 level=1)
+        fails = healthcheck_result.get_fails()
+        message = _check_lines(fails)
+        duty_text = self._duty_body(deploy, fails, message)
+        self.send_to_deploy_team(
+            subject=f"Deploy '{deploy.get_name()}' healthcheck reported poor health",
+            message=message,
+            deploy=deploy,
+            level=1,
+            duty_text=duty_text,
+        )
 
     def _on_healthcheck_fixed(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
-        self.send_to_deploy_team(subject=f"Healthcheck recovered for deploy '{deploy.get_name()}'",
-                                 message=_get_deploy_healthcheck_msg(healthcheck_result),
-                                 deploy=deploy,
-                                 level=1)
+        fails = healthcheck_result.get_fails()
+        message = _check_lines(fails)
+        duty_text = self._duty_body(deploy, fails, message)
+        self.send_to_deploy_team(
+            subject=f"Healthcheck recovered for deploy '{deploy.get_name()}'",
+            message=message,
+            deploy=deploy,
+            level=1,
+            duty_text=duty_text,
+        )
 
     def _on_deploy_action_finished(self, deploy: Deploy, action: str, machine: Machine | str, status: str, err=None,
                                    actor=None, reason=None):
@@ -315,12 +363,15 @@ class Alerts:
             self._tell_duty(machine.ip, subject, message)
 
     def _on_deploy_healthcheck_warning(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
+        warnings = healthcheck_result.get_warnings()
+        message = _check_lines(warnings)
+        duty_text = self._duty_body(deploy, warnings, message)
         subject = f"Deploy '{deploy.get_name()}' reported a warning"
-        message = _get_deploy_healthcheck_warning(healthcheck_result)
         if self.enabled:
-            self.send_to_deploy_team(subject=subject, message=message, deploy=deploy, level=1)
+            self.send_to_deploy_team(subject=subject, message=message, deploy=deploy, level=1, duty_text=duty_text)
             return
-        self._notify_deploy_duty(deploy, subject, message)
+        if duty_text is not None:
+            self._notify_deploy_duty(deploy, subject, duty_text)
 
     def _on_deploy_error_received(self, sender, data, project: HealthcheckResult):
         try:

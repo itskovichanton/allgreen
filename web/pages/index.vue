@@ -3,7 +3,8 @@
  * Service — project monitoring with change and error tracking.
  */
 
-import type { ProjectId } from '~/types/project'
+import type { Project, ProjectId } from '~/types/project'
+import { cardCheck, isDutyMuted, type MuteCheck } from '~/utils/dutyMute'
 
 useHead({ title: 'Health' })
 
@@ -12,6 +13,7 @@ const headerChrome = useHeaderChrome()
 
 const {
     projects,
+    mutedChecks,
     isLoading,
     lastUpdateTime,
     hasLoadError,
@@ -203,6 +205,10 @@ async function runChecks() {
 }
 
 const limitsService = ref('')
+const limitsCardTitle = ref('')
+const limitsCheck = ref<MuteCheck | null>(null)
+const limitsTracked = ref(true)
+const limitsTracking = ref(false)
 const limitsLoading = ref(false)
 const limitsSaving = ref(false)
 const limitsError = ref('')
@@ -226,7 +232,7 @@ function onSelectProject(projectId: ProjectId) {
         return
     }
     if (project.service) {
-        void openLimits(project.service)
+        void openLimits(project)
         return
     }
     openHistory(projectId)
@@ -239,8 +245,20 @@ function openServicePage() {
     void navigateTo(`/service-info/${encodeURIComponent(name)}`)
 }
 
-async function openLimits(service: string) {
+function replaceServiceMutes(service: string, rows: MuteCheck[]) {
+    const key = service.trim().toLowerCase()
+    mutedChecks.value = [
+        ...mutedChecks.value.filter((row) => (row.service || '').trim().toLowerCase() !== key),
+        ...rows,
+    ]
+}
+
+async function openLimits(project: Project) {
+    const service = project.service || ''
     limitsService.value = service
+    limitsCardTitle.value = (project.name || '').replace(/^(?:🖥|⚙)\uFE0F?\s*/u, '')
+    limitsCheck.value = cardCheck(project)
+    limitsTracked.value = !isDutyMuted(limitsCheck.value, mutedChecks.value)
     limitsError.value = ''
     limitsNote.value = ''
     limitsLoading.value = true
@@ -256,6 +274,9 @@ async function openLimits(service: string) {
         outboundSec.value = Number(limits.external_urls_response_max_time_sec ?? 10)
         portSec.value = Number(limits.port_max_latency_seconds ?? 10)
         lateMin.value = Number(limits.checklist_late_tolerance_min ?? 10)
+        const muted = Array.isArray(json?.result?.muted_checks) ? json.result.muted_checks : []
+        replaceServiceMutes(service, muted)
+        limitsTracked.value = !isDutyMuted(limitsCheck.value, muted)
     } catch (err) {
         limitsError.value = err instanceof Error ? err.message : 'Could not load limits for this service'
     } finally {
@@ -263,9 +284,51 @@ async function openLimits(service: string) {
     }
 }
 
+async function onTrackToggle(event: Event) {
+    const check = limitsCheck.value
+    const service = limitsService.value
+    if (!check || !service) return
+    const want = (event.target as HTMLInputElement).checked
+    const previous = limitsTracked.value
+    limitsTracked.value = want
+    limitsTracking.value = true
+    limitsError.value = ''
+    try {
+        const response = await fetchAdmin(`/settings/service/${encodeURIComponent(service)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                track_check: {
+                    unit: check.unit,
+                    category: check.category,
+                    checker: check.checker,
+                    tracked: want,
+                },
+            }),
+        })
+        const json = await response.json().catch(() => ({}))
+        if (!response.ok || json?.error) {
+            limitsTracked.value = previous
+            limitsError.value = json?.error?.message || 'Could not save this check'
+            return
+        }
+        const muted = Array.isArray(json?.result?.muted_checks) ? json.result.muted_checks : []
+        replaceServiceMutes(service, muted)
+        limitsTracked.value = !isDutyMuted(check, muted)
+    } catch (err) {
+        limitsTracked.value = previous
+        limitsError.value = err instanceof Error ? err.message : 'Could not save this check'
+    } finally {
+        limitsTracking.value = false
+    }
+}
+
 function closeLimits() {
     limitsService.value = ''
+    limitsCheck.value = null
+    limitsCardTitle.value = ''
     limitsChecking.value = false
+    limitsTracking.value = false
 }
 
 async function updateHealth() {
@@ -577,6 +640,7 @@ onUnmounted(() => {
                 :updated-ids="updatedIds"
                 :duty-by-ip="dutyByIp"
                 :duty-by-service="dutyByService"
+                :muted-checks="mutedChecks"
                 @select="onSelectProject"
             />
             </main>
@@ -601,6 +665,24 @@ onUnmounted(() => {
                             </button>
                         </div>
                         <div class="limits-body">
+                            <div v-if="limitsCheck" class="limits-track">
+                                <div class="limits-track-copy">
+                                    <p class="limits-track-title">{{ limitsCardTitle }}</p>
+                                    <p class="limits-note">When this is off, the duty officer is not notified about this check. Other checks on the service are unchanged.</p>
+                                </div>
+                                <label class="voice-toggle limits-track-toggle">
+                                    <input
+                                        type="checkbox"
+                                        class="voice-toggle-input"
+                                        :checked="limitsTracked"
+                                        :disabled="limitsLoading || limitsTracking || !can('user_cu')"
+                                        aria-label="Notify duty about this check"
+                                        @change="onTrackToggle"
+                                    >
+                                    <span class="voice-toggle-switch" aria-hidden="true"></span>
+                                    <span class="voice-toggle-label">Notify duty</span>
+                                </label>
+                            </div>
                             <p class="limits-note">These replace the defaults for this service only. A red card turns back when the next check is inside the new limit.</p>
                             <p v-if="limitsLoading" class="limits-note">Loading…</p>
                             <label>
@@ -1011,6 +1093,36 @@ onUnmounted(() => {
     font-weight: 200;
     color: var(--gray);
     line-height: 1.45;
+}
+
+.limits-track {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 1rem;
+    padding-bottom: 0.85rem;
+    border-bottom: 1px solid #e8e8ea;
+}
+
+.limits-track-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    min-width: 0;
+}
+
+.limits-track-title {
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: 400;
+    color: var(--dark);
+    line-height: 1.35;
+}
+
+.limits-track-toggle {
+    flex: 0 0 auto;
+    margin-top: 0.15rem;
 }
 
 .limits-actions {

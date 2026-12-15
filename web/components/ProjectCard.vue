@@ -9,6 +9,7 @@ const props = defineProps<{
     project: Project
     isUpdated: boolean
     dutyName?: string
+    dutyOff?: boolean
 }>()
 
 defineEmits<{
@@ -429,6 +430,7 @@ function timeAgo(iso: string): string {
                     </p>
                 </div>
                 <div class="item-header-right">
+                    <span v-if="dutyOff" class="item-duty-off">Duty off</span>
                     <span v-if="project.updatedAt" class="item-badge">~{{ timeAgo(project.updatedAt) }}</span>
                     <button
                         v-if="hasMessageContent"
@@ -826,6 +828,12 @@ function timeAgo(iso: string): string {
     align-items: center;
     gap: 0.5rem;
     flex-wrap: wrap;
+}
+
+.item-duty-off {
+    font-size: 0.75rem;
+    font-weight: 300;
+    color: #8a5a00;
 }
 
 .item-badge {

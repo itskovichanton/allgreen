@@ -115,6 +115,77 @@ def _service_name(name: str) -> str:
     return cleaned
 
 
+def _piece(value, limit: int) -> str:
+    text = str(value or "").strip()
+    if not text or len(text) > limit or any(char in text for char in "\r\n\x00"):
+        return ""
+    return text
+
+
+def _same_checker(left, right) -> bool:
+    return _piece(left, 200).casefold() == _piece(right, 200).casefold() and bool(_piece(left, 200))
+
+
+def row_mutes(row: dict, unit: str, service: str, category: str, checker: str) -> bool:
+    """A stored mute silences this check on one deploy, or on a service in one region when no deploy was stored."""
+    if not isinstance(row, dict) or not _same_checker(row.get("checker"), checker):
+        return False
+    row_unit = _piece(row.get("unit"), 300)
+    unit = _piece(unit, 300)
+    if row_unit:
+        return bool(unit) and row_unit == unit
+    return (_piece(row.get("service"), 200).lower() == _piece(service, 200).lower()
+            and _piece(row.get("category"), 80).lower() == _piece(category, 80).lower()
+            and bool(_piece(category, 80)))
+
+
+def row_covers(row: dict, service: str, unit: str, category: str, checker: str) -> bool:
+    """Rows the switch clears when tracking for this card is turned back on."""
+    if not isinstance(row, dict):
+        return False
+    if _piece(row.get("service"), 200).lower() != service:
+        return False
+    if not _same_checker(row.get("checker"), checker):
+        return False
+    row_unit = _piece(row.get("unit"), 300)
+    unit = _piece(unit, 300)
+    if unit and row_unit:
+        return row_unit == unit
+    row_category = _piece(row.get("category"), 80).lower()
+    category = _piece(category, 80).lower()
+    return bool(category) and row_category == category
+
+
+def remember_mute(rows: list, service: str, unit: str, category: str, checker: str, tracked: bool) -> list:
+    kept = [row for row in rows if not row_covers(row, service, unit, category, checker)]
+    if tracked:
+        return kept
+    kept.append({
+        "service": service,
+        "unit": _piece(unit, 300),
+        "category": _piece(category, 80).lower(),
+        "checker": _piece(checker, 200),
+    })
+    return kept
+
+
+def clean_muted(raw) -> list:
+    if not isinstance(raw, list):
+        return []
+    rows = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        service = _piece(item.get("service"), 200).lower()
+        checker = _piece(item.get("checker"), 200)
+        unit = _piece(item.get("unit"), 300)
+        category = _piece(item.get("category"), 80).lower()
+        if not service or not checker or not (unit or category):
+            continue
+        rows.append({"service": service, "unit": unit, "category": category, "checker": checker})
+    return rows
+
+
 @bean(config=("healthcheck", _Config, _Config()))
 class HealthcheckSettings:
     """Live health defaults, plus a limit override for one service."""
@@ -129,6 +200,7 @@ class HealthcheckSettings:
         self.values["ignore_dev_deploys"] = bool(self.config.ignore_dev_deploys)
         self.values["ignore_dev_machines"] = bool(self.config.ignore_dev_machines)
         self.services: dict[str, dict] = {}
+        self.muted: list[dict] = []
         self._load()
 
     def snapshot(self) -> dict:
@@ -187,13 +259,51 @@ class HealthcheckSettings:
         return {
             "service": service,
             "limits": limits,
-            "overrides": sorted(override.keys()),
+            "overrides": sorted(key for key in override.keys() if key in _SERVICE_LIMITS),
             "defaults": {key: base[key] for key in _SERVICE_LIMITS},
+            "muted_checks": self.muted_for(service),
         }
+
+    def muted_for(self, service: str) -> list:
+        name = (service or "").strip().lower()
+        with self._lock:
+            return [dict(row) for row in self.muted if row.get("service") == name]
+
+    def muted_view(self) -> list:
+        with self._lock:
+            return [dict(row) for row in self.muted]
+
+    def checker_muted(self, unit: str, service: str, category: str, checker: str) -> bool:
+        with self._lock:
+            rows = list(self.muted)
+        return any(row_mutes(row, unit, service, category, checker) for row in rows)
+
+    def set_tracked(self, name: str, unit: str, category: str, checker: str, tracked: bool) -> dict:
+        service = _service_name(name)
+        checker_text = _piece(checker, 200)
+        unit_text = _piece(unit, 300)
+        category_text = _piece(category, 80).lower()
+        if not checker_text or not (unit_text or category_text):
+            raise CoreException(message="Unknown check")
+        with self._lock:
+            self.muted = remember_mute(self.muted, service, unit_text, category_text, checker_text, bool(tracked))
+            self._save()
+        return self.view_service(service)
 
     def apply_service(self, name: str, body: dict) -> dict:
         service = _service_name(name)
-        body = body or {}
+        body = dict(body or {})
+        track = body.pop("track_check", None)
+        if isinstance(track, dict):
+            self.set_tracked(
+                service,
+                track.get("unit"),
+                track.get("category"),
+                track.get("checker"),
+                _bool(track.get("tracked"), True),
+            )
+            if not body:
+                return self.view_service(service)
         base = self.snapshot()
         with self._lock:
             current = dict(self.services.get(service) or {})
@@ -237,9 +347,10 @@ class HealthcheckSettings:
         with self._lock:
             self.values = merged
             self.services = clean
+            self.muted = clean_muted(stored.get("muted_checks"))
 
     def _save(self):
-        payload = json.dumps({**self.values, "services": self.services})
+        payload = json.dumps({**self.values, "services": self.services, "muted_checks": self.muted})
         row = RuntimeSettingM.get_or_none(RuntimeSettingM.key == _KEY)
         if row is None:
             RuntimeSettingM.create(key=_KEY, value=payload)

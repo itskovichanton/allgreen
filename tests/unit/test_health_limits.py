@@ -1,10 +1,14 @@
 import pytest
 from src.mybootstrap_mvc_itskovichanton.exceptions import CoreException
 
+from src.allgreen.serviceapi.backend.usecase.logger_cards import logger_idle_card_name
 from src.allgreen.serviceapi.backend.usecase.healthcheck_settings import (
     _service_name,
+    clean_muted,
     normalize,
     public_view,
+    remember_mute,
+    row_mutes,
 )
 
 FALLBACK = {
@@ -87,3 +91,46 @@ def test_service_name_is_trimmed_and_lowered(name, expected):
 def test_unsafe_service_names_are_rejected(name):
     with pytest.raises(CoreException):
         _service_name(name)
+
+
+@pytest.mark.unit
+def test_unit_mute_silences_only_that_deploy():
+    rows = remember_mute([], "oktell", "unit-ru", "ru", "_LOGGER_IDLE", tracked=False)
+    assert row_mutes(rows[0], "unit-ru", "oktell", "ru", "_logger_idle")
+    assert not row_mutes(rows[0], "unit-kz", "oktell", "kz", "_LOGGER_IDLE")
+
+
+@pytest.mark.unit
+def test_region_mute_covers_every_deploy_of_that_check_in_the_region():
+    rows = remember_mute([], "oktell", "", "ru", "_LOGGER_IDLE", tracked=False)
+    assert row_mutes(rows[0], "unit-ru", "oktell", "ru", "_LOGGER_IDLE")
+    assert not row_mutes(rows[0], "unit-kz", "oktell", "kz", "_LOGGER_IDLE")
+
+
+@pytest.mark.unit
+def test_turning_tracking_on_clears_only_that_card():
+    rows = remember_mute([], "oktell", "unit-ru", "ru", "_LOGGER_IDLE", False)
+    rows = remember_mute(rows, "oktell", "unit-kz", "kz", "_LOGGER_IDLE", False)
+    rows = remember_mute(rows, "oktell", "unit-ru", "ru", "_LOGGER_IDLE", True)
+    assert rows == [{
+        "service": "oktell",
+        "unit": "unit-kz",
+        "category": "kz",
+        "checker": "_LOGGER_IDLE",
+    }]
+
+
+@pytest.mark.unit
+def test_logger_idle_card_names_the_logger_that_stopped():
+    message = 'warning:{"sql": {"idle_ms": 8895105, "limit_sec": 300, "idle_too_long": true}}\n\nMachine: 10.0.0.8 (cbr)'
+    assert logger_idle_card_name("cbr-bik", "ru", "_logger_idle_sql", message) == (
+        "⚙️ cbr-bik-ru - Логгер 'sql' перестал писать"
+    )
+
+
+def test_clean_muted_drops_broken_rows():
+    assert clean_muted([
+        {"service": "Oktell", "unit": "u", "category": "RU", "checker": "_LOGGER_IDLE"},
+        {"service": "oktell", "checker": "_LOGGER_IDLE"},
+        "nope",
+    ]) == [{"service": "oktell", "unit": "u", "category": "ru", "checker": "_LOGGER_IDLE"}]

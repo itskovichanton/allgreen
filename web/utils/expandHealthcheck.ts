@@ -130,6 +130,7 @@ function expandHealthcheckItem(item: Project): Project[] {
                 ...item,
                 id: `${item.id}::${result.checker}::${n}`,
                 name,
+                checker: result.checker,
             },
             message,
             warning,

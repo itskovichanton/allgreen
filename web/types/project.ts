@@ -15,6 +15,10 @@ export interface Project {
     hasWarning?: boolean
     /** Catalog name when the card belongs to one service. */
     service?: string
+    /** Health check name, for example `_LOGGER_IDLE`. */
+    checker?: string
+    /** systemd unit of the deploy this card is about. */
+    unit?: string
     /** Address of the machine this card is about. */
     machine_ip?: string
     /** prod, dev, and the other environment names. Empty counts as prod. */

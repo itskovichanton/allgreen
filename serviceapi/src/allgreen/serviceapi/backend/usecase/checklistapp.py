@@ -20,6 +20,9 @@ from src.allgreen.serviceapi.backend.entity.common import (
 )
 from src.allgreen.serviceapi.backend.repo.machine import MachineRepo
 from src.allgreen.serviceapi.backend.usecase.healthcheck_settings import HealthcheckSettings
+from src.allgreen.serviceapi.backend.usecase.logger_cards import (
+    is_logger_idle_checker, logger_idle_card_name,
+)
 from src.allgreen.serviceapi.backend.usecase.list_deploys import ListDeploysUseCase
 from src.allgreen.serviceapi.common.events import EVENT_MACHINE_HEALTHCHECK_BAD, \
     EVENT_MACHINE_HEALTHCHECK_FIXED, add_event, EVENT_MACHINE_DISK_OVER_USED, EVENT_MACHINE_RAM_OVER_USED, \
@@ -126,6 +129,8 @@ class Item:
     service: str = ""
     env: str = ""
     machine_ip: str = ""
+    checker: str = ""
+    unit: str = ""
     ttl: datetime.timedelta = None
     updatedAt: datetime.datetime = None
     createdAt: datetime.datetime = None
@@ -280,6 +285,7 @@ class CheckListAppBackendUseCase:
             "items": items,
             "checklists": checklists,
             "envs": _machine_envs(self.machine_repo.list()),
+            "muted_checks": self.healthcheck_settings.muted_view(),
             "now": iso_z(utc_now()),
         }
 
@@ -449,6 +455,7 @@ class CheckListAppBackendUseCase:
                  service=deploy.name or "",
                  env=_deploy_env(deploy),
                  machine_ip=deploy.machine.ip or "",
+                 unit=deploy.systemd_name or "",
                  hasError=failed,
                  message=f"{json.dumps(healthcheck_result.result)}\n\nMachine: {deploy.machine.ip} ({deploy.machine.name})",
                  id=card_id),
@@ -456,6 +463,36 @@ class CheckListAppBackendUseCase:
 
     def _on_deploy_healthcheck_completed(self, healthcheck_result: HealthcheckResult, deploy: Deploy):
         self._publish_deploy_card(deploy, healthcheck_result)
+        self._drop_stale_logger_cards(deploy, healthcheck_result)
+
+    def _drop_stale_logger_cards(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
+        """Remove logger cards that this check no longer reports, including the old combined card."""
+        live = set()
+        result = healthcheck_result.result if isinstance(getattr(healthcheck_result, "result", None), dict) else {}
+        for item in result.get("results") or []:
+            if not isinstance(item, dict):
+                continue
+            checker = str(item.get("checker") or "").strip().lower()
+            if is_logger_idle_checker(checker):
+                live.add(checker)
+        unit = (deploy.systemd_name or "").strip()
+        if "_logger_idle" not in live:
+            self._items.pop(hash(f"deploy-healthcheck:{unit}-_logger_idle"), None)
+        service = (deploy.name or "").strip().lower()
+        category = (getattr(getattr(deploy, "machine", None), "category", "") or "").strip().lower()
+        for key, item in list(self._items.items()):
+            checker = (getattr(item, "checker", "") or "").strip().lower()
+            if not is_logger_idle_checker(checker) or checker in live:
+                continue
+            item_unit = (getattr(item, "unit", "") or "").strip()
+            if unit and item_unit and item_unit != unit:
+                continue
+            if not item_unit:
+                item_service = (getattr(item, "service", "") or "").strip().lower()
+                item_category = (getattr(item, "category", "") or "").strip().lower()
+                if item_service != service or item_category != category:
+                    continue
+            self._items.pop(key, None)
 
     def _on_deploy_healthcheck_bad(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
         self._publish_deploy_card(deploy, healthcheck_result)
@@ -466,6 +503,7 @@ class CheckListAppBackendUseCase:
                  service=deploy.name or "",
                  env=_deploy_env(deploy),
                  machine_ip=deploy.machine.ip or "",
+                 unit=deploy.systemd_name or "",
                  hasError=False,
                  message=f"{json.dumps(healthcheck_result)}\n\nMachine: {deploy.machine.ip} ({deploy.machine.name})",
                  id=f"deploy-healthcheck:{deploy.systemd_name}-hc"),
@@ -478,12 +516,18 @@ class CheckListAppBackendUseCase:
                         hasError=has_error, message=message, id=f"machine-healthcheck:{machine.ip}"))
 
     def _push_deploy_info(self, deploy: Deploy, message, has_error, checker="", has_warning=False):
+        if is_logger_idle_checker(checker) and (checker or "").lower() != "_logger_idle":
+            name = logger_idle_card_name(deploy.name, deploy.machine.category, checker, message)
+        else:
+            name = f"⚙️ {deploy.name}-{deploy.machine.category} - [{_get_checker_desc(checker)}]"
         self._push(
             Item(category=deploy.machine.category,
-                 name=f"⚙️ {deploy.name}-{deploy.machine.category} - [{_get_checker_desc(checker)}]",
+                 name=name,
                  service=deploy.name or "",
                  env=_deploy_env(deploy),
                  machine_ip=deploy.machine.ip or "",
+                 unit=deploy.systemd_name or "",
+                 checker=checker or "",
                  hasError=has_error and not has_warning,
                  hasWarning=has_warning,
                  message=f"{message}\n\nMachine: {deploy.machine.ip} ({deploy.machine.name})",

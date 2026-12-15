@@ -1,5 +1,6 @@
 import type { Project, ProjectId, ChangeHistoryEntry } from '~/types/project'
 import type { ServiceChecklists } from '~/types/checklist'
+import type { MuteCheck } from '~/utils/dutyMute'
 import { expandHealthcheckItems } from '~/utils/expandHealthcheck'
 
 function detectBrowserName(): string {
@@ -39,6 +40,7 @@ function describeProjectChange(prev: Project | undefined, next: Project): string
 }
 
 const projects = ref<Project[]>([])
+const mutedChecks = ref<MuteCheck[]>([])
 const checklists = ref<ServiceChecklists[]>([])
 const isLoading = ref(false)
 const lastUpdateTime = ref<Date | null>(null)
@@ -112,6 +114,7 @@ function hasChanged(prev: Project | undefined, next: Project): boolean {
 
 function resetProjectsState() {
     projects.value = []
+    mutedChecks.value = []
     checklists.value = []
     checklistOverdue.clear()
     checklistOverdueReady = false
@@ -217,6 +220,7 @@ export function useProjects() {
                 noteServerNow(payload?.now)
                 const rawItems = Array.isArray(payload) ? payload : (payload?.items || [])
                 const data: Project[] = expandHealthcheckItems(rawItems)
+                mutedChecks.value = Array.isArray(payload?.muted_checks) ? payload.muted_checks : []
                 const groups: ServiceChecklists[] = Array.isArray(payload) ? [] : (payload?.checklists || [])
                 const { remember } = useEnvironmentFilter()
                 remember([
@@ -396,6 +400,7 @@ export function useProjects() {
 
     return {
         projects,
+        mutedChecks,
         checklists,
         isLoading,
         lastUpdateTime,

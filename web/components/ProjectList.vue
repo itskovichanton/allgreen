@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import type { Project, ProjectId } from '~/types/project'
+import { cardCheck, isDutyMuted, type MuteCheck } from '~/utils/dutyMute'
 
 const props = defineProps<{
     projects: Project[]
     updatedIds: Set<ProjectId>
     dutyByIp?: Record<string, string>
     dutyByService?: Record<string, string>
+    mutedChecks?: MuteCheck[]
 }>()
 
 function dutyName(project: Project) {
@@ -32,6 +34,7 @@ function onSelect(projectId: ProjectId) {
             :project="project"
             :is-updated="updatedIds.has(project.id)"
             :duty-name="dutyName(project)"
+            :duty-off="isDutyMuted(cardCheck(project), props.mutedChecks || [])"
             @click="onSelect(project.id)"
         />
     </TransitionGroup>
