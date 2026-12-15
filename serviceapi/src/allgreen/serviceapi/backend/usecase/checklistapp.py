@@ -21,7 +21,8 @@ from src.allgreen.serviceapi.backend.entity.common import (
 from src.allgreen.serviceapi.backend.repo.machine import MachineRepo
 from src.allgreen.serviceapi.backend.usecase.healthcheck_settings import HealthcheckSettings
 from src.allgreen.serviceapi.backend.usecase.logger_cards import (
-    is_logger_idle_checker, logger_idle_card_name,
+    is_logger_idle_checker, live_logger_checkers, logger_idle_card_name, logger_idle_checker,
+    logger_idle_problems, without_logger_idle,
 )
 from src.allgreen.serviceapi.backend.usecase.list_deploys import ListDeploysUseCase
 from src.allgreen.serviceapi.common.events import EVENT_MACHINE_HEALTHCHECK_BAD, \
@@ -450,6 +451,7 @@ class CheckListAppBackendUseCase:
         card_id = self._deploy_card_id(deploy)
         if not failed and hash(card_id) not in self._items:
             return
+        shown = without_logger_idle(healthcheck_result.result)
         self._push(
             Item(category=deploy.machine.category, name=f"⚙️ {deploy.name}",
                  service=deploy.name or "",
@@ -457,7 +459,7 @@ class CheckListAppBackendUseCase:
                  machine_ip=deploy.machine.ip or "",
                  unit=deploy.systemd_name or "",
                  hasError=failed,
-                 message=f"{json.dumps(healthcheck_result.result)}\n\nMachine: {deploy.machine.ip} ({deploy.machine.name})",
+                 message=f"{json.dumps(shown)}\n\nMachine: {deploy.machine.ip} ({deploy.machine.name})",
                  id=card_id),
         )
 
@@ -467,17 +469,12 @@ class CheckListAppBackendUseCase:
 
     def _drop_stale_logger_cards(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
         """Remove logger cards that this check no longer reports, including the old combined card."""
-        live = set()
-        result = healthcheck_result.result if isinstance(getattr(healthcheck_result, "result", None), dict) else {}
-        for item in result.get("results") or []:
-            if not isinstance(item, dict):
-                continue
-            checker = str(item.get("checker") or "").strip().lower()
-            if is_logger_idle_checker(checker):
-                live.add(checker)
+        live = live_logger_checkers(
+            (healthcheck_result.result or {}).get("results")
+            if isinstance(getattr(healthcheck_result, "result", None), dict) else []
+        )
         unit = (deploy.systemd_name or "").strip()
-        if "_logger_idle" not in live:
-            self._items.pop(hash(f"deploy-healthcheck:{unit}-_logger_idle"), None)
+        self._items.pop(hash(f"deploy-healthcheck:{unit}-_logger_idle"), None)
         service = (deploy.name or "").strip().lower()
         category = (getattr(getattr(deploy, "machine", None), "category", "") or "").strip().lower()
         for key, item in list(self._items.items()):
@@ -516,10 +513,10 @@ class CheckListAppBackendUseCase:
                         hasError=has_error, message=message, id=f"machine-healthcheck:{machine.ip}"))
 
     def _push_deploy_info(self, deploy: Deploy, message, has_error, checker="", has_warning=False):
-        if is_logger_idle_checker(checker) and (checker or "").lower() != "_logger_idle":
-            name = logger_idle_card_name(deploy.name, deploy.machine.category, checker, message)
-        else:
-            name = f"⚙️ {deploy.name}-{deploy.machine.category} - [{_get_checker_desc(checker)}]"
+        if is_logger_idle_checker(checker):
+            self._push_logger_problems(deploy, message, checker)
+            return
+        name = f"⚙️ {deploy.name}-{deploy.machine.category} - [{_get_checker_desc(checker)}]"
         self._push(
             Item(category=deploy.machine.category,
                  name=name,
@@ -533,6 +530,28 @@ class CheckListAppBackendUseCase:
                  message=f"{message}\n\nMachine: {deploy.machine.ip} ({deploy.machine.name})",
                  id=f"deploy-healthcheck:{deploy.systemd_name}-{checker}"),
         )
+
+    def _push_logger_problems(self, deploy: Deploy, message, checker: str):
+        """One card per logger that stopped writing. Loggers still inside the limit are skipped."""
+        problems = logger_idle_problems(message)
+        source = (checker or "").strip()
+        split = source.lower() in ("", "_logger_idle")
+        for channel, row in problems:
+            child = logger_idle_checker(channel) if split else source
+            body = "warning:" + json.dumps({channel: row}, ensure_ascii=False)
+            self._push(
+                Item(category=deploy.machine.category,
+                     name=logger_idle_card_name(deploy.name, deploy.machine.category, child, body),
+                     service=deploy.name or "",
+                     env=_deploy_env(deploy),
+                     machine_ip=deploy.machine.ip or "",
+                     unit=deploy.systemd_name or "",
+                     checker=child,
+                     hasError=False,
+                     hasWarning=True,
+                     message=f"{body}\n\nMachine: {deploy.machine.ip} ({deploy.machine.name})",
+                     id=f"deploy-healthcheck:{deploy.systemd_name}-{child}"),
+            )
 
     def _on_machine_healthcheck_bad(self, symptoms: set, machine: Machine):
         self._push_machine_info(machine,

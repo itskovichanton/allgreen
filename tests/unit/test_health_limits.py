@@ -1,7 +1,9 @@
+import json
+
 import pytest
 from src.mybootstrap_mvc_itskovichanton.exceptions import CoreException
 
-from src.allgreen.serviceapi.backend.usecase.logger_cards import logger_idle_card_name
+from src.allgreen.serviceapi.backend.usecase.logger_cards import logger_idle_card_name, logger_idle_problems
 from src.allgreen.serviceapi.backend.usecase.healthcheck_settings import (
     _service_name,
     clean_muted,
@@ -124,8 +126,16 @@ def test_turning_tracking_on_clears_only_that_card():
 def test_logger_idle_card_names_the_logger_that_stopped():
     message = 'warning:{"sql": {"idle_ms": 8895105, "limit_sec": 300, "idle_too_long": true}}\n\nMachine: 10.0.0.8 (cbr)'
     assert logger_idle_card_name("cbr-bik", "ru", "_logger_idle_sql", message) == (
-        "⚙️ cbr-bik-ru - Логгер 'sql' перестал писать"
+        "⚙️ cbr-bik-ru - Logger 'sql' stopped writing"
     )
+
+
+def test_logger_idle_problems_skip_loggers_still_writing():
+    message = json.dumps({
+        "http": {"idle_ms": 41236, "limit_sec": 300, "idle_too_long": False},
+        "sql": {"idle_ms": 8895105, "limit_sec": 300, "idle_too_long": True},
+    })
+    assert [name for name, _row in logger_idle_problems(message)] == ["sql"]
 
 
 def test_clean_muted_drops_broken_rows():
