@@ -163,10 +163,11 @@ export function formatAccumulatedLateness(ms: number): string {
 }
 
 /**
- * A stored success or error belongs to this row only when it happened on the
- * stand's calendar day of the deadline. Clock schedules are redrawn on the
- * selected day, so yesterday's result must not stay green on a moment that
- * has not come yet. An absolute expected instant already names one occurrence.
+ * A stored success or error belongs to this row when it names this occurrence.
+ * An absolute expected instant already does. A clock redrawn on the selected
+ * day counts only when the result happened on that stand day, so yesterday's
+ * success does not stay green before today's moment. An interval has no slot
+ * to redraw: the result that already arrived is the status.
  */
 const occurrenceCache = new Map<string, boolean>()
 
@@ -182,8 +183,9 @@ function storedResultIsThisOccurrence(step: ChecklistStep, deadline: Date | null
 function occurrenceOf(step: ChecklistStep, deadline: Date | null, zone: string): boolean {
     if (step.status !== 'success' && step.status !== 'error') return false
     if (expectedInstant(step)) return true
+    if (!deadline) return true
     const actual = step.actual_at ? parseApiDate(step.actual_at) : null
-    if (!deadline || !actual || !zone) return false
+    if (!actual || !zone) return false
     return ymdInZone(deadline, zone) === ymdInZone(actual, zone)
 }
 
