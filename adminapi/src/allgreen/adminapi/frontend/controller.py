@@ -280,10 +280,11 @@ class Controller:
         return await self.action_runner.run(self.service_duty_uc.roster,
                                             call={"session": caller.session}, unbox_call=True)
 
-    async def notify_service_duty(self, caller: Caller, service: str, subject: str, message: str, machine_ips):
+    async def notify_service_duty(self, caller: Caller, service: str, subject: str, message: str, machine_ips,
+                                  card=None):
         return await self.action_runner.run(self.service_duty_uc.notify,
                                             call={"session": caller.session, "service": service, "subject": subject,
-                                                  "message": message, "machine_ips": machine_ips},
+                                                  "message": message, "machine_ips": machine_ips, "card": card},
                                             unbox_call=True)
 
     async def telegram_verify(self, caller: Caller, telegram_username: str, chat_id: int):

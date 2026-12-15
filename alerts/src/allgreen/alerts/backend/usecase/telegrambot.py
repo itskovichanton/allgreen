@@ -15,7 +15,7 @@ from src.mybootstrap_core_itskovichanton.logger import LoggerService
 from src.mybootstrap_core_itskovichanton.redis_service import RedisService
 from src.mybootstrap_core_itskovichanton.utils import trim_string
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
-from telegram import Bot, Update, Message, Chat
+from telegram import Bot, Update, Message, Chat, InlineKeyboardMarkup
 from telegram.constants import ParseMode
 from telegram.error import NetworkError, RetryAfter, TimedOut
 from telegram.ext import ContextTypes, Application, CallbackQueryHandler, CommandHandler, MessageHandler, filters
@@ -65,11 +65,14 @@ class TelegramBotClient(Protocol):
     def add_callback(self, callback):
         ...
 
+    def add_private_callback(self, callback):
+        ...
+
     async def send_msg(self, text: str, reply_markup=None, thread=None, is_error=False, key=None,
                        ttl_sec=None):
         ...
 
-    async def delete_msg(self, msg_id, thread=None, key=None) -> bool:
+    async def delete_msg(self, msg_id, thread=None, key=None, chat_id=None) -> bool:
         ...
 
     async def send_error(self, text: str | BaseException, thread=None):
@@ -105,6 +108,12 @@ class TelegramBotClient(Protocol):
     async def send_dm(self, chat_id: int, text: str):
         ...
 
+    async def upsert_dm(self, chat_id: int, text: str, key: str, reply_markup=None, ttl_sec: int = 600):
+        ...
+
+    async def dismiss_dm(self, chat_id: int, key: str):
+        ...
+
 
 @dataclass
 class Config:
@@ -121,6 +130,7 @@ class _Msg:
     ttl_sec: int
     updated_at: datetime.datetime
     text: str = None
+    chat_id: int = None
 
 
 _ignored_messages = [
@@ -143,6 +153,7 @@ class TelegramBotClientImpl(TelegramBotClient):
         self._loop = None
         self._active_token = ""
         self._handler_adders = []
+        self._private_callbacks = []
         self._pending_calls = deque()
         self._pending_lock = threading.Lock()
         self._wake = None
@@ -329,7 +340,16 @@ class TelegramBotClientImpl(TelegramBotClient):
 
     def add_callback(self, callback):
         async def handle_button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-            if update.effective_chat.id != self.cfg.work_group_chat_id:
+            chat = update.effective_chat
+            if chat is not None and chat.type == "private":
+                query = update.callback_query
+                if query is None:
+                    return
+                value = self._button_callbacks.get(query.data) or {}
+                for private in list(self._private_callbacks):
+                    await private(update, context, value)
+                return
+            if chat is None or chat.id != self.cfg.work_group_chat_id:
                 return
 
             query = update.callback_query
@@ -344,6 +364,9 @@ class TelegramBotClientImpl(TelegramBotClient):
             app.add_error_handler(self._error_handler)
 
         self._remember(adder)
+
+    def add_private_callback(self, callback):
+        self._private_callbacks.append(callback)
 
     def _remember(self, adder):
         self._handler_adders.append(adder)
@@ -384,6 +407,65 @@ class TelegramBotClientImpl(TelegramBotClient):
             return None
         future = asyncio.run_coroutine_threadsafe(self.send_dm(chat_id, text), self._loop)
         return future.result(timeout=60)
+
+    async def upsert_dm(self, chat_id: int, text: str, key: str, reply_markup=None, ttl_sec: int = 600):
+        """Edit the private message stored under key, or send it when Telegram no longer has it."""
+        if self._bot is None or not chat_id or not key:
+            return None
+        chat_id = int(chat_id)
+        key = str(key)
+        text = (text or "")[:3500]
+        if not text:
+            return None
+        markup = reply_markup if reply_markup is not None else InlineKeyboardMarkup([])
+        existing = self._msgs.get(key)
+        msg_id = existing.msg_id if existing and getattr(existing, "chat_id", None) == chat_id else None
+
+        async def _edit():
+            return await self._bot.edit_message_text(
+                chat_id=chat_id, message_id=msg_id, text=text, reply_markup=markup,
+            )
+
+        async def _send():
+            return await self._bot.send_message(chat_id=chat_id, text=text, reply_markup=markup)
+
+        sent = None
+        if msg_id:
+            try:
+                sent = await self._telegram(_edit)
+            except BaseException as ex:
+                if "not modified" in str(ex):
+                    existing.updated_at = datetime.datetime.now()
+                    existing.ttl_sec = ttl_sec
+                    existing.text = text[:50]
+                    self._msgs.set(key, existing)
+                    return existing
+                self._logger.info("private message %s will be sent again: %s", key, ex)
+                self._msgs.delete(key)
+        if sent is None:
+            sent = await self._telegram(_send)
+        self._msgs.set(key, _Msg(
+            thread_id=0,
+            msg_id=sent.message_id,
+            ttl_sec=ttl_sec,
+            updated_at=datetime.datetime.now(),
+            text=text[:50],
+            chat_id=chat_id,
+        ))
+        return sent
+
+    async def dismiss_dm(self, chat_id: int, key: str):
+        if not key:
+            return
+        existing = self._msgs.get(str(key))
+        if existing is None:
+            return
+        await self.delete_msg(
+            existing.msg_id,
+            existing.thread_id,
+            str(key),
+            chat_id=getattr(existing, "chat_id", None) or chat_id,
+        )
 
     @threaded
     def _start_polling(self):
@@ -482,7 +564,9 @@ class TelegramBotClientImpl(TelegramBotClient):
                         if not msg.ttl_sec:
                             self._msgs.update(key, updater)
                         if datetime.datetime.now() - msg.updated_at >= datetime.timedelta(seconds=msg.ttl_sec):
-                            await self.delete_msg(msg.msg_id, msg.thread_id, key)
+                            await self.delete_msg(
+                                msg.msg_id, msg.thread_id, key, chat_id=getattr(msg, "chat_id", None),
+                            )
                     except BaseException as ex:
                         print(str(ex))
                         ...
@@ -492,10 +576,13 @@ class TelegramBotClientImpl(TelegramBotClient):
 
         loop.run_until_complete(delete_all())
 
-    async def delete_msg(self, msg_id, thread=None, key=None) -> bool:
+    async def delete_msg(self, msg_id, thread=None, key=None, chat_id=None) -> bool:
+        target = chat_id or self.cfg.work_group_chat_id
+        if not target:
+            return False
         try:
             return await self._telegram(lambda: self._bot.delete_message(
-                chat_id=self.cfg.work_group_chat_id, message_id=msg_id,
+                chat_id=int(target), message_id=msg_id,
             ))
         except BaseException as ex:
             ex_msg = str(ex)

@@ -43,7 +43,7 @@ class MachineDutyUseCase(Protocol):
     def tell(self, ip: str, text: str) -> bool:
         ...
 
-    def tell_user(self, user_id: int, text: str) -> bool:
+    def tell_user(self, user_id: int, text: str, card: dict | None = None) -> bool:
         ...
 
     def tell_everyone(self, text: str) -> set[int]:
@@ -297,14 +297,14 @@ class MachineDutyUseCaseImpl(MachineDutyUseCase):
             return False
         return self.tell_user(row.user_id, text)
 
-    def tell_user(self, user_id: int, text: str) -> bool:
+    def tell_user(self, user_id: int, text: str, card: dict | None = None) -> bool:
         text = _clean(text)
-        if not text:
+        if not text and not isinstance(card, dict):
             return False
         user = UserM.select().where(UserM.id == user_id).first()
         if user is None or not user.telegram_chat_id:
             return False
-        return self._dm(int(user.telegram_chat_id), text)
+        return self._dm(int(user.telegram_chat_id), text, card if isinstance(card, dict) else None)
 
     def tell_everyone(self, text: str) -> set[int]:
         told = set()
@@ -411,11 +411,14 @@ class MachineDutyUseCaseImpl(MachineDutyUseCase):
             return f"{name} ({ip})"
         return ip or "this machine"
 
-    def _dm(self, chat_id: int, text: str) -> bool:
+    def _dm(self, chat_id: int, text: str, card: dict | None = None) -> bool:
+        body = {"chat_id": int(chat_id), "text": (text or "")[:3500]}
+        if isinstance(card, dict):
+            body["card"] = card
         try:
             response = self._http.post(
                 f"{self.alerts_url}/telegram/dm",
-                json={"chat_id": int(chat_id), "text": text[:3500]},
+                json=body,
                 timeout=20,
             )
             response.raise_for_status()

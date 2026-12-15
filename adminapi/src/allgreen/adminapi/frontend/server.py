@@ -376,6 +376,7 @@ class Server:
                     body.get("subject"),
                     body.get("message"),
                     body.get("machine_ips"),
+                    body.get("card") if isinstance(body.get("card"), dict) else None,
                 ))
 
         @self.fast_api.post("/telegram/verify")

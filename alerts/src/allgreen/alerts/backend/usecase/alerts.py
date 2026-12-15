@@ -5,6 +5,7 @@ from typing import Protocol
 from src.mybootstrap_core_itskovichanton.alerts import AlertService
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
 
+from src.allgreen.alerts.backend.usecase.duty_cards import DutyCards
 from src.allgreen.alerts.backend.usecase.telegrambot import TelegramBotClient
 
 
@@ -29,7 +30,7 @@ class Alerts(Protocol):
     async def post(self, a: Alert, platforms: list[Platform] = None):
         ...
 
-    async def dm(self, chat_id: int, text: str):
+    async def dm(self, chat_id: int, text: str, card: dict | None = None):
         ...
 
 
@@ -37,6 +38,7 @@ class Alerts(Protocol):
 class AlertsImpl(Alerts):
     alerts: AlertService
     tg: TelegramBotClient
+    duty_cards: DutyCards
 
     async def post(self, a: Alert, platforms: list[Platform] = None):
         if not platforms:
@@ -56,13 +58,15 @@ class AlertsImpl(Alerts):
         #     msg += "\n\nTo:\n" + '\n'.join(recipients)
         await self.tg.send_msg(text=msg, thread=a.thread, key=a.key, ttl_sec=a.ttl_sec)
 
-    async def dm(self, chat_id: int, text: str):
+    async def dm(self, chat_id: int, text: str, card: dict | None = None):
         text = (text or "").strip()
-        if not chat_id or not text:
-            return {"ok": False}
         try:
             chat = int(chat_id)
         except (TypeError, ValueError):
+            return {"ok": False}
+        if isinstance(card, dict):
+            return await self.duty_cards.deliver(chat, text, card)
+        if not chat or not text:
             return {"ok": False}
         sent = await self.tg.send_dm(chat, text[:3500])
         return {"ok": sent is not None}

@@ -19,7 +19,7 @@ from src.allgreen.serviceapi.backend.usecase.recommendations import _get_cpu_rec
 from src.allgreen.serviceapi.common.events import EVENT_DEPLOY_HEALTHCHECK_BAD, EVENT_DEPLOY_RESTARTED, \
     EVENT_DEPLOY_STOPPED, EVENT_DEPLOY_HEALTHCHECK_FIXED, EVENT_MACHINE_HEALTHCHECK_BAD, \
     EVENT_MACHINE_HEALTHCHECK_FIXED, EVENT_DEPLOY_HEALTHCHECK_WARNING, add_event, EVENT_DEPLOY_ERRORS_RECEIVED, \
-    EVENT_SENTRY_EVENT
+    EVENT_SENTRY_EVENT, EVENT_DEPLOY_HEALTHCHECK_COMPLETED
 
 
 def _get_status(status: str):
@@ -249,6 +249,14 @@ def _channel_label(name: str) -> str:
     return " ".join(words) or str(name or "").strip()
 
 
+def _disable_label(title: str) -> str:
+    if title == "Important moments":
+        return "Disable moments"
+    if str(title or "").startswith("Logger"):
+        return "Disable idle loggers"
+    return f"Disable {title}" if title else "Disable"
+
+
 def _check_title(checker: str) -> str:
     if checker in _CHECK_TITLES:
         return _CHECK_TITLES[checker]
@@ -363,7 +371,17 @@ def _duty_machine_line(machine) -> str:
     return " · ".join(parts)
 
 
-def _duty_notice(verdict: str, deploy, checks) -> str:
+def _duty_slot(deploy) -> str:
+    machine = getattr(deploy, "machine", None)
+    ip = str(getattr(machine, "ip", "") or "").strip()
+    try:
+        name = deploy.get_name()
+    except Exception:
+        name = getattr(deploy, "name", "") or "service"
+    return f"{ip}:{name or 'service'}"
+
+
+def _duty_header(verdict: str, deploy) -> str:
     try:
         name = deploy.get_name()
     except Exception:
@@ -372,25 +390,60 @@ def _duty_notice(verdict: str, deploy, checks) -> str:
     machine = _duty_machine_line(getattr(deploy, "machine", None))
     if machine:
         lines.append(_marked("🖥️", machine))
+    return "\n".join(lines).strip()
+
+
+def _duty_sections(checks) -> list[dict]:
     sections = []
     idle = []
+    idle_checkers = []
     for item in checks or []:
         if not isinstance(item, dict):
             continue
-        checker = str(item.get("checker") or "")
+        checker = str(item.get("checker") or "").strip()
         if is_logger_idle_checker(checker):
             idle.append(item)
+            if checker and checker not in idle_checkers:
+                idle_checkers.append(checker)
             continue
-        section = _duty_check_section(item)
-        if section:
-            sections.append(section)
-    idle_section = _duty_idle_section(idle)
-    if idle_section:
-        sections.append(idle_section)
+        text = _duty_check_section(item)
+        if not text:
+            continue
+        title = _check_title(checker)
+        sections.append({
+            "id": checker or title,
+            "label": _disable_label(title),
+            "checkers": [checker] if checker else [],
+            "text": text,
+        })
+    idle_text = _duty_idle_section(idle)
+    if idle_text:
+        sections.append({
+            "id": "loggers",
+            "label": "Disable idle loggers",
+            "checkers": idle_checkers or ["_logger_idle"],
+            "text": idle_text,
+        })
+    return sections
+
+
+def _duty_card(verdict: str, deploy, checks) -> dict:
+    """Private duty card. Sections become Disable buttons; the header stays either way."""
+    machine = getattr(deploy, "machine", None)
+    header = _duty_header(verdict, deploy)
+    sections = _duty_sections(checks)
+    text = header
     if sections:
-        lines.append("")
-        lines.append("\n\n".join(sections))
-    return "\n".join(lines).strip()
+        text = header + "\n\n" + "\n\n".join(item["text"] for item in sections)
+    return {
+        "key": _duty_slot(deploy),
+        "header": header,
+        "text": text.strip(),
+        "sections": sections,
+        "service": str(getattr(deploy, "name", "") or "").strip().lower(),
+        "unit": str(getattr(deploy, "systemd_name", "") or "").strip(),
+        "category": str(getattr(machine, "category", "") or "").strip().lower(),
+    }
 
 
 def _get_deploy_healthcheck_msg(healthcheck_result: HealthcheckResult):
@@ -472,22 +525,28 @@ class Alerts:
 
     def send_to_deploy_team(self, subject, deploy: Deploy, message, level=1, duty_text=_DUTY_SAME):
         key = f"deploy-healthcheck:{deploy.machine.ip}:{deploy.systemd_name}:{md5(message)}"
-        if not self._can_push(key):
-            return
-        teammates = self.paas_api.get_service_team(deploy.name) or _default_recipients
+        push = self._can_push(key)
         machine_title = _get_machine_title(deploy.machine) if deploy.machine else ""
         subject_line = f"{subject} ({deploy.systemd_name})"
         report = f"Report:\n{trim_string(message, limit=2000)}\n{machine_title}".strip()
-        self.alerts.send(Alert(subject=subject_line,
-                               ttl_sec=60,
-                               key=key,
-                               level=level,
-                               message=report,
-                               thread=deploy.machine.category,
-                               recipients=_get_recipients(teammates)),
-                         )
-        self._last_pushed_keys.set(key, datetime.datetime.now().isoformat())
-        if duty_text is None:
+        if push:
+            teammates = self.paas_api.get_service_team(deploy.name) or _default_recipients
+            self.alerts.send(Alert(subject=subject_line,
+                                   ttl_sec=60,
+                                   key=key,
+                                   level=level,
+                                   message=report,
+                                   thread=deploy.machine.category,
+                                   recipients=_get_recipients(teammates)),
+                             )
+            self._last_pushed_keys.set(key, datetime.datetime.now().isoformat())
+        self._send_duty_copy(deploy, subject_line, report, duty_text, push)
+
+    def _send_duty_copy(self, deploy: Deploy, subject_line: str, report: str, duty_text, push: bool):
+        if isinstance(duty_text, dict):
+            self._tell_service_card(deploy, duty_text)
+            return
+        if not push or duty_text is None:
             return
         if duty_text is _DUTY_SAME:
             self._tell_service(deploy, subject_line, report)
@@ -509,15 +568,31 @@ class Alerts:
             checker,
         )
 
-    def _duty_health_text(self, verdict: str, deploy: Deploy, checks) -> str | None:
-        """Readable private text. None means every check in this update is muted."""
+    def _duty_health_text(self, verdict: str, deploy: Deploy, checks) -> dict | None:
+        """Living private card. A dismiss card means every check in this update is muted."""
         rows = [item for item in (checks or []) if isinstance(item, dict)]
         if not rows:
-            return _duty_notice(verdict, deploy, [])
+            return _duty_card(verdict, deploy, [])
         audible = [item for item in rows if not self._check_muted(deploy, item)]
         if not audible:
-            return None
-        return _duty_notice(verdict, deploy, audible)
+            return {"dismiss": True, "key": _duty_slot(deploy)}
+        return _duty_card(verdict, deploy, audible)
+
+    def _tell_service_card(self, deploy: Deploy, card: dict):
+        if not isinstance(card, dict) or not card.get("key"):
+            return
+        try:
+            name = deploy.get_name()
+        except Exception:
+            name = getattr(deploy, "name", "") or ""
+        machine = getattr(deploy, "machine", None)
+        ip = getattr(machine, "ip", "") if machine is not None else ""
+        try:
+            self.paas_api.notify_service_duty(
+                name, "", str(card.get("text") or ""), [ip] if ip else [], card=card,
+            )
+        except Exception:
+            self._logger.exception("service duty card for %s was not delivered", name)
 
     def _tell_service(self, deploy: Deploy, subject, message):
         name = ""
@@ -567,7 +642,7 @@ class Alerts:
             message=message,
             deploy=deploy,
             level=1,
-            duty_text=self._duty_health_text("Poor health", deploy, fails),
+            duty_text=None,
         )
 
     def _on_healthcheck_fixed(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
@@ -610,15 +685,33 @@ class Alerts:
             self._tell_duty(machine.ip, subject, message)
 
     def _on_deploy_healthcheck_warning(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
-        warnings = healthcheck_result.get_warnings()
-        message = _check_lines(warnings)
-        duty_text = self._duty_health_text("Warning", deploy, warnings)
-        subject = f"Deploy '{deploy.get_name()}' reported a warning"
-        if self.enabled:
-            self.send_to_deploy_team(subject=subject, message=message, deploy=deploy, level=1, duty_text=duty_text)
+        if not self.enabled:
             return
-        if duty_text is not None:
-            self._tell_service(deploy, "", trim_string(duty_text, limit=2500))
+        warnings = healthcheck_result.get_warnings()
+        self.send_to_deploy_team(
+            subject=f"Deploy '{deploy.get_name()}' reported a warning",
+            message=_check_lines(warnings),
+            deploy=deploy,
+            level=1,
+            duty_text=None,
+        )
+
+    def _on_healthcheck_completed(self, healthcheck_result: HealthcheckResult, deploy: Deploy):
+        """Refresh the private card on every pass that still reports a problem."""
+        if deploy is None or healthcheck_result is None:
+            return
+        try:
+            fails = healthcheck_result.get_fails() or []
+            warnings = healthcheck_result.get_warnings() or []
+        except Exception:
+            self._logger.exception("duty card for a completed healthcheck was skipped")
+            return
+        if not fails and not warnings:
+            return
+        verdict = "Poor health" if fails else "Warning"
+        card = self._duty_health_text(verdict, deploy, list(fails) + list(warnings))
+        if card:
+            self._tell_service_card(deploy, card)
 
     def _on_deploy_error_received(self, sender, data, project: HealthcheckResult):
         try:
@@ -667,6 +760,7 @@ class Alerts:
         add_event(self._on_machine_healthcheck_fixed, EVENT_MACHINE_HEALTHCHECK_FIXED)
         add_event(self._on_healthcheck_bad, EVENT_DEPLOY_HEALTHCHECK_BAD)
         add_event(self._on_healthcheck_fixed, EVENT_DEPLOY_HEALTHCHECK_FIXED)
+        add_event(self._on_healthcheck_completed, EVENT_DEPLOY_HEALTHCHECK_COMPLETED)
         add_event(self._on_deploy_action_finished, EVENT_DEPLOY_STOPPED)
         add_event(self._on_deploy_action_finished, EVENT_DEPLOY_RESTARTED)
         add_event(self._on_deploy_error_received, EVENT_DEPLOY_ERRORS_RECEIVED)

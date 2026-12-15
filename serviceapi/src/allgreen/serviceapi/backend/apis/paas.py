@@ -45,7 +45,8 @@ class PaaS(Protocol):
     def notify_machine_duty(self, ip: str, subject: str, message: str):
         ...
 
-    def notify_service_duty(self, service: str, subject: str, message: str, machine_ips: list[str] | None = None):
+    def notify_service_duty(self, service: str, subject: str, message: str, machine_ips: list[str] | None = None,
+                            card: dict | None = None):
         ...
 
     def login(self, username, pin):
@@ -87,16 +88,20 @@ class PaaSImpl(PaaS):
         )
         response.raise_for_status()
 
-    def notify_service_duty(self, service: str, subject: str, message: str, machine_ips: list[str] | None = None):
+    def notify_service_duty(self, service: str, subject: str, message: str, machine_ips: list[str] | None = None,
+                            card: dict | None = None):
+        body = {
+            "service": service or "",
+            "subject": subject or "",
+            "message": message or "",
+            "machine_ips": list(machine_ips or []),
+        }
+        if isinstance(card, dict):
+            body["card"] = card
         response = self._session.post(
             timeout=20,
             url=f"{self.config.url}/service/duty/notify",
-            json={
-                "service": service or "",
-                "subject": subject or "",
-                "message": message or "",
-                "machine_ips": list(machine_ips or []),
-            },
+            json=body,
         )
         response.raise_for_status()
 

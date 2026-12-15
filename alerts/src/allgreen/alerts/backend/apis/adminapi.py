@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from typing import Protocol
+from urllib.parse import quote
 
 from src.mybootstrap_core_itskovichanton.logger import LoggerService
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
@@ -33,6 +34,9 @@ class AdminApi(Protocol):
         ...
 
     def actor(self, telegram_username: str) -> dict:
+        ...
+
+    def mute_check(self, service: str, unit: str, category: str, checker: str) -> bool:
         ...
 
 
@@ -91,6 +95,29 @@ class AdminApiImpl(AdminApi):
             json={"telegram_username": telegram_username},
         ))
         return result if isinstance(result, dict) else {"ok": False}
+
+    def mute_check(self, service: str, unit: str, category: str, checker: str) -> bool:
+        service = (service or "").strip()
+        checker = (checker or "").strip()
+        unit = (unit or "").strip()
+        if not service or not checker or not unit:
+            return False
+        try:
+            self._result(self._session.post(
+                f"{self.config.url}/settings/service/{quote(service, safe='')}",
+                json={"track_check": {
+                    "unit": unit,
+                    "category": (category or "").strip(),
+                    "checker": checker,
+                    "tracked": False,
+                }},
+            ))
+        except Exception:
+            self.logger_service.get_file_logger("adminapi").exception(
+                "could not mute %s on %s", checker, service,
+            )
+            return False
+        return True
 
     @staticmethod
     def _result(response):

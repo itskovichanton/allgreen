@@ -12,5 +12,9 @@ class Controller:
     async def post(self, a: Alert, platforms: list[Platform] = None):
         return await self.action_runner.run(self.alerts.post, call={"a": a, "platforms": platforms}, unbox_call=True)
 
-    async def dm(self, chat_id: int, text: str):
-        return await self.action_runner.run(self.alerts.dm, call={"chat_id": chat_id, "text": text}, unbox_call=True)
+    async def dm(self, chat_id: int, text: str, card=None):
+        return await self.action_runner.run(
+            self.alerts.dm,
+            call={"chat_id": chat_id, "text": text, "card": card},
+            unbox_call=True,
+        )

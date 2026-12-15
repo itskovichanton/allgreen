@@ -47,7 +47,8 @@ class ServiceDutyUseCase(Protocol):
     def deliver(self, service: str, text: str, machine_ips: list[str] | None = None) -> bool:
         ...
 
-    def notify(self, session: Session, service: str, subject: str, message: str, machine_ips: list[str] | None = None) -> dict:
+    def notify(self, session: Session, service: str, subject: str, message: str,
+               machine_ips: list[str] | None = None, card: dict | None = None) -> dict:
         ...
 
     def tell_everyone(self, text: str, skip: set[int] | None = None) -> set[int]:
@@ -296,9 +297,21 @@ class ServiceDutyUseCaseImpl(ServiceDutyUseCase):
             return self.machine_duty_uc.tell_user(officer.user_id, text)
         return self._tell_machines(text, machine_ips)
 
-    def notify(self, session: Session, service: str, subject: str, message: str, machine_ips: list[str] | None = None) -> dict:
+    def notify(self, session: Session, service: str, subject: str, message: str,
+               machine_ips: list[str] | None = None, card: dict | None = None) -> dict:
         self._service_only(session)
-        return {"ok": self.deliver(service, _event_text(subject, message), machine_ips)}
+        text = _event_text(subject, message)
+        if isinstance(card, dict):
+            return {"ok": self._deliver_card(service, text, machine_ips, card)}
+        return {"ok": self.deliver(service, text, machine_ips)}
+
+    def _deliver_card(self, service: str, text: str, machine_ips: list[str] | None, card: dict) -> bool:
+        if not text and not card.get("dismiss"):
+            return False
+        officer = self._officer(service)
+        if officer is not None:
+            return self.machine_duty_uc.tell_user(officer.user_id, text, card)
+        return self._tell_machines(text, machine_ips, card)
 
     def tell_everyone(self, text: str, skip: set[int] | None = None) -> set[int]:
         told = set(skip or ())
@@ -407,7 +420,7 @@ class ServiceDutyUseCaseImpl(ServiceDutyUseCase):
                 ids.append(row.user_id)
         return ids
 
-    def _tell_machines(self, text: str, machine_ips: list[str] | None) -> bool:
+    def _tell_machines(self, text: str, machine_ips: list[str] | None, card: dict | None = None) -> bool:
         ips = []
         for item in machine_ips or []:
             ip = _clean(item)
@@ -415,13 +428,15 @@ class ServiceDutyUseCaseImpl(ServiceDutyUseCase):
                 ips.append(ip)
         if not ips:
             return False
+        if not text and not isinstance(card, dict):
+            return False
         sent = False
         seen = set()
         for user_id in self.machine_duty_uc.officer_ids(ips).values():
             if user_id in seen:
                 continue
             seen.add(user_id)
-            sent = self.machine_duty_uc.tell_user(user_id, text) or sent
+            sent = self.machine_duty_uc.tell_user(user_id, text, card) or sent
         return sent
 
     def _names(self, user_ids) -> dict[int, str]:

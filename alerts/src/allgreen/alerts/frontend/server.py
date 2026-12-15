@@ -45,4 +45,5 @@ class Server:
 
         @self.fast_api.post("/telegram/dm")
         async def telegram_dm(body: dict = Body(...)):
-            return self.presenter.present(await self.controller.dm(body.get("chat_id"), body.get("text") or ""))
+            card = body.get("card") if isinstance(body.get("card"), dict) else None
+            return self.presenter.present(await self.controller.dm(body.get("chat_id"), body.get("text") or "", card))
