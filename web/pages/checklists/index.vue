@@ -155,18 +155,16 @@ const rankedServices = computed(() => {
     return rows
         .map((group) => {
             const zone = standZone(group)
-            let alert = false
-            let error = false
+            const present = new Set<StepTone>()
             for (const card of group.checklists || []) {
-                const tone = worstTone(stepTones(card, zone, group, dayIso))
-                if (tone === 'error') error = true
-                if (tone === 'error' || tone === 'overdue') alert = true
-                if (error && alert) break
+                for (const tone of stepTones(card, zone, group, dayIso)) present.add(tone)
             }
-            return { group, alert, error }
+            const tones = (['error', 'overdue', 'waiting', 'success'] as StepTone[]).filter((tone) => present.has(tone))
+            return { group, tones }
         })
         .sort((a, b) => {
-            if (a.alert !== b.alert) return Number(b.alert) - Number(a.alert)
+            const alert = (tones: StepTone[]) => tones.includes('error') || tones.includes('overdue')
+            if (alert(a.tones) !== alert(b.tones)) return alert(a.tones) ? -1 : 1
             return (a.group.service || '').localeCompare(b.group.service || '', undefined, { sensitivity: 'base' })
         })
 })
@@ -723,14 +721,14 @@ function stepLabel(step: ChecklistStep): string {
                             <span class="service-name">{{ row.group.service }}</span>
                             <span v-if="row.group.description" class="service-desc">{{ row.group.description }}</span>
                         </span>
-                        <span
-                            class="dot"
-                            :class="{
-                                'dot--error': row.error,
-                                'dot--overdue': !row.error && row.alert,
-                            }"
-                            :aria-label="row.error ? 'Error' : (row.alert ? 'Overdue' : 'On time')"
-                        ></span>
+                        <span class="service-dots" :aria-label="row.tones.map((tone) => TONE_WORD[tone]).join(', ')">
+                            <span
+                                v-for="tone in row.tones"
+                                :key="tone"
+                                class="dot"
+                                :class="`dot--${tone}`"
+                            ></span>
+                        </span>
                     </button>
                 </li>
             </ul>
@@ -1109,13 +1107,27 @@ function stepLabel(step: ChecklistStep): string {
     white-space: nowrap;
 }
 
+.service-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.28rem;
+    margin-top: 0.4rem;
+}
+
 .dot {
     flex: 0 0 auto;
     width: 0.55rem;
     height: 0.55rem;
-    margin-top: 0.4rem;
     border-radius: 50%;
+    background: #c7c7cc;
+}
+
+.dot--success {
     background: #3cae3a;
+}
+
+.dot--waiting {
+    background: #c7c7cc;
 }
 
 .dot--overdue {
