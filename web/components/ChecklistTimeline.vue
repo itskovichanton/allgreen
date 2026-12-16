@@ -9,6 +9,7 @@ import {
     formatExpectedLabel,
     lateToleranceMs,
     standZone,
+    stepFallsOnDay,
     toneOfStep,
     type StepTone,
 } from '~/utils/checklistSchedule'
@@ -233,6 +234,7 @@ function buildColumn(group: ServiceChecklists): TimelineColumn {
     let happened = 0
     cards.forEach((card, cardIndex) => {
         (card.steps || []).forEach((step, stepIndex) => {
+            if (!stepFallsOnDay(step, props.day, zone || props.timeZone, props.timeZone)) return
             const tone = toneOfStep(step, props.day, zone, toneNow.value, lateToleranceMs(group, step))
             const actual = parseApiDate(step.actual_at)
             const deadline = expectedDeadline(step, props.day, zone)

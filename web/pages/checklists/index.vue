@@ -8,6 +8,7 @@ import {
     lateToleranceMs,
     shiftIsoDay,
     standZone,
+    stepFallsOnDay,
     toneOfStep,
     type StepTone,
 } from '~/utils/checklistSchedule'
@@ -87,28 +88,16 @@ const isToday = computed(() => day.value !== '' && day.value === today())
 const isFuture = computed(() => day.value !== '' && day.value > today())
 const maxDay = computed(() => shiftIsoDay(today(), FUTURE_DAYS))
 
-function belongsOn(step: ChecklistStep, dataDay: string, stand: string, viewer: string): string | null {
-    const deadline = expectedDeadline(step, dataDay, stand)
-    if (!deadline || !viewer) return null
-    return ymdInZone(deadline, viewer)
-}
-
 function cardsForBoard(group: ServiceChecklists, boardDay: string, future: boolean): ChecklistCard[] {
-    const dataDay = today()
-    const stand = standZone(group)
+    const stand = standZone(group) || timeZone.value
     const viewer = timeZone.value
     const cards: ChecklistCard[] = []
     for (const card of group.checklists || []) {
         const steps: ChecklistStep[] = []
         for (const step of card.steps || []) {
-            const viewerDay = belongsOn(step, dataDay, stand, viewer)
-            if (!viewerDay) {
-                if (!future) steps.push(step)
-                continue
-            }
+            if (!stepFallsOnDay(step, boardDay, stand, viewer)) continue
             if (future) {
-                if (viewerDay !== boardDay) continue
-                const deadline = expectedDeadline(step, dataDay, stand)
+                const deadline = expectedDeadline(step, boardDay, stand)
                 steps.push({
                     ...step,
                     expected_at: deadline ? deadline.toISOString() : step.expected_at,
@@ -118,7 +107,6 @@ function cardsForBoard(group: ServiceChecklists, boardDay: string, future: boole
                 })
                 continue
             }
-            if (viewerDay > boardDay) continue
             steps.push(step)
         }
         if (steps.length) cards.push({ ...card, steps, status: future ? 'waiting' : card.status })

@@ -92,6 +92,23 @@ export function expectedDeadline(step: ChecklistStep, dayIso: string, zone: stri
     return value
 }
 
+/**
+ * True when this step's time falls on `dayIso` in the viewer's zone.
+ * A clock is redrawn on the selected day. A recorded time with no clock
+ * belongs only to the day it actually happened. A step with no time at all
+ * belongs to no day.
+ */
+export function stepFallsOnDay(step: ChecklistStep, dayIso: string, zone: string, viewerZone: string): boolean {
+    if (!dayIso || !viewerZone) return false
+    const absolute = expectedInstant(step)
+    if (absolute) return ymdInZone(absolute, viewerZone) === dayIso
+    const deadline = zone ? expectedDeadline(step, dayIso, zone) : null
+    if (deadline) return ymdInZone(deadline, viewerZone) === dayIso
+    const actual = step.actual_at ? parseApiDate(step.actual_at) : null
+    if (!actual) return false
+    return ymdInZone(actual, viewerZone) === dayIso
+}
+
 function deadlineOf(step: ChecklistStep, dayIso: string, zone: string): Date | null {
     const instant = expectedInstant(step)
     if (instant) return instant
