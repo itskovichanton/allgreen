@@ -789,10 +789,7 @@ onUnmounted(() => {
                                     <MetaIcon :name="row.kind === 'machines' ? 'monitor' : 'gear'" />
                                 </span>
                                 <span class="service-copy">
-                                    <span class="service-name">
-                                        <img v-if="row.flag" class="service-flag" :src="row.flag" alt="" />
-                                        {{ row.title }}
-                                    </span>
+                                    <span class="service-name">{{ row.title }}</span>
                                 </span>
                                 <span class="service-count">{{ row.cards.length }}</span>
                                 <span class="service-dots" :aria-label="toneLabel(row.tones)">
