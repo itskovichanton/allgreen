@@ -182,6 +182,11 @@ def example() -> dict:
             "developer": "Anton Itskovich (https://github.com/itskovichanton/)",
         },
         "infra": shared,
+        "moments": {
+            "interval": True,
+            "calendar": True,
+            "cron": True,
+        },
         "dev": {},
         "prod": {},
     }

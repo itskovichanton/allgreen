@@ -278,6 +278,18 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
                 "status": live_status,
                 "result": str(step.get("result") or ""),
             }
+        for item in step.get("outcomes") or []:
+            if not isinstance(item, dict):
+                continue
+            actual = as_utc_naive(item.get("at"))
+            status = str(item.get("status") or "")
+            if actual is None or status not in ("success", "error"):
+                continue
+            seen[iso_z(actual)] = {
+                "actual": actual,
+                "status": status,
+                "result": str(item.get("result") or ""),
+            }
         tolerance = datetime.timedelta(minutes=_step_tolerance(step, tolerance_min))
         rows = []
         used = set()
@@ -506,6 +518,7 @@ def _cron_cover(seen: dict, used: set, start, fire, tolerance):
 def _cron_row(step, name, stamp, status, result, actual) -> dict:
     row = dict(step)
     row.pop("cron", None)
+    row.pop("outcomes", None)
     row["name"] = f"{name}@cron:{iso_z(stamp)}"
     row["kind"] = "calendar"
     row["schedule"] = ""
