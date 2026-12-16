@@ -35,6 +35,9 @@ const {
     setupListeners: setupPullListeners,
 } = usePullToRefresh(fetchProjects)
 
+const route = useRoute()
+const router = useRouter()
+
 const selectedProjectId = ref<ProjectId | null>(null)
 const dutyByIp = ref<Record<string, string>>({})
 const dutyByService = ref<Record<string, string>>({})
@@ -139,15 +142,150 @@ const filteredProjects = computed(() => {
     const chosen = new Set(selectedCategories.value)
     const q = debouncedSearchQuery.value.trim().toLowerCase()
     const words = q ? q.split(/\s+/).filter(Boolean) : []
-    const nameLower = (p: { name: string; message?: string }) => p.name.toLowerCase()
-    const messageLower = (p: { name: string; message?: string }) => (p.message ?? '').toLowerCase()
+    const nameLower = (p: { name: string; message?: string; service?: string }) => p.name.toLowerCase()
+    const messageLower = (p: { name: string; message?: string; service?: string }) => (p.message ?? '').toLowerCase()
+    const serviceLower = (p: { name: string; message?: string; service?: string }) => (p.service ?? '').toLowerCase()
     return source.filter((p) => {
         const category = (p.category || '').trim().toLowerCase()
         if (chosen.size > 0 && !chosen.has(category)) return false
         if (!allowsEnvironment(p.env)) return false
-        return words.every((word) => nameLower(p).includes(word) || messageLower(p).includes(word))
+        return words.every((word) => nameLower(p).includes(word) || messageLower(p).includes(word) || serviceLower(p).includes(word))
     })
 })
+
+type HealthTone = 'error' | 'warning' | 'ok'
+
+const TONE_WORD: Record<HealthTone, string> = {
+    error: 'error',
+    warning: 'warning',
+    ok: 'ok',
+}
+
+function cardTone(project: Project): HealthTone {
+    if (project.hasError) return 'error'
+    if (project.hasWarning) return 'warning'
+    return 'ok'
+}
+
+function toneRank(tone: HealthTone): number {
+    if (tone === 'error') return 0
+    if (tone === 'warning') return 1
+    return 2
+}
+
+function rowKey(project: Project): string {
+    const service = (project.service || '').trim()
+    if (!service) return 'machines'
+    const category = (project.category || '').trim().toLowerCase()
+    return `svc:${service.toLowerCase()}::${category}`
+}
+
+const serviceRows = computed(() => {
+    const groups = new Map<string, {
+        key: string
+        title: string
+        category: string
+        serviceName: string
+        kind: 'service' | 'machines'
+        cards: Project[]
+    }>()
+    for (const project of filteredProjects.value) {
+        const key = rowKey(project)
+        let group = groups.get(key)
+        if (!group) {
+            const serviceName = (project.service || '').trim()
+            group = {
+                key,
+                title: serviceName || 'Machines',
+                category: serviceName ? (project.category || '').trim().toLowerCase() : '',
+                serviceName,
+                kind: serviceName ? 'service' : 'machines',
+                cards: [],
+            }
+            groups.set(key, group)
+        }
+        group.cards.push(project)
+    }
+    return [...groups.values()]
+        .map((group) => {
+            const cards = [...group.cards].sort((a, b) => {
+                const byTone = toneRank(cardTone(a)) - toneRank(cardTone(b))
+                if (byTone) return byTone
+                return (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' })
+            })
+            const present = new Set(cards.map(cardTone))
+            const tones = (['error', 'warning', 'ok'] as HealthTone[]).filter((tone) => present.has(tone))
+            return { ...group, cards, tones, flag: FLAG_SRC[group.category] ?? '' }
+        })
+        .sort((a, b) => {
+            if (a.kind !== b.kind) return a.kind === 'machines' ? 1 : -1
+            const rank = (tones: HealthTone[]) => (tones.includes('error') ? 0 : tones.includes('warning') ? 1 : 2)
+            const byTone = rank(a.tones) - rank(b.tones)
+            if (byTone) return byTone
+            return a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })
+        })
+})
+
+function queryService(): string {
+    const value = route.query.service
+    return typeof value === 'string' ? value : ''
+}
+
+const selectedKey = ref(queryService())
+
+function selectService(key: string) {
+    selectedKey.value = key
+    if (queryService() === key) return
+    const nextQuery = { ...route.query }
+    if (key) nextQuery.service = key
+    else delete nextQuery.service
+    void router.replace({ query: nextQuery })
+}
+
+watch(serviceRows, (rows) => {
+    if (!rows.length) {
+        if (sortedProjects.value.length > 0 && selectedKey.value) selectService('')
+        return
+    }
+    if (rows.some((row) => row.key === selectedKey.value)) return
+    const fromRoute = queryService()
+    if (fromRoute && rows.some((row) => row.key === fromRoute)) {
+        selectedKey.value = fromRoute
+        return
+    }
+    selectService(rows[0].key)
+}, { immediate: true })
+
+watch(() => route.query.service, (value) => {
+    const key = typeof value === 'string' ? value : ''
+    if (key === selectedKey.value) return
+    if (!key || serviceRows.value.some((row) => row.key === key)) selectedKey.value = key
+})
+
+const selectedRow = computed(() => serviceRows.value.find((row) => row.key === selectedKey.value) || null)
+
+const railEmpty = computed(() => {
+    if (isLoading.value && sortedProjects.value.length === 0) return 'Loading…'
+    if (sortedProjects.value.length === 0) return 'No health checks yet.'
+    if (errorsOnlyEnabled.value) return 'No problems right now.'
+    return 'No services match.'
+})
+
+function toneLabel(tones: HealthTone[]): string {
+    return tones.map((tone) => TONE_WORD[tone]).join(', ')
+}
+
+const foldSignal = ref<{ n: number; open: boolean } | null>(null)
+
+function setCardsOpen(open: boolean) {
+    foldSignal.value = { n: Date.now(), open }
+}
+
+function openSelectedService() {
+    const name = selectedRow.value?.serviceName
+    if (!name) return
+    void navigateTo(`/service-info/${encodeURIComponent(name)}`)
+}
 
 const headerStatusText = computed(() => {
     if (isLoading.value) return 'Refreshing...'
@@ -585,39 +723,36 @@ onUnmounted(() => {
                 </div>
             </div>
             <PullIndicator :pull-distance="pullDistance" :pull-threshold="PULL_THRESHOLD" />
-            <div ref="searchRowRef" class="search-row">
-                <div class="search-input-wrap">
-                    <span class="search-icon" aria-hidden="true">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <circle cx="11" cy="11" r="8"/>
-                            <path d="m21 21-4.35-4.35"/>
-                        </svg>
-                    </span>
-                    <input
-                        v-model="searchQuery"
-                        type="search"
-                        class="search-input"
-                        placeholder="Search..."
-                        autocomplete="off"
-                        aria-label="Search"
-                        @focus="onSearchFocus"
-                        @blur="onSearchBlur"
-                        @keydown="onSearchKeydown"
-                    />
-                    <div v-if="searchDropdownOpen && searchHistory.length" class="search-dropdown">
-                    <button
-                        v-for="item in searchHistory"
-                        :key="item"
-                        type="button"
-                        class="search-dropdown-item"
-                        @mousedown.prevent="selectSearchHistoryItem(item)"
-                    >
-                        {{ item }}
-                    </button>
+            <div class="board">
+                <aside class="services">
+                    <h2 class="services-title">Services</h2>
+                    <EnvFilter class="env-row" />
+                    <div ref="searchRowRef" class="search">
+                        <span class="search-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                        </span>
+                        <input
+                            v-model="searchQuery"
+                            type="search"
+                            placeholder="Search services..."
+                            autocomplete="off"
+                            aria-label="Search services"
+                            @focus="onSearchFocus"
+                            @blur="onSearchBlur"
+                            @keydown="onSearchKeydown"
+                        />
+                        <div v-if="searchDropdownOpen && searchHistory.length" class="search-dropdown">
+                            <button
+                                v-for="item in searchHistory"
+                                :key="item"
+                                type="button"
+                                class="search-dropdown-item"
+                                @mousedown.prevent="selectSearchHistoryItem(item)"
+                            >
+                                {{ item }}
+                            </button>
+                        </div>
                     </div>
-                </div>
-                <div class="search-tools">
-                    <EnvFilter />
                     <div v-if="categories.length" class="categories" role="group" aria-label="Categories">
                         <button
                             v-for="category in categories"
@@ -633,16 +768,88 @@ onUnmounted(() => {
                             <span v-else class="category-code">{{ category.code }}</span>
                         </button>
                     </div>
-                </div>
+                    <p v-if="!serviceRows.length" class="services-empty">{{ railEmpty }}</p>
+                    <ul v-else class="service-list">
+                        <li v-for="row in serviceRows" :key="row.key">
+                            <button
+                                type="button"
+                                class="service"
+                                :class="{ 'service--current': row.key === selectedKey }"
+                                @click="selectService(row.key)"
+                            >
+                                <span class="service-mark" aria-hidden="true">
+                                    <MetaIcon :name="row.kind === 'machines' ? 'monitor' : 'gear'" />
+                                </span>
+                                <span class="service-copy">
+                                    <span class="service-name">
+                                        <img v-if="row.flag" class="service-flag" :src="row.flag" alt="" />
+                                        {{ row.title }}
+                                    </span>
+                                </span>
+                                <span class="service-count">{{ row.cards.length }}</span>
+                                <span class="service-dots" :aria-label="toneLabel(row.tones)">
+                                    <span
+                                        v-for="tone in row.tones"
+                                        :key="tone"
+                                        class="dot"
+                                        :class="`dot--${tone}`"
+                                    ></span>
+                                </span>
+                            </button>
+                        </li>
+                    </ul>
+                </aside>
+
+                <section class="detail">
+                    <p v-if="!selectedRow" class="note">{{ railEmpty }}</p>
+                    <template v-else>
+                        <header class="service-head">
+                            <div class="service-head-copy">
+                                <h1>
+                                    <img v-if="selectedRow.flag" class="service-flag" :src="selectedRow.flag" alt="" />
+                                    {{ selectedRow.title }}
+                                </h1>
+                                <p class="service-meta">{{ selectedRow.cards.length }} {{ selectedRow.cards.length === 1 ? 'check' : 'checks' }}</p>
+                            </div>
+                            <button
+                                v-if="selectedRow.kind === 'service'"
+                                type="button"
+                                class="head-btn"
+                                @click="openSelectedService"
+                            >
+                                Open service
+                            </button>
+                            <button
+                                type="button"
+                                class="head-icon"
+                                title="Expand all cards"
+                                aria-label="Expand all cards"
+                                @click="setCardsOpen(true)"
+                            >
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 5 5 5-5"/><path d="m7 13 5 5 5-5"/></svg>
+                            </button>
+                            <button
+                                type="button"
+                                class="head-icon"
+                                title="Collapse all cards"
+                                aria-label="Collapse all cards"
+                                @click="setCardsOpen(false)"
+                            >
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 11 5-5 5 5"/><path d="m7 17 5-5 5 5"/></svg>
+                            </button>
+                        </header>
+                        <ProjectList
+                            :projects="selectedRow.cards"
+                            :updated-ids="updatedIds"
+                            :duty-by-ip="dutyByIp"
+                            :duty-by-service="dutyByService"
+                            :muted-checks="mutedChecks"
+                            :fold-signal="foldSignal"
+                            @select="onSelectProject"
+                        />
+                    </template>
+                </section>
             </div>
-            <ProjectList
-                :projects="filteredProjects"
-                :updated-ids="updatedIds"
-                :duty-by-ip="dutyByIp"
-                :duty-by-service="dutyByService"
-                :muted-checks="mutedChecks"
-                @select="onSelectProject"
-            />
             </main>
 
             <Teleport to="body">
@@ -734,9 +941,9 @@ onUnmounted(() => {
 
 <style scoped>
 .main {
-    max-width: 820px;
+    max-width: 1120px;
     margin: 0 auto;
-    padding: 2rem;
+    padding: 0.75rem 1.5rem 2rem;
 }
 
 .control-panel {
@@ -859,42 +1066,85 @@ onUnmounted(() => {
     user-select: none;
 }
 
-.search-row {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.65rem;
-    margin-bottom: 1rem;
+.board {
+    display: grid;
+    grid-template-columns: 260px minmax(0, 1fr);
+    gap: 1.25rem;
+    align-items: start;
 }
 
-.search-input-wrap {
+.services {
+    position: sticky;
+    top: 1rem;
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 2rem);
+    overflow: hidden;
+    background: #fff;
+    border: 1px solid #e7f3e6;
+    border-radius: 18px;
+    padding: 1rem;
+}
+
+.services-title {
+    margin: 0 0 0.75rem;
+    font-size: 0.95rem;
+    font-weight: 400;
+}
+
+.env-row {
+    margin-bottom: 0.75rem;
+}
+
+.search {
     position: relative;
     display: flex;
     align-items: center;
-    flex: 1 1 auto;
-    min-width: 12rem;
+    gap: 0.4rem;
+    background: #f4f7f4;
+    border-radius: 12px;
+    padding: 0.45rem 0.7rem;
+    margin-bottom: 0.75rem;
 }
 
-.search-tools {
+.search-icon {
     display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.65rem;
-    margin-left: auto;
+    color: var(--gray);
+}
+
+.search-icon svg {
+    width: 1rem;
+    height: 1rem;
+    fill: none;
+    stroke: #6b6b70;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.search input {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    font-size: 0.8125rem;
+    outline: none;
 }
 
 .categories {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.35rem;
+    margin-bottom: 0.75rem;
 }
 
 .category-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 2.35rem;
-    height: 2rem;
+    width: 2rem;
+    height: 1.7rem;
     padding: 0;
     border: 1px solid rgba(0, 0, 0, 0.14);
     border-radius: 8px;
@@ -904,15 +1154,15 @@ onUnmounted(() => {
 }
 
 .category-btn img {
-    width: 1.35rem;
-    height: 0.95rem;
+    width: 1.15rem;
+    height: 0.8rem;
     object-fit: cover;
     border-radius: 2px;
     pointer-events: none;
 }
 
 .category-code {
-    font-size: 0.65rem;
+    font-size: 0.6rem;
     font-weight: 400;
     letter-spacing: 0.03em;
     text-transform: uppercase;
@@ -925,50 +1175,11 @@ onUnmounted(() => {
     border-color: rgba(0, 0, 0, 0.22);
 }
 
-.search-icon {
-    position: absolute;
-    left: 1rem;
-    top: 50%;
-    transform: translateY(-50%);
-    color: var(--gray);
-    pointer-events: none;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-
-.search-input {
-    width: 100%;
-    padding: 0.6rem 1rem 0.6rem 2.75rem;
-    font-size: 0.9375rem;
-    font-weight: 300;
-    color: var(--dark);
-    background: rgba(0, 0, 0, 0.04);
-    border: 1px solid rgba(0, 0, 0, 0.08);
-    border-radius: 10px;
-    outline: none;
-    transition: border-color 0.2s, background 0.2s;
-}
-
-.search-input::placeholder {
-    color: var(--gray);
-}
-
-.search-input:hover {
-    background: rgba(0, 0, 0, 0.06);
-}
-
-.search-input:focus {
-    border-color: var(--gray);
-    background: #fff;
-}
-
 .search-dropdown {
     position: absolute;
-    top: 100%;
+    top: calc(100% + 0.25rem);
     left: 0;
     right: 0;
-    margin-top: 0.25rem;
     background: #fff;
     border: 1px solid rgba(0, 0, 0, 0.08);
     border-radius: 10px;
@@ -981,27 +1192,208 @@ onUnmounted(() => {
 .search-dropdown-item {
     display: block;
     width: 100%;
-    padding: 0.5rem 1rem 0.5rem 2.75rem;
-    font-size: 0.9375rem;
+    padding: 0.45rem 0.75rem;
+    font-size: 0.8125rem;
     font-weight: 300;
     color: var(--dark);
     background: none;
     border: none;
     text-align: left;
     cursor: pointer;
-    transition: background 0.15s;
 }
 
 .search-dropdown-item:hover {
     background: rgba(0, 0, 0, 0.04);
 }
 
-.search-dropdown-item:first-child {
-    border-radius: 9px 9px 0 0;
+.services-empty,
+.note {
+    margin: 0;
+    color: var(--gray);
+    font-size: 0.875rem;
 }
 
-.search-dropdown-item:last-child {
-    border-radius: 0 0 9px 9px;
+.service-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-height: 0;
+    overflow: auto;
+}
+
+.service {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    border: 0;
+    background: transparent;
+    border-radius: 12px;
+    padding: 0.5rem 0.55rem;
+    font: inherit;
+    font-size: 0.875rem;
+    text-align: left;
+    cursor: pointer;
+}
+
+.service--current {
+    background: #e8f8e6;
+}
+
+.service-mark {
+    flex: 0 0 auto;
+    width: 1.35rem;
+    height: 1.35rem;
+    border-radius: 6px;
+    background: #e8f8e6;
+    display: grid;
+    place-items: center;
+    color: #3cae3a;
+}
+
+.service-mark :deep(svg) {
+    width: 0.85rem;
+    height: 0.85rem;
+}
+
+.service-copy {
+    flex: 1;
+    min-width: 0;
+}
+
+.service-name {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.service-flag {
+    display: inline-block;
+    width: 1rem;
+    height: 0.7rem;
+    margin-right: 0.35rem;
+    object-fit: cover;
+    border-radius: 2px;
+    vertical-align: -1px;
+}
+
+.service-count {
+    flex: 0 0 auto;
+    color: var(--gray);
+    font-size: 0.75rem;
+}
+
+.service-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.28rem;
+    flex: 0 0 auto;
+}
+
+.dot {
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 50%;
+    background: #c7c7cc;
+}
+
+.dot--error {
+    background: #d92d20;
+}
+
+.dot--warning {
+    background: #f5a524;
+}
+
+.dot--ok {
+    background: #3cae3a;
+}
+
+.service-head {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    margin-bottom: 1rem;
+}
+
+.service-head-copy {
+    min-width: 0;
+    flex: 1;
+}
+
+.service-head h1 {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 400;
+}
+
+.service-meta {
+    margin: 0.15rem 0 0;
+    color: var(--gray);
+    font-size: 0.8125rem;
+}
+
+.head-btn,
+.head-icon {
+    flex: 0 0 auto;
+    border: 1px solid #e4e4e7;
+    background: #fff;
+    color: var(--dark);
+    border-radius: 12px;
+    cursor: pointer;
+    font: inherit;
+}
+
+.head-btn {
+    height: 2.25rem;
+    padding: 0 0.75rem;
+    font-size: 0.8125rem;
+}
+
+.head-icon {
+    width: 2.25rem;
+    height: 2.25rem;
+    display: grid;
+    place-items: center;
+    padding: 0;
+}
+
+.head-icon svg {
+    width: 1.05rem;
+    height: 1.05rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.head-btn:hover,
+.head-icon:hover {
+    background: #f4fbf3;
+    border-color: #b7dfb4;
+}
+
+@media (max-width: 800px) {
+    .main {
+        padding: 1rem;
+    }
+
+    .board {
+        grid-template-columns: 1fr;
+    }
+
+    .services {
+        position: static;
+        max-height: none;
+    }
 }
 
 .limits-overlay {

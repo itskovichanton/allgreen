@@ -1,6 +1,8 @@
 import datetime
 import json
 import threading
+import time
+from zoneinfo import ZoneInfo
 from collections import defaultdict
 from dataclasses import dataclass
 from time import sleep
@@ -120,6 +122,14 @@ def _as_utc(value: datetime.datetime) -> datetime.datetime:
     return value.astimezone(datetime.timezone.utc)
 
 
+_STATUS_MARK = {
+    "error": "❌",
+    "overdue": "⏰",
+}
+_WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
 def _catalog_service_name(unit: str, display: str) -> str:
     """Catalog name for a checklist group. Duty is stored on that name, not on the unit."""
     text = (unit or "").strip()
@@ -133,6 +143,121 @@ def _catalog_service_name(unit: str, display: str) -> str:
     if short and short != (unit or "").strip():
         return short
     return (unit or short).strip()
+
+
+def _zone(name: str):
+    text = (name or "").strip()
+    if not text:
+        return datetime.datetime.now().astimezone().tzinfo or datetime.timezone.utc
+    try:
+        return ZoneInfo(text)
+    except Exception:
+        return datetime.timezone.utc
+
+
+def _parse_moment(value) -> datetime.datetime | None:
+    text = str(value or "").strip()
+    if "T" not in text:
+        return None
+    try:
+        moment = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=datetime.timezone.utc)
+    return moment
+
+
+def _clock(value, zone: str) -> str:
+    moment = _parse_moment(value)
+    if moment is None:
+        text = str(value or "").strip()
+        parts = text.split(":")
+        if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+            return f"{int(parts[0]):02d}:{int(parts[1]):02d}"
+        return text
+    local = moment.astimezone(_zone(zone))
+    clock = local.strftime("%H:%M")
+    today = datetime.datetime.now(_zone(zone)).date()
+    if local.date() == today:
+        return clock
+    month = _MONTHS[local.month - 1]
+    return f"{local.day} {month} {clock}"
+
+
+def _expected_label(step: dict, zone: str) -> str:
+    instant = _clock(step.get("expected_at"), zone)
+    if "T" in str(step.get("expected_at") or ""):
+        return instant
+    kind = str(step.get("kind") or "")
+    schedule = str(step.get("schedule") or "")
+    if kind == "interval" or not schedule:
+        try:
+            hours = float(step.get("gap_hours") or 0)
+        except (TypeError, ValueError):
+            hours = 0
+        if hours >= 1:
+            rounded = round(hours, 1)
+            text = str(int(rounded)) if rounded == int(rounded) else str(rounded)
+            return f"every {text} h"
+        if hours > 0:
+            minutes = round(hours * 60)
+            if minutes >= 1:
+                return f"every {minutes} min"
+            return f"every {max(1, round(hours * 3600))} s"
+        return instant
+    clock = instant or "—"
+    if schedule == "week":
+        index = int(step.get("due_weekday") or 0)
+        day = _WEEKDAYS[index] if 0 <= index < 7 else ""
+        return f"{day} {clock}".strip()
+    if schedule == "month":
+        return f"day {int(step.get('due_day') or 1)} {clock}"
+    if schedule == "year":
+        month = int(step.get("due_month") or 1)
+        name = _MONTHS[month - 1] if 1 <= month <= 12 else ""
+        return f"{name} {int(step.get('due_day') or 1)} {clock}".strip()
+    return clock
+
+
+def _moment_notice(group: dict, card: dict, step: dict, service: str) -> tuple[str, str]:
+    """Subject and body for one moment. The body follows the checklist card columns."""
+    status = str(step.get("status") or "").strip()
+    word = status[:1].upper() + status[1:] if status else "Problem"
+    subject = f"{_STATUS_MARK.get(status, '⚠️')} {word}"
+    zone = str(group.get("timezone") or "")
+    title = str(card.get("title") or "Checklist")
+    action = str(step.get("action") or step.get("name") or "step").strip()
+    lines = [
+        f"🔧 Service: {service}",
+        f"📋 Checklist: {title}",
+        "",
+        f"▶️ Action: {action}",
+    ]
+    description = str(group.get("description") or "").strip()
+    if description and description.lower() != service.lower():
+        if len(description) > 180:
+            description = description[:180].rstrip() + "…"
+        lines.insert(1, f"📝 About: {description}")
+    result = str(step.get("result") or "").strip()
+    if result:
+        lines.append("")
+        lines.append(f"💬 Result: {result}")
+    expected = _expected_label(step, zone)
+    if expected and expected != "—":
+        lines.append(f"🎯 Expected: {expected}")
+    actual = _clock(step.get("actual_at"), zone)
+    if actual:
+        lines.append(f"🕐 Actual: {actual}")
+    schedule = str(step.get("schedule") or "").strip()
+    schedule_word = {"day": "every day", "week": "every week", "month": "every month", "year": "every year"}.get(schedule, schedule)
+    if schedule_word:
+        lines.append("")
+        lines.append(f"🔁 Schedule: {schedule_word}")
+    tolerance = step.get("late_tolerance_min")
+    if tolerance not in (None, "", 0):
+        lines.append(f"⏳ Late tolerance: {tolerance} min")
+    return subject, "\n".join(lines)
 
 
 @dataclass
@@ -419,6 +544,8 @@ class CheckListAppBackendUseCase:
 
     def _tell_checklist_problems_locked(self, groups: list[dict]):
         seen = getattr(self, "_checklist_told", set())
+        retry_at = getattr(self, "_checklist_retry", {})
+        now = time.monotonic()
         current = set()
         fresh = []
         for group in groups or []:
@@ -426,7 +553,6 @@ class CheckListAppBackendUseCase:
             label = str(group.get("service") or unit).strip()
             service = _catalog_service_name(unit, label)
             for card in group.get("checklists") or []:
-                title = str(card.get("title") or "Checklist")
                 for step in card.get("steps") or []:
                     status = str(step.get("status") or "").strip()
                     if not status or status in ("waiting", "success"):
@@ -435,20 +561,27 @@ class CheckListAppBackendUseCase:
                     if not service and not ips:
                         continue
                     name = str(step.get("name") or "step")
-                    action = str(step.get("action") or name).strip() or name
                     key = f"{service}|{card.get('id')}|{name}|{status}"
                     current.add(key)
-                    if key not in seen:
-                        fresh.append((key, service, ips, f"Checklist '{title}' on {label}: '{action}' is {status}."))
+                    if key in seen or retry_at.get(key, 0) > now:
+                        continue
+                    subject, text = _moment_notice(group, card, step, label)
+                    fresh.append((key, service, ips, subject, text))
         told = seen & current
-        for key, service, ips, text in fresh[:8]:
+        retry_at = {key: at for key, at in retry_at.items() if key in current and at > now}
+        for key, service, ips, subject, text in fresh[:8]:
             try:
-                delivered = self.paas_admin.notify_service_duty(service, "Checklist", text, ips)
+                delivered = self.paas_admin.notify_service_duty(service, subject, text, ips)
             except Exception:
+                retry_at[key] = now + 300
                 continue
-            if delivered is not False:
-                told.add(key)
+            if delivered is False:
+                # A miss must not sit at the front of the queue forever.
+                retry_at[key] = now + 300
+                continue
+            told.add(key)
         self._checklist_told = told
+        self._checklist_retry = retry_at
 
     def _on_sentry_event(self, data):
         parsed = _sentry_notice(data)

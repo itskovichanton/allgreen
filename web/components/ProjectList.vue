@@ -8,6 +8,7 @@ const props = defineProps<{
     dutyByIp?: Record<string, string>
     dutyByService?: Record<string, string>
     mutedChecks?: MuteCheck[]
+    foldSignal?: { n: number; open: boolean } | null
 }>()
 
 function dutyName(project: Project) {
@@ -35,6 +36,7 @@ function onSelect(projectId: ProjectId) {
             :is-updated="updatedIds.has(project.id)"
             :duty-name="dutyName(project)"
             :duty-off="isDutyMuted(cardCheck(project), props.mutedChecks || [])"
+            :fold-signal="foldSignal"
             @click="onSelect(project.id)"
         />
     </TransitionGroup>

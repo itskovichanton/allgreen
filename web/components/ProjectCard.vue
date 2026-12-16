@@ -10,6 +10,8 @@ const props = defineProps<{
     isUpdated: boolean
     dutyName?: string
     dutyOff?: boolean
+    /** Set by Expand all / Collapse all. Each new value applies `open`. */
+    foldSignal?: { n: number; open: boolean } | null
 }>()
 
 defineEmits<{
@@ -17,6 +19,11 @@ defineEmits<{
 }>()
 
 const expanded = ref(false)
+
+watch(() => props.foldSignal, (signal) => {
+    if (!signal) return
+    expanded.value = signal.open
+})
 
 const LEADING_EMOJI = /^(?:🖥|⚙)\uFE0F?\s*/u
 
@@ -445,7 +452,7 @@ function timeAgo(iso: string): string {
                     </button>
                 </div>
             </div>
-            <div v-if="hasMessageContent" class="item-message item-message--block" :class="{ 'item-message--expanded': expanded }" @click.stop>
+            <div v-if="expanded && hasMessageContent" class="item-message item-message--block item-message--expanded" @click.stop>
                 <template v-for="(part, pidx) in messageDisplayParts" :key="pidx">
                     <span v-if="part.type === 'text'" class="item-message-text" :class="{ 'item-message--error': tone === 'error', 'item-message--warning': tone === 'warning' }">{{ part.value }}</span>
                     <div v-else-if="part.type === 'table'" class="item-data-table-wrap">
@@ -578,6 +585,9 @@ function timeAgo(iso: string): string {
     align-items: center;
     justify-content: space-between;
     gap: 1rem;
+}
+
+.item--expanded .item-header {
     margin-bottom: 0.75rem;
     padding-bottom: 0.75rem;
     border-bottom: 1px solid rgba(0, 0, 0, 0.08);
