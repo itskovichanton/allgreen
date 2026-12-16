@@ -213,6 +213,8 @@ def _expected_label(step: dict, zone: str) -> str:
         return f"{day} {clock}".strip()
     if schedule == "month":
         return f"day {int(step.get('due_day') or 1)} {clock}"
+    if schedule == "cron":
+        return str(step.get("cron") or "cron")
     if schedule == "year":
         month = int(step.get("due_month") or 1)
         name = _MONTHS[month - 1] if 1 <= month <= 12 else ""
@@ -250,7 +252,13 @@ def _moment_notice(group: dict, card: dict, step: dict, service: str) -> tuple[s
     if actual:
         lines.append(f"🕐 Actual: {actual}")
     schedule = str(step.get("schedule") or "").strip()
-    schedule_word = {"day": "every day", "week": "every week", "month": "every month", "year": "every year"}.get(schedule, schedule)
+    schedule_word = {
+        "day": "every day",
+        "week": "every week",
+        "month": "every month",
+        "year": "every year",
+        "cron": str(step.get("cron") or "cron"),
+    }.get(schedule, schedule)
     if schedule_word:
         lines.append("")
         lines.append(f"🔁 Schedule: {schedule_word}")

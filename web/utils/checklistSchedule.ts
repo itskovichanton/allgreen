@@ -283,6 +283,7 @@ export function formatClockLabel(instant: Date, viewerZone: string, dayIso: stri
 export function formatExpectedLabel(step: ChecklistStep, dayIso: string, stand: string, viewerZone: string): string {
     const instant = expectedInstant(step)
     if (instant) return formatClockLabel(instant, viewerZone, dayIso)
+    if (step.schedule === 'cron') return (step.cron || '').trim() || 'cron'
     if (step.kind === 'interval' || !step.schedule) {
         const hours = Number(step.gap_hours || 0)
         if (hours <= 0) return '—'

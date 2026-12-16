@@ -8,6 +8,8 @@ export interface ChecklistStep {
     /** Minutes past the deadline still on time. Missing means the service setting. */
     late_tolerance_min?: number | null
     schedule?: string
+    /** Five-field cron when ``schedule`` is ``cron``. */
+    cron?: string
     due_weekday?: number
     due_day?: number
     due_month?: number

@@ -5,6 +5,7 @@ from typing import Protocol
 
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
 
+from src.allgreen.serviceapi.backend.cronexp import cron_fires, previous_fire
 from src.allgreen.serviceapi.backend.repo.db import DB
 from src.allgreen.serviceapi.backend.repo.schema import ChecklistRunM, ChecklistStepM
 from src.allgreen.serviceapi.backend.usecase.healthcheck_settings import HealthcheckSettings
@@ -170,13 +171,25 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
         for step in steps:
             if not isinstance(step, dict):
                 continue
-            flat.extend(self._expand_interval(service_name, checklist_id, day, step, now, timezone, tolerance_min))
+            flat.extend(self._expand_step(service_name, checklist_id, day, step, now, timezone, tolerance_min))
         for index, step in enumerate(flat):
             name = str(step.get("name") or "").strip()
             if not name:
                 continue
             names.append(name)
             self._upsert_step(service_name, checklist_id, name, step, index, day)
+        if any("@cron:" in str(item.get("name") or "") for item in flat):
+            rolled = _roll_status([str(item.get("status") or "") for item in flat])
+            (
+                ChecklistRunM
+                .update(status=rolled)
+                .where(
+                    (ChecklistRunM.service_name == service_name)
+                    & (ChecklistRunM.checklist == checklist_id)
+                    & (ChecklistRunM.day == day)
+                )
+                .execute()
+            )
         stale = ChecklistStepM.delete().where(
             (ChecklistStepM.service_name == service_name)
             & (ChecklistStepM.checklist == checklist_id)
@@ -228,6 +241,85 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
             **payload,
         ).execute()
 
+    def _expand_step(self, service_name, checklist_id, day, step, now, timezone: str, tolerance_min: float) -> list:
+        schedule = str(step.get("schedule") or "").strip()
+        kind = str(step.get("kind") or "").strip()
+        if schedule == "cron" or kind == "cron":
+            return self._expand_cron(service_name, checklist_id, day, step, now, timezone, tolerance_min)
+        return self._expand_interval(service_name, checklist_id, day, step, now, timezone, tolerance_min)
+
+    def _expand_cron(self, service_name, checklist_id, day, step, now, timezone: str, tolerance_min: float) -> list:
+        """One cron moment becomes a row per fire from this day through the next week."""
+        name = str(step.get("name") or "").strip()
+        expression = str(step.get("cron") or "").strip()
+        if not name or "@cron:" in name or not expression:
+            return [step]
+        local_start = datetime.datetime(day.year, day.month, day.day)
+        local_end = local_start + datetime.timedelta(days=8)
+        try:
+            fires = cron_fires(expression, local_start, local_end, limit=_MAX_CRON_ROWS)
+        except Exception:
+            return [step]
+        if not fires:
+            return [step]
+        before = fires[0] - datetime.timedelta(minutes=1)
+        try:
+            prev_local = previous_fire(expression, before)
+        except Exception:
+            prev_local = None
+        fires_utc = [_wall_to_utc(item, timezone) for item in fires]
+        window_start = _wall_to_utc(prev_local, timezone) if prev_local is not None else None
+        seen = self._seen_cron(service_name, checklist_id, day, name)
+        live_actual = as_utc_naive(step.get("actual_at"))
+        live_status = str(step.get("status") or "")
+        if live_actual is not None and live_status in ("success", "error"):
+            seen[iso_z(live_actual)] = {
+                "actual": live_actual,
+                "status": live_status,
+                "result": str(step.get("result") or ""),
+            }
+        tolerance = datetime.timedelta(minutes=_step_tolerance(step, tolerance_min))
+        rows = []
+        used = set()
+        for fire in fires_utc:
+            matched_key = _cron_cover(seen, used, window_start, fire, tolerance)
+            if matched_key is not None:
+                used.add(matched_key)
+                firing = seen[matched_key]
+                status = firing["status"]
+                result = firing["result"]
+                actual = firing["actual"]
+            elif fire + tolerance < now:
+                status, result, actual = "overdue", "", None
+            else:
+                status, result, actual = "waiting", "", None
+            rows.append(_cron_row(step, name, fire, status, result, actual))
+            window_start = fire
+        base = _num(step.get("sort"), 0) * 1000
+        for index, row in enumerate(rows):
+            row["sort"] = base + index
+        return rows
+
+    def _seen_cron(self, service_name, checklist_id, day, name) -> dict:
+        prefix = f"{name}@cron:"
+        found = {}
+        query = ChecklistStepM.select().where(
+            (ChecklistStepM.service_name == service_name)
+            & (ChecklistStepM.checklist == checklist_id)
+            & (ChecklistStepM.day == day)
+            & (ChecklistStepM.step_name.startswith(prefix))
+        )
+        for row in query:
+            actual = as_utc_naive(row.actual_at)
+            if actual is None or row.status not in ("success", "error"):
+                continue
+            found[iso_z(actual)] = {
+                "actual": actual,
+                "status": "error" if row.status == "error" else "success",
+                "result": row.result or "",
+            }
+        return found
+
     def _expand_interval(self, service_name, checklist_id, day, step, now, timezone: str, tolerance_min: float) -> list:
         """Turn one interval moment into a row per firing plus the deadlines still ahead today.
 
@@ -235,7 +327,7 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
         A wider gap also fills every later window up to the end of the stand's day.
         """
         name = str(step.get("name") or "").strip()
-        if not name or "@at:" in name or "@due:" in name:
+        if not name or "@at:" in name or "@due:" in name or "@cron:" in name:
             return [step]
         schedule = str(step.get("schedule") or "").strip()
         kind = str(step.get("kind") or "")
@@ -377,6 +469,71 @@ def _fixed_offset_minutes(tz: str):
 
 
 _MAX_INTERVAL_ROWS = 48
+# Seven days of half-hour fires. A tighter cron stops once this many rows exist.
+_MAX_CRON_ROWS = 336
+
+
+def _roll_status(statuses: list) -> str:
+    """Same order as a checklist card: error, then overdue, then done, then running."""
+    if any(item == "error" for item in statuses):
+        return "error"
+    if any(item == "overdue" for item in statuses):
+        return "overdue"
+    if statuses and all(item == "success" for item in statuses):
+        return "done"
+    if any(item == "success" for item in statuses):
+        return "running"
+    return "waiting"
+
+
+def _cron_cover(seen: dict, used: set, start, fire, tolerance):
+    """The recorded send that closes this fire, if one is still unused."""
+    best_key = None
+    best = None
+    for key, item in seen.items():
+        if key in used:
+            continue
+        actual = item["actual"]
+        if start is not None and actual <= start:
+            continue
+        if actual <= fire + tolerance:
+            if best is None or actual > best["actual"]:
+                best_key = key
+                best = item
+    return best_key
+
+
+def _cron_row(step, name, stamp, status, result, actual) -> dict:
+    row = dict(step)
+    row.pop("cron", None)
+    row["name"] = f"{name}@cron:{iso_z(stamp)}"
+    row["kind"] = "calendar"
+    row["schedule"] = ""
+    row["expected_at"] = iso_z(stamp) or ""
+    row["actual_at"] = iso_z(actual) if actual is not None else None
+    row["status"] = status
+    row["result"] = result if status in ("success", "error") else ""
+    if not str(row.get("action") or "").strip():
+        row["action"] = name
+    return row
+
+
+def _wall_to_utc(local: datetime.datetime, tz: str) -> datetime.datetime:
+    """Naive UTC for a naive wall time in the stand zone."""
+    offset = _fixed_offset_minutes(tz)
+    if offset is not None:
+        return local - datetime.timedelta(minutes=offset)
+    zone = (tz or "").strip()
+    if zone:
+        try:
+            from zoneinfo import ZoneInfo
+            aware = local.replace(tzinfo=ZoneInfo(zone))
+            return aware.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+        except Exception:
+            pass
+    host = datetime.datetime.now().astimezone().tzinfo
+    aware = local.replace(tzinfo=host)
+    return aware.astimezone(datetime.timezone.utc).replace(tzinfo=None)
 
 
 def _num(value, default: int) -> int:
