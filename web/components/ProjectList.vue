@@ -5,18 +5,9 @@ import { cardCheck, isDutyMuted, type MuteCheck } from '~/utils/dutyMute'
 const props = defineProps<{
     projects: Project[]
     updatedIds: Set<ProjectId>
-    dutyByIp?: Record<string, string>
-    dutyByService?: Record<string, string>
     mutedChecks?: MuteCheck[]
     foldSignal?: { n: number; open: boolean } | null
 }>()
-
-function dutyName(project: Project) {
-    const service = project.service?.trim().toLowerCase()
-    if (service && props.dutyByService?.[service]) return props.dutyByService[service]
-    if (project.machine_ip && props.dutyByIp?.[project.machine_ip]) return props.dutyByIp[project.machine_ip]
-    return ''
-}
 
 const emit = defineEmits<{
     select: [projectId: ProjectId]
@@ -34,7 +25,6 @@ function onSelect(projectId: ProjectId) {
             :key="project.id"
             :project="project"
             :is-updated="updatedIds.has(project.id)"
-            :duty-name="dutyName(project)"
             :duty-off="isDutyMuted(cardCheck(project), props.mutedChecks || [])"
             :fold-signal="foldSignal"
             @click="onSelect(project.id)"

@@ -8,7 +8,6 @@ import 'vue3-json-viewer/dist/vue3-json-viewer.css'
 const props = defineProps<{
     project: Project
     isUpdated: boolean
-    dutyName?: string
     dutyOff?: boolean
     /** Set by Expand all / Collapse all. Each new value applies `open`. */
     foldSignal?: { n: number; open: boolean } | null
@@ -27,13 +26,11 @@ watch(() => props.foldSignal, (signal) => {
 
 const LEADING_EMOJI = /^(?:🖥|⚙)\uFE0F?\s*/u
 
-const cardIcon = computed<'monitor' | 'gear' | null>(() => {
+const cardIcon = computed<'monitor' | null>(() => {
     const id = String(props.project.id ?? '')
     if (id.startsWith('machine-healthcheck')) return 'monitor'
-    if (id.startsWith('deploy-healthcheck')) return 'gear'
     const name = props.project.name ?? ''
     if (name.startsWith('🖥')) return 'monitor'
-    if (name.startsWith('⚙')) return 'gear'
     return null
 })
 
@@ -431,10 +428,6 @@ function timeAgo(iso: string): string {
                         <MetaIcon v-if="cardIcon" :name="cardIcon" class="item-kind" />
                         <span>{{ cardTitle }}</span>
                     </h3>
-                    <p v-if="dutyName" class="item-duty">
-                        <MetaIcon name="duty" />
-                        <span>{{ dutyName }}</span>
-                    </p>
                 </div>
                 <div class="item-header-right">
                     <span v-if="dutyOff" class="item-duty-off">Duty off</span>
@@ -639,22 +632,6 @@ function timeAgo(iso: string): string {
 
 .item-heading {
     min-width: 0;
-}
-
-.item-duty {
-    display: flex;
-    align-items: center;
-    gap: 0.35rem;
-    margin: 0.2rem 0 0;
-    color: #c4840a;
-    font-size: 0.78rem;
-    font-weight: 400;
-}
-
-.item-duty :deep(svg) {
-    width: 14px;
-    height: 14px;
-    flex: 0 0 14px;
 }
 
 .item-title {

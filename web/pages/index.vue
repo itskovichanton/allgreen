@@ -173,6 +173,13 @@ function toneRank(tone: HealthTone): number {
     return 2
 }
 
+function dutyFor(project: Project): string {
+    const service = project.service?.trim().toLowerCase()
+    if (service && dutyByService.value[service]) return dutyByService.value[service]
+    if (project.machine_ip && dutyByIp.value[project.machine_ip]) return dutyByIp.value[project.machine_ip]
+    return ''
+}
+
 function rowKey(project: Project): string {
     const service = (project.service || '').trim()
     if (!service) return 'machines'
@@ -215,7 +222,8 @@ const serviceRows = computed(() => {
             })
             const present = new Set(cards.map(cardTone))
             const tones = (['error', 'warning', 'ok'] as HealthTone[]).filter((tone) => present.has(tone))
-            return { ...group, cards, tones, flag: FLAG_SRC[group.category] ?? '' }
+            const duty = [...new Set(cards.map(dutyFor).filter(Boolean))].join(', ')
+            return { ...group, cards, tones, duty, flag: FLAG_SRC[group.category] ?? '' }
         })
         .sort((a, b) => {
             if (a.kind !== b.kind) return a.kind === 'machines' ? 1 : -1
@@ -785,6 +793,10 @@ onUnmounted(() => {
                                         <img v-if="row.flag" class="service-flag" :src="row.flag" alt="" />
                                         {{ row.title }}
                                     </span>
+                                    <span v-if="row.duty" class="service-duty">
+                                        <MetaIcon name="duty" />
+                                        <span>{{ row.duty }}</span>
+                                    </span>
                                 </span>
                                 <span class="service-count">{{ row.cards.length }}</span>
                                 <span class="service-dots" :aria-label="toneLabel(row.tones)">
@@ -841,8 +853,6 @@ onUnmounted(() => {
                         <ProjectList
                             :projects="selectedRow.cards"
                             :updated-ids="updatedIds"
-                            :duty-by-ip="dutyByIp"
-                            :duty-by-service="dutyByService"
                             :muted-checks="mutedChecks"
                             :fold-signal="foldSignal"
                             @select="onSelectProject"
@@ -1227,7 +1237,7 @@ onUnmounted(() => {
 .service {
     width: 100%;
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 0.45rem;
     border: 0;
     background: transparent;
@@ -1245,6 +1255,7 @@ onUnmounted(() => {
 
 .service-mark {
     flex: 0 0 auto;
+    margin-top: 0.1rem;
     width: 1.35rem;
     height: 1.35rem;
     border-radius: 6px;
@@ -1262,6 +1273,31 @@ onUnmounted(() => {
 .service-copy {
     flex: 1;
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+}
+
+.service-duty {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-width: 0;
+    color: #c4840a;
+    font-size: 0.7rem;
+    line-height: 1.25;
+}
+
+.service-duty span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.service-duty :deep(svg) {
+    width: 12px;
+    height: 12px;
+    flex: 0 0 12px;
 }
 
 .service-name {
@@ -1283,6 +1319,7 @@ onUnmounted(() => {
 
 .service-count {
     flex: 0 0 auto;
+    margin-top: 0.2rem;
     color: var(--gray);
     font-size: 0.75rem;
 }
@@ -1292,6 +1329,7 @@ onUnmounted(() => {
     align-items: center;
     gap: 0.28rem;
     flex: 0 0 auto;
+    margin-top: 0.28rem;
 }
 
 .dot {
