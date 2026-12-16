@@ -793,10 +793,6 @@ onUnmounted(() => {
                                         <img v-if="row.flag" class="service-flag" :src="row.flag" alt="" />
                                         {{ row.title }}
                                     </span>
-                                    <span v-if="row.duty" class="service-duty">
-                                        <MetaIcon name="duty" />
-                                        <span>{{ row.duty }}</span>
-                                    </span>
                                 </span>
                                 <span class="service-count">{{ row.cards.length }}</span>
                                 <span class="service-dots" :aria-label="toneLabel(row.tones)">
@@ -820,6 +816,10 @@ onUnmounted(() => {
                                 <h1>
                                     <img v-if="selectedRow.flag" class="service-flag" :src="selectedRow.flag" alt="" />
                                     {{ selectedRow.title }}
+                                    <span v-if="selectedRow.duty" class="head-duty">
+                                        <MetaIcon name="duty" />
+                                        {{ selectedRow.duty }}
+                                    </span>
                                 </h1>
                                 <p class="service-meta">{{ selectedRow.cards.length }} {{ selectedRow.cards.length === 1 ? 'check' : 'checks' }}</p>
                             </div>
@@ -1278,28 +1278,6 @@ onUnmounted(() => {
     gap: 0.1rem;
 }
 
-.service-duty {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    min-width: 0;
-    color: #c4840a;
-    font-size: 0.7rem;
-    line-height: 1.25;
-}
-
-.service-duty span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.service-duty :deep(svg) {
-    width: 12px;
-    height: 12px;
-    flex: 0 0 12px;
-}
-
 .service-name {
     display: block;
     overflow: hidden;
@@ -1366,10 +1344,25 @@ onUnmounted(() => {
 .service-head h1 {
     display: flex;
     align-items: center;
-    gap: 0.45rem;
+    gap: 0.75rem;
     margin: 0;
     font-size: 1.25rem;
     font-weight: 400;
+}
+
+.head-duty {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    color: #c4840a;
+    font-size: 0.95rem;
+    font-weight: 400;
+}
+
+.head-duty :deep(svg) {
+    width: 14px;
+    height: 14px;
+    flex: 0 0 14px;
 }
 
 .service-meta {
