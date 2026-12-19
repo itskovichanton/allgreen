@@ -98,7 +98,14 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
                 "title": run.title or "Checklist",
                 "status": run.status or "waiting",
                 "started_at": iso_z(run.started_at),
-                "steps": [_step_row(row) for row in members],
+                "steps": self._steps_for_board(
+                    run.service_name,
+                    run.display_name or run.service_name,
+                    run.checklist,
+                    members,
+                    day,
+                    zone,
+                ),
             })
         result = list(services.values())
         result.sort(key=lambda item: (item["service"] or "").lower())
@@ -274,6 +281,17 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
             **payload,
         ).execute()
 
+    def _steps_for_board(self, service_name, display_name, checklist_id, members, day, timezone: str) -> list:
+        """Calendar clocks become one row per upcoming occurrence, including rows saved before that split."""
+        now = utc_now()
+        tolerance = self.healthcheck_settings.limit_for(
+            [service_name, display_name], "checklist_late_tolerance_min")
+        flat = []
+        for row in members:
+            flat.extend(self._expand_step(
+                service_name, checklist_id, day, _step_row(row), now, timezone, tolerance))
+        return flat
+
     def _expand_step(self, service_name, checklist_id, day, step, now, timezone: str, tolerance_min: float) -> list:
         schedule = str(step.get("schedule") or "").strip()
         kind = str(step.get("kind") or "").strip()
@@ -281,6 +299,10 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
             return self._expand_cron(service_name, checklist_id, day, step, now, timezone, tolerance_min)
         if schedule in ("day", "week", "month", "year"):
             return self._expand_calendar(service_name, checklist_id, day, step, now, timezone, tolerance_min)
+        if kind == "calendar" and "@cal:" not in str(step.get("name") or "") and _parse_clock(step.get("expected_at")):
+            clock_step = dict(step)
+            clock_step["schedule"] = "day"
+            return self._expand_calendar(service_name, checklist_id, day, clock_step, now, timezone, tolerance_min)
         return self._expand_interval(service_name, checklist_id, day, step, now, timezone, tolerance_min)
 
     def _expand_cron(self, service_name, checklist_id, day, step, now, timezone: str, tolerance_min: float) -> list:
