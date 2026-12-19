@@ -102,7 +102,8 @@ export function stepFallsOnDay(step: ChecklistStep, dayIso: string, zone: string
     if (!dayIso || !viewerZone) return false
     const absolute = expectedInstant(step)
     if (absolute) return ymdInZone(absolute, viewerZone) === dayIso
-    const deadline = zone ? expectedDeadline(step, dayIso, zone) : null
+    const placeZone = zone || viewerZone
+    const deadline = placeZone ? expectedDeadline(step, dayIso, placeZone) : null
     if (deadline) return ymdInZone(deadline, viewerZone) === dayIso
     const actual = step.actual_at ? parseApiDate(step.actual_at) : null
     if (!actual) return false
@@ -217,6 +218,14 @@ export function isStepLate(
     if (storedResultIsThisOccurrence(step, deadline, zone)) return false
     if (!deadline) return step.status === 'overdue'
     return nowMs > deadline.getTime() + Math.max(0, toleranceMs)
+}
+
+/** Status recorded for a day that is already over. The clock must not rejudge it. */
+export function storedTone(step: ChecklistStep): StepTone {
+    if (step.status === 'error') return 'error'
+    if (step.status === 'success') return 'success'
+    if (step.status === 'overdue') return 'overdue'
+    return 'waiting'
 }
 
 export function toneOfStep(

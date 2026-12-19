@@ -10,6 +10,7 @@ import {
     lateToleranceMs,
     standZone,
     stepFallsOnDay,
+    storedTone,
     toneOfStep,
     type StepTone,
 } from '~/utils/checklistSchedule'
@@ -225,6 +226,8 @@ function onDay(instant: Date | null): instant is Date {
 
 const toneNow = computed(() => Math.floor(props.now / 60_000) * 60_000)
 
+const closedDay = computed(() => props.day < ymdInZone(new Date(props.now), props.timeZone))
+
 function buildColumn(group: ServiceChecklists): TimelineColumn {
     const zone = standZone(group)
     const cards = group.checklists || []
@@ -232,12 +235,16 @@ function buildColumn(group: ServiceChecklists): TimelineColumn {
     const unplaced: TimelineItem[] = []
     const items: TimelineItem[] = []
     let happened = 0
+    const closed = closedDay.value
     cards.forEach((card, cardIndex) => {
         (card.steps || []).forEach((step, stepIndex) => {
             if (!stepFallsOnDay(step, props.day, zone || props.timeZone, props.timeZone)) return
-            const tone = toneOfStep(step, props.day, zone, toneNow.value, lateToleranceMs(group, step))
+            const placeZone = zone || props.timeZone
+            const tone = closed
+                ? storedTone(step)
+                : toneOfStep(step, props.day, placeZone, toneNow.value, lateToleranceMs(group, step))
             const actual = parseApiDate(step.actual_at)
-            const deadline = expectedDeadline(step, props.day, zone)
+            const deadline = expectedDeadline(step, props.day, placeZone)
             const done = tone === 'success' || tone === 'error'
             let instant: Date | null = null
             if (done) instant = onDay(actual) ? actual : (onDay(deadline) ? deadline : null)

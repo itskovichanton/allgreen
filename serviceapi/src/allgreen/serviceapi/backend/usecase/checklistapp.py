@@ -427,7 +427,7 @@ class CheckListAppBackendUseCase:
             items = [item for item in items if not _service_paused(item, paused)]
         if errors_only:
             items = [item for item in items if item.hasError or item.hasWarning]
-        checklists = self._with_late_tolerance(self._with_service_descriptions(self.checklist_history.for_day(datetime.date.today())))
+        checklists = self._with_late_tolerance(self._with_service_descriptions(self.checklist_history.current()))
         if paused:
             checklists = [card for card in checklists if not _checklist_paused(card, paused)]
         self._tell_checklist_problems(checklists)

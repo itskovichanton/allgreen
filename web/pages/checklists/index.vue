@@ -9,6 +9,7 @@ import {
     shiftIsoDay,
     standZone,
     stepFallsOnDay,
+    storedTone,
     toneOfStep,
     type StepTone,
 } from '~/utils/checklistSchedule'
@@ -404,13 +405,10 @@ function stepTones(
     group: ServiceChecklists | null = selected.value,
     dayIso = day.value || today(),
 ): StepTone[] {
-    return (card.steps || []).map((step) => toneOfStep(
-        step,
-        dayIso,
-        zone,
-        toneNow.value,
-        lateToleranceMs(group, step),
-    ))
+    const closed = dayIso < today()
+    return (card.steps || []).map((step) => closed
+        ? storedTone(step)
+        : toneOfStep(step, dayIso, zone, toneNow.value, lateToleranceMs(group, step)))
 }
 
 function worstTone(tones: StepTone[]): StepTone {
@@ -432,7 +430,9 @@ function cardIsPast(card: ChecklistCard, tones: StepTone[], zone: string): boole
 }
 
 function stepTone(step: ChecklistStep): StepTone {
-    return toneOfStep(step, day.value || today(), standZone(selected.value), toneNow.value, lateToleranceMs(selected.value, step))
+    const dayIso = day.value || today()
+    if (dayIso < today()) return storedTone(step)
+    return toneOfStep(step, dayIso, standZone(selected.value), toneNow.value, lateToleranceMs(selected.value, step))
 }
 
 function foldKey(cardId: string): string {

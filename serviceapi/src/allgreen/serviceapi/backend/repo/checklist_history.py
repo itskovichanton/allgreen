@@ -20,6 +20,9 @@ class ChecklistHistoryRepo(Protocol):
     def for_day(self, day: datetime.date) -> list[dict]:
         ...
 
+    def current(self) -> list[dict]:
+        ...
+
 
 def _step_row(row: ChecklistStepM) -> dict:
     return {
@@ -56,6 +59,11 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
                 if isinstance(card, dict) and str(card.get("timezone") or "").strip():
                     zone = str(card.get("timezone")).strip()
                     break
+        # The host clock can still be on the previous date after the stand's
+        # midnight. File the row on the stand's day so the new day does not
+        # overwrite yesterday.
+        if zone:
+            day = stand_day(zone)
         self._ensure_timezone()
         now = utc_now()
         tolerance = self.healthcheck_settings.limit_for(
@@ -97,6 +105,31 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
         for item in result:
             item["checklists"].sort(key=lambda card: card["id"] or "")
         return result
+
+    def current(self) -> list[dict]:
+        """Live board: each service's snapshot for today in its own timezone.
+
+        Until the first check of the new stand day, keep the previous snapshot
+        so the board does not go empty at midnight.
+        """
+        host = datetime.datetime.now().date()
+        found: dict[str, dict] = {}
+        earlier: dict[str, tuple[datetime.date, dict]] = {}
+        for shift in (-1, 0, 1):
+            day = host + datetime.timedelta(days=shift)
+            for group in self.for_day(day):
+                name = group["service_name"]
+                zone = str(group.get("timezone") or "").strip()
+                if stand_day(zone) == day:
+                    found[name] = group
+                    continue
+                prev = earlier.get(name)
+                if prev is None or day > prev[0]:
+                    earlier[name] = (day, group)
+        for name, (_day, group) in earlier.items():
+            if name not in found:
+                found[name] = group
+        return sorted(found.values(), key=lambda item: (item.get("service") or "").lower())
 
     def _ensure_timezone(self):
         if getattr(self, "_tz_ready", False):
@@ -178,7 +211,7 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
                 continue
             names.append(name)
             self._upsert_step(service_name, checklist_id, name, step, index, day)
-        if any("@cron:" in str(item.get("name") or "") for item in flat):
+        if any(marker in str(item.get("name") or "") for item in flat for marker in ("@cron:", "@cal:")):
             rolled = _roll_status([str(item.get("status") or "") for item in flat])
             (
                 ChecklistRunM
@@ -246,6 +279,8 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
         kind = str(step.get("kind") or "").strip()
         if schedule == "cron" or kind == "cron":
             return self._expand_cron(service_name, checklist_id, day, step, now, timezone, tolerance_min)
+        if schedule in ("day", "week", "month", "year"):
+            return self._expand_calendar(service_name, checklist_id, day, step, now, timezone, tolerance_min)
         return self._expand_interval(service_name, checklist_id, day, step, now, timezone, tolerance_min)
 
     def _expand_cron(self, service_name, checklist_id, day, step, now, timezone: str, tolerance_min: float) -> list:
@@ -314,6 +349,81 @@ class ChecklistHistoryRepoImpl(ChecklistHistoryRepo):
 
     def _seen_cron(self, service_name, checklist_id, day, name) -> dict:
         prefix = f"{name}@cron:"
+        found = {}
+        query = ChecklistStepM.select().where(
+            (ChecklistStepM.service_name == service_name)
+            & (ChecklistStepM.checklist == checklist_id)
+            & (ChecklistStepM.day == day)
+            & (ChecklistStepM.step_name.startswith(prefix))
+        )
+        for row in query:
+            actual = as_utc_naive(row.actual_at)
+            if actual is None or row.status not in ("success", "error"):
+                continue
+            found[iso_z(actual)] = {
+                "actual": actual,
+                "status": "error" if row.status == "error" else "success",
+                "result": row.result or "",
+            }
+        return found
+
+    def _expand_calendar(self, service_name, checklist_id, day, step, now, timezone: str, tolerance_min: float) -> list:
+        """One calendar moment becomes a waiting row for each occurrence through the next week."""
+        name = str(step.get("name") or "").strip()
+        schedule = str(step.get("schedule") or "").strip()
+        if not name or "@cal:" in name or schedule not in ("day", "week", "month", "year"):
+            return [step]
+        clock = _parse_clock(step.get("expected_at"))
+        if clock is None:
+            return [step]
+        horizon = day + datetime.timedelta(days=8)
+        fires = _calendar_fires(
+            schedule,
+            clock,
+            day,
+            horizon,
+            _num(step.get("due_weekday"), 0),
+            _num(step.get("due_day"), 1),
+            _num(step.get("due_month"), 1),
+        )
+        if not fires:
+            return [step]
+        fires_utc = [_wall_to_utc(item, timezone) for item in fires]
+        previous = _previous_calendar_fire(schedule, clock, fires[0], step)
+        window_start = _wall_to_utc(previous, timezone) if previous is not None else None
+        seen = self._seen_calendar(service_name, checklist_id, day, name)
+        live_actual = as_utc_naive(step.get("actual_at"))
+        live_status = str(step.get("status") or "")
+        if live_actual is not None and live_status in ("success", "error"):
+            seen[iso_z(live_actual)] = {
+                "actual": live_actual,
+                "status": live_status,
+                "result": str(step.get("result") or ""),
+            }
+        tolerance = datetime.timedelta(minutes=_step_tolerance(step, tolerance_min))
+        rows = []
+        used = set()
+        for fire in fires_utc:
+            matched_key = _cron_cover(seen, used, window_start, fire, tolerance)
+            if matched_key is not None:
+                used.add(matched_key)
+                firing = seen[matched_key]
+                status = firing["status"]
+                result = firing["result"]
+                actual = firing["actual"]
+            elif fire + tolerance < now:
+                status, result, actual = "overdue", "", None
+            else:
+                status, result, actual = "waiting", "", None
+            rows.append(_calendar_row(step, name, fire, status, result, actual))
+            window_start = fire
+        base = _num(step.get("sort"), 0) * 1000
+        for index, row in enumerate(rows):
+            row["sort"] = base + index
+        return rows
+
+    def _seen_calendar(self, service_name, checklist_id, day, name) -> dict:
+        prefix = f"{name}@cal:"
         found = {}
         query = ChecklistStepM.select().where(
             (ChecklistStepM.service_name == service_name)
@@ -447,6 +557,18 @@ def _interval_row(step, name, marker, stamp, status, result, actual) -> dict:
     return row
 
 
+def stand_day(zone: str) -> datetime.date:
+    """Calendar day the stand is on now. Without a zone, the host's day."""
+    text = (zone or "").strip()
+    if text:
+        try:
+            from zoneinfo import ZoneInfo
+            return datetime.datetime.now(ZoneInfo(text)).date()
+        except Exception:
+            pass
+    return datetime.datetime.now().astimezone().date()
+
+
 def _day_end_utc(day: datetime.date, tz: str) -> datetime.datetime:
     """Naive UTC instant of the next calendar midnight in the stand zone."""
     start = datetime.datetime(day.year, day.month, day.day) + datetime.timedelta(days=1)
@@ -513,6 +635,86 @@ def _cron_cover(seen: dict, used: set, start, fire, tolerance):
                 best_key = key
                 best = item
     return best_key
+
+
+def _parse_clock(value) -> datetime.time | None:
+    parts = str(value or "").strip().split(":")
+    if len(parts) not in (2, 3):
+        return None
+    try:
+        nums = [int(part) for part in parts]
+    except ValueError:
+        return None
+    hour, minute = nums[0], nums[1]
+    second = nums[2] if len(nums) == 3 else 0
+    if not (0 <= hour <= 23 and 0 <= minute <= 59 and 0 <= second <= 59):
+        return None
+    return datetime.time(hour, minute, second)
+
+
+def _calendar_fires(schedule: str, clock: datetime.time, start: datetime.date, end: datetime.date, weekday: int, dom: int, month: int) -> list:
+    """Wall-time occurrences in ``[start, end)``."""
+    fires = []
+    day = start
+    while day < end:
+        if _calendar_matches(schedule, day, weekday, dom, month):
+            fires.append(datetime.datetime.combine(day, clock))
+        day += datetime.timedelta(days=1)
+    return fires
+
+
+def _calendar_matches(schedule: str, day: datetime.date, weekday: int, dom: int, month: int) -> bool:
+    if schedule == "day":
+        return True
+    if schedule == "week":
+        return day.weekday() == int(weekday)
+    if schedule == "month":
+        last = _month_length(day.year, day.month)
+        return day.day == min(max(int(dom), 1), last)
+    if schedule == "year":
+        due_month = min(max(int(month), 1), 12)
+        if day.month != due_month:
+            return False
+        last = _month_length(day.year, due_month)
+        return day.day == min(max(int(dom), 1), last)
+    return False
+
+
+def _month_length(year: int, month: int) -> int:
+    if month == 12:
+        nxt = datetime.date(year + 1, 1, 1)
+    else:
+        nxt = datetime.date(year, month + 1, 1)
+    return (nxt - datetime.timedelta(days=1)).day
+
+
+def _previous_calendar_fire(schedule: str, clock: datetime.time, fire: datetime.datetime, step: dict) -> datetime.datetime | None:
+    """The occurrence immediately before ``fire``, so a send closes only its own slot."""
+    start = fire.date() - datetime.timedelta(days=370)
+    fires = _calendar_fires(
+        schedule,
+        clock,
+        start,
+        fire.date(),
+        _num(step.get("due_weekday"), 0),
+        _num(step.get("due_day"), 1),
+        _num(step.get("due_month"), 1),
+    )
+    return fires[-1] if fires else None
+
+
+def _calendar_row(step, name, stamp, status, result, actual) -> dict:
+    row = dict(step)
+    row["name"] = f"{name}@cal:{iso_z(stamp)}"
+    row["kind"] = "calendar"
+    row["schedule"] = ""
+    row["expected_at"] = iso_z(stamp) or ""
+    row["actual_at"] = iso_z(actual) if actual is not None else None
+    row["status"] = status
+    row["result"] = result if status in ("success", "error") else ""
+    if not str(row.get("action") or "").strip():
+        row["action"] = name
+    return row
 
 
 def _cron_row(step, name, stamp, status, result, actual) -> dict:
