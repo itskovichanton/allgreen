@@ -1,6 +1,7 @@
 import asyncio
 import datetime
 import json
+import threading
 from asyncio import sleep
 from dataclasses import dataclass
 
@@ -77,9 +78,20 @@ class DeployControlPanel:
 
     def init(self, **kwargs):
         self._current_actions = {}
+        self._locks_guard = threading.Lock()
+        self._category_locks: dict[str, threading.Lock] = {}
+        self._pinned_ids: dict[str, int] = {}
         self.tg.add_callback(self._on_button_callback)
         self.tg.add_command_handler("start", self.start, filters.ChatType.GROUPS)
         self._start_auto_updates()
+
+    def _lock_for(self, category: str) -> threading.Lock:
+        with self._locks_guard:
+            lock = self._category_locks.get(category)
+            if lock is None:
+                lock = threading.Lock()
+                self._category_locks[category] = lock
+            return lock
 
     async def start(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not self.tg.has_work_group():
@@ -125,10 +137,14 @@ class DeployControlPanel:
         _event_loop.run_until_complete(self._update())
 
     async def _update_for_category(self, category):
-
+        # Serialize per category across both event loops (_update thread and Telegram polling)
+        # so concurrent refreshes never post a second panel message in the same topic.
+        lock = self._lock_for(category)
+        await asyncio.to_thread(lock.acquire)
         try:
             thread_id = self.tg.work_threads().get(category)
-            if not thread_id:
+            chat_id = self.tg.work_chat_id()
+            if not thread_id or not chat_id:
                 return
             print(f"_update_for_category for {category}")
             # with_machines=False: the keyboard only needs deploy rows; probing every
@@ -138,22 +154,36 @@ class DeployControlPanel:
             deploys = [d for d in deploys if d.env == "prod" and (d.name not in _paas_services)]
             print(f"_update_for_category for {category} = {len(deploys)}")
             key = f"control-panel:{category}"
+            persisted_id = self.tg.panel_message_id(category)
             stored = self.tg.stored_message(key)
+            if stored is None and persisted_id:
+                self.tg.seed_message(key, persisted_id, thread_id, chat_id=chat_id)
+                stored = self.tg.stored_message(key)
             stored_thread = stored[1] if stored else None
-            if stored and stored_thread and int(stored_thread) != int(thread_id):
+            if stored and (not stored_thread or int(stored_thread) != int(thread_id)):
+                await self.tg.unpin_message(stored[0])
                 await self.tg.delete_msg(stored[0], thread=stored_thread, key=key)
             sent = await self.tg.send_msg(
                 thread=thread_id,
                 text=f"Service control in {category} (as of {datetime.datetime.now()})",
                 reply_markup=self._create_deploys_keyboard(deploys, category),
                 key=key,
-                ttl_sec=30e6
+                ttl_sec=30e6,
+                dedupe=False,
             )
-            if sent is not None and getattr(sent, "message_id", None):
-                await self.tg.pin_message(sent.message_id)
+            msg_id = getattr(sent, "message_id", None) if sent is not None else None
+            if msg_id:
+                if persisted_id != msg_id:
+                    self.tg.remember_panel_message(category, msg_id)
+                    self.admin.save_panel_message(chat_id, category, thread_id, msg_id)
+                if self._pinned_ids.get(category) != msg_id:
+                    if await self.tg.pin_message(msg_id):
+                        self._pinned_ids[category] = msg_id
 
         except BaseException as ex:
             await self.tg.send_error(ex, category)
+        finally:
+            lock.release()
 
     def _actor(self, username: str) -> dict:
         if not username:

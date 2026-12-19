@@ -33,6 +33,9 @@ class AdminApi(Protocol):
     def sync_topic(self, chat_id: int, thread_id: int, title: str) -> dict:
         ...
 
+    def save_panel_message(self, chat_id: int, category: str, thread_id: int, message_id: int) -> dict:
+        ...
+
     def actor(self, telegram_username: str) -> dict:
         ...
 
@@ -97,6 +100,24 @@ class AdminApiImpl(AdminApi):
             json={"chat_id": chat_id, "thread_id": thread_id, "title": title},
         ))
         return result if isinstance(result, dict) else {"ok": False}
+
+    def save_panel_message(self, chat_id: int, category: str, thread_id: int, message_id: int) -> dict:
+        try:
+            result = self._result(self._session.post(
+                f"{self.config.url}/telegram/panel-message",
+                json={
+                    "chat_id": chat_id,
+                    "category": category,
+                    "thread_id": thread_id,
+                    "message_id": message_id,
+                },
+            ))
+            return result if isinstance(result, dict) else {"ok": False}
+        except BaseException:
+            self.logger_service.get_file_logger("adminapi").exception(
+                "could not persist panel message %s for %s", message_id, category,
+            )
+            return {"ok": False}
 
     def actor(self, telegram_username: str) -> dict:
         result = self._result(self._session.post(

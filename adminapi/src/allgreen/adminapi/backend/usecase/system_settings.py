@@ -62,6 +62,10 @@ class SystemSettingsUseCase(Protocol):
     def sync_telegram_topic(self, session: Session, chat_id: int, thread_id: int, title: str) -> dict:
         ...
 
+    def save_telegram_panel_message(self, session: Session, chat_id: int, category: str,
+                                    thread_id: int, message_id: int) -> dict:
+        ...
+
     def telegram_actor(self, session: Session, telegram_username: str) -> dict:
         ...
 
@@ -311,6 +315,21 @@ def _thread_map(topics: dict) -> dict:
     return mapped
 
 
+def _panel_map(topics: dict) -> dict:
+    mapped = {}
+    for key, item in topics.items():
+        if not isinstance(item, dict):
+            continue
+        raw = item.get("panel_message_id")
+        if raw is None:
+            continue
+        try:
+            mapped[str(key)] = int(raw)
+        except (TypeError, ValueError):
+            continue
+    return mapped
+
+
 def _hash_code(code: str) -> str:
     return hashlib.sha256(code.strip().encode()).hexdigest()
 
@@ -493,21 +512,48 @@ class SystemSettingsUseCaseImpl(SystemSettingsUseCase):
             return {"ok": False, "reason": "chat"}
         topics = _topics()
         removed = None
+        preserved_panel = None
         for key, item in list(topics.items()):
             if isinstance(item, dict) and str(item.get("thread_id")) == str(parsed_thread):
                 removed = str(key)
+                preserved_panel = item.get("panel_message_id")
                 del topics[key]
         code = category_code(title, _category_pairs())
         if code:
-            topics[code] = {"thread_id": parsed_thread, "title": (title or "").strip()}
+            entry = {"thread_id": parsed_thread, "title": (title or "").strip()}
+            if removed == code and preserved_panel is not None:
+                entry["panel_message_id"] = preserved_panel
+            topics[code] = entry
         _put(_TELEGRAM_TOPICS, json.dumps(topics, ensure_ascii=False))
         return {
             "ok": True,
             "bound": code,
             "removed": removed if removed != code else None,
             "topics": _thread_map(topics),
+            "panels": _panel_map(topics),
             "categories": _codes(),
         }
+
+    def save_telegram_panel_message(self, session: Session, chat_id: int, category: str,
+                                    thread_id: int, message_id: int) -> dict:
+        self._service_only(session)
+        try:
+            parsed_chat = int(chat_id)
+            parsed_thread = int(thread_id)
+            parsed_msg = int(message_id)
+        except (TypeError, ValueError):
+            return {"ok": False}
+        code = _clean(category)
+        if not code or str(parsed_chat) != _get(_TELEGRAM_GROUP):
+            return {"ok": False}
+        topics = _topics()
+        item = topics.get(code)
+        if not isinstance(item, dict) or str(item.get("thread_id")) != str(parsed_thread):
+            return {"ok": False}
+        item["panel_message_id"] = parsed_msg
+        topics[code] = item
+        _put(_TELEGRAM_TOPICS, json.dumps(topics, ensure_ascii=False))
+        return {"ok": True, "panels": _panel_map(topics)}
 
     def telegram_actor(self, session: Session, telegram_username: str) -> dict:
         self._service_only(session)
@@ -553,10 +599,12 @@ class SystemSettingsUseCaseImpl(SystemSettingsUseCase):
     def runtime(self, session: Session) -> dict:
         self._service_only(session)
         mail = _smtp()
+        topics = _topics()
         return {
             "telegram_token": _get(_TELEGRAM_TOKEN),
             "telegram_chat_id": _get(_TELEGRAM_GROUP),
-            "telegram_topics": _thread_map(_topics()),
+            "telegram_topics": _thread_map(topics),
+            "telegram_panels": _panel_map(topics),
             "smtp": mail,
             "glitchtip_email_url": glitchtip_email_url(mail),
         }

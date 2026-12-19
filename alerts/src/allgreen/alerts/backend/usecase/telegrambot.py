@@ -82,13 +82,16 @@ class TelegramBotClient(Protocol):
         ...
 
     async def send_msg(self, text: str, reply_markup=None, thread=None, is_error=False, key=None,
-                       ttl_sec=None):
+                       ttl_sec=None, dedupe: bool = True):
         ...
 
     async def delete_msg(self, msg_id, thread=None, key=None, chat_id=None) -> bool:
         ...
 
     async def pin_message(self, message_id: int, chat_id=None) -> bool:
+        ...
+
+    async def unpin_message(self, message_id: int, chat_id=None) -> bool:
         ...
 
     async def send_error(self, text: str | BaseException, thread=None):
@@ -103,10 +106,20 @@ class TelegramBotClient(Protocol):
     def work_chat_id(self) -> int | None:
         ...
 
-    def set_work_group(self, chat_id, threads: dict | None):
+    def set_work_group(self, chat_id, threads: dict | None, panels: dict | None = None):
         ...
 
     def work_threads(self) -> dict[str, int]:
+        ...
+
+    def panel_message_id(self, category: str) -> int | None:
+        ...
+
+    def remember_panel_message(self, category: str, message_id: int):
+        ...
+
+    def seed_message(self, key: str, msg_id: int, thread_id: int, chat_id: int | None = None,
+                     ttl_sec: float = 30e6):
         ...
 
     def category_of(self, thread_id) -> str | None:
@@ -175,6 +188,7 @@ class TelegramBotClientImpl(TelegramBotClient):
         self._wake = None
         self._recent_texts: dict[str, datetime.datetime] = {}
         self._recent_lock = threading.Lock()
+        self._panel_ids: dict[str, int] = {}
         self._button_callbacks = self.redis_service.make_map(value_class=dict, hname="tg_button_callbacks",
                                                              deserializer=None)
         self._msgs = self.redis_service.make_map(value_class=_Msg, hname="tg_msgs")
@@ -188,7 +202,7 @@ class TelegramBotClientImpl(TelegramBotClient):
                 # listened. The settings watcher retries the same token.
                 self._logger.exception("telegram is not reachable; the alerts API will start without the bot")
 
-    def set_work_group(self, chat_id, threads: dict | None):
+    def set_work_group(self, chat_id, threads: dict | None, panels: dict | None = None):
         parsed_chat = int(chat_id) if str(chat_id or "").strip() else None
         parsed = {}
         for key, value in (threads or {}).items():
@@ -198,9 +212,50 @@ class TelegramBotClientImpl(TelegramBotClient):
                 continue
         self.cfg.work_group_chat_id = parsed_chat
         self.cfg.work_group_threads = parsed
+        if panels is not None:
+            parsed_panels = {}
+            for key, value in panels.items():
+                try:
+                    parsed_panels[str(key)] = int(value)
+                except (TypeError, ValueError):
+                    continue
+            self._panel_ids = parsed_panels
+            if parsed_chat:
+                for category, msg_id in parsed_panels.items():
+                    thread_id = parsed.get(category)
+                    if thread_id:
+                        self.seed_message(f"control-panel:{category}", msg_id, thread_id, chat_id=parsed_chat)
 
     def work_threads(self) -> dict[str, int]:
         return dict(self.cfg.work_group_threads or {})
+
+    def panel_message_id(self, category: str) -> int | None:
+        return self._panel_ids.get(str(category))
+
+    def remember_panel_message(self, category: str, message_id: int):
+        if category and message_id:
+            self._panel_ids[str(category)] = int(message_id)
+
+    def seed_message(self, key: str, msg_id: int, thread_id: int, chat_id: int | None = None,
+                     ttl_sec: float = 30e6):
+        """Restore a persisted message handle into Redis when Redis is empty or points elsewhere."""
+        if not key or not msg_id:
+            return
+        existing = self._msgs.get(str(key))
+        target_chat = int(chat_id) if chat_id else self.cfg.work_group_chat_id
+        if existing is not None:
+            same_chat = (getattr(existing, "chat_id", None) in (None, target_chat))
+            same_thread = (existing.thread_id == int(thread_id))
+            if same_chat and same_thread:
+                return
+        self._msgs.set(str(key), _Msg(
+            thread_id=int(thread_id),
+            msg_id=int(msg_id),
+            ttl_sec=ttl_sec,
+            updated_at=datetime.datetime.now(),
+            text="",
+            chat_id=target_chat,
+        ))
 
     def category_of(self, thread_id) -> str | None:
         if thread_id is None:
@@ -220,11 +275,11 @@ class TelegramBotClientImpl(TelegramBotClient):
             return None
         return msg.msg_id, msg.thread_id
 
-    def apply(self, token: str, chat_id=None, threads: dict | None = None):
+    def apply(self, token: str, chat_id=None, threads: dict | None = None, panels: dict | None = None):
         token = (token or "").strip()
         if not token or token == "change-me":
             return
-        self.set_work_group(chat_id, threads)
+        self.set_work_group(chat_id, threads, panels)
         self.cfg.token = token
         if token == self._active_token and self._application is not None:
             return
@@ -507,7 +562,7 @@ class TelegramBotClientImpl(TelegramBotClient):
             return await self.send_msg(text, thread=thread, is_error=True, key=text, parse_mode=ParseMode.HTML)
 
     async def send_msg(self, text: str, reply_markup=None, thread=None, is_error=False, key=None,
-                       ttl_sec=None, parse_mode=ParseMode.MARKDOWN_V2):
+                       ttl_sec=None, parse_mode=ParseMode.MARKDOWN_V2, dedupe: bool = True):
         if self._bot is None or not self.cfg.work_group_chat_id:
             return None
 
@@ -527,7 +582,7 @@ class TelegramBotClientImpl(TelegramBotClient):
             key = str(key)
 
         text = _prepare_text(text, ttl_sec=ttl_sec)
-        if self._drop_duplicate(text):
+        if dedupe and self._drop_duplicate(text):
             self._logger.info("drop duplicate telegram message for %s sec", _DUP_SUPPRESS_SEC)
             return None
 
@@ -541,6 +596,14 @@ class TelegramBotClientImpl(TelegramBotClient):
 
             msg_entry: _Msg = self._msgs.get(_key)
             if msg_entry:
+                entry_chat = getattr(msg_entry, "chat_id", None)
+                wrong_chat = entry_chat is not None and int(entry_chat) != int(chat_id)
+                wrong_thread = thread is not None and msg_entry.thread_id is not None and int(msg_entry.thread_id) != int(thread)
+                if wrong_chat or wrong_thread:
+                    await self.unpin_message(msg_entry.msg_id, chat_id=entry_chat or chat_id)
+                    await self.delete_msg(msg_id=msg_entry.msg_id, thread=msg_entry.thread_id, key=_key,
+                                          chat_id=entry_chat or chat_id)
+                    return await _idemp_send(_key=None)
                 try:
                     return await self._telegram(lambda: self._bot.edit_message_text(
                         chat_id=chat_id,
@@ -566,7 +629,7 @@ class TelegramBotClientImpl(TelegramBotClient):
             m = await _idemp_send(key)
             msg_entry = _Msg(ttl_sec=ttl_sec, msg_id=m.message_id,
                              thread_id=m.message_thread_id or thread, updated_at=datetime.datetime.now(),
-                             text=text[:50])
+                             text=text[:50], chat_id=chat_id)
             self._msgs.set(key, value=msg_entry)
             return m
         except BaseException as ex:
@@ -631,4 +694,18 @@ class TelegramBotClientImpl(TelegramBotClient):
             return True
         except BaseException as ex:
             self._logger.info("could not pin message %s: %s", message_id, ex)
+            return False
+
+    async def unpin_message(self, message_id: int, chat_id=None) -> bool:
+        target = chat_id or self.cfg.work_group_chat_id
+        if self._bot is None or not target or not message_id:
+            return False
+        try:
+            await self._telegram(lambda: self._bot.unpin_chat_message(
+                chat_id=int(target),
+                message_id=int(message_id),
+            ))
+            return True
+        except BaseException as ex:
+            self._logger.info("could not unpin message %s: %s", message_id, ex)
             return False

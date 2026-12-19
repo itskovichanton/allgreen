@@ -114,7 +114,7 @@ class ForumBinding:
         if not result or not result.get("ok"):
             await self._say(context, chat.id, thread_id, _claim_text((result or {}).get("reason")))
             return
-        self.tg.set_work_group(result.get("chat_id"), result.get("topics") or {})
+        self.tg.set_work_group(result.get("chat_id"), result.get("topics") or {}, {})
         codes = result.get("categories") or []
         listed = ", ".join(codes) if codes else "none yet"
         await self._say(
@@ -145,13 +145,14 @@ class ForumBinding:
             return
         if not result or not result.get("ok"):
             return
-        self.tg.set_work_group(chat.id, result.get("topics") or {})
+        self.tg.set_work_group(chat.id, result.get("topics") or {}, result.get("panels") or {})
         removed = result.get("removed")
         if removed:
             key = f"control-panel:{removed}"
             stored = self.tg.stored_message(key)
             if stored:
-                await self.tg.delete_msg(stored[0], thread=stored[1], key=key)
+                await self.tg.unpin_message(stored[0], chat_id=chat.id)
+                await self.tg.delete_msg(stored[0], thread=stored[1], key=key, chat_id=chat.id)
         bound = result.get("bound")
         if bound:
             await message.reply_text(f"This topic is {bound}.")
