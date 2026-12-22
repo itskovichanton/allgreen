@@ -1,0 +1,188 @@
+"""Formatting for the daily report: dates, mail subject and bodies, schedule slots. No I/O here."""
+
+import datetime
+import re
+from html import escape
+
+from src.mybootstrap_mvc_itskovichanton.exceptions import CoreException
+
+GREEN = "#1f8a38"
+GREEN_DARK = "#14662a"
+GREEN_BRIGHT = "#3dce55"
+GREEN_PALE = "#e7f7e4"
+GREEN_WASH = "#f4fbf3"
+INK = "#1a1a1c"
+MUTED = "#5f6b62"
+
+TONES = ("success", "overdue", "error", "waiting")
+TONE_LABELS = {"success": "Success", "overdue": "Overdue", "error": "Error", "waiting": "Waiting"}
+TONE_COLORS = {"success": "#22a046", "overdue": "#d48806", "error": "#d93838", "waiting": "#8a9099"}
+TONE_BACKGROUNDS = {"success": "#e3f6e6", "overdue": "#fdf1d6", "error": "#fbe2e2", "waiting": "#eceef1"}
+
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+_CLOCK = re.compile(r"^(\d{1,2}):(\d{2})(?::\d{2})?$")
+
+
+def parse_iso(value) -> datetime.datetime | None:
+    """Naive UTC from an ISO string with or without Z."""
+    if isinstance(value, datetime.datetime):
+        if value.tzinfo is not None:
+            return value.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+        return value
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+    return parsed
+
+
+def iso_z(value: datetime.datetime) -> str:
+    return value.replace(microsecond=0).isoformat() + "Z"
+
+
+def fmt_day(value: datetime.datetime | datetime.date) -> str:
+    """22 Dec 2026. Month names do not depend on the process locale."""
+    return f"{value.day} {_MONTHS[value.month - 1]} {value.year}"
+
+
+def fmt_stamp(value: datetime.datetime) -> str:
+    return f"{fmt_day(value)} {value.strftime('%H:%M')}"
+
+
+def fmt_short(value: datetime.datetime) -> str:
+    return f"{value.day} {_MONTHS[value.month - 1]} {value.strftime('%H:%M')}"
+
+
+def window_label(report: dict) -> str:
+    start = parse_iso(report.get("window_start"))
+    end = parse_iso(report.get("window_end"))
+    if start is None or end is None:
+        return ""
+    return f"{fmt_stamp(start)} — {fmt_stamp(end)} UTC"
+
+
+def email_subject(window_end: datetime.datetime) -> str:
+    """Allgreen daily report — 22 Dec 2026, by the UTC date of the window end."""
+    return f"Allgreen daily report — {fmt_day(window_end)}"
+
+
+def totals(report: dict) -> dict:
+    raw = report.get("totals") or {}
+    return {tone: int(raw.get(tone) or 0) for tone in TONES}
+
+
+def problem_count(report: dict) -> int:
+    return len(report.get("problems") or [])
+
+
+def email_text(report: dict) -> str:
+    counts = totals(report)
+    lines = [
+        "Allgreen daily report",
+        f"Window: {window_label(report)}",
+        "",
+        "Checklists",
+        *(f"  {TONE_LABELS[tone]}: {counts[tone]}" for tone in TONES),
+        f"  Problems: {problem_count(report)}",
+        "",
+        "The full report is attached as a PDF.",
+    ]
+    return "\n".join(lines)
+
+
+def telegram_caption(report: dict) -> str:
+    counts = totals(report)
+    parts = ", ".join(f"{TONE_LABELS[tone].lower()} {counts[tone]}" for tone in TONES)
+    return (
+        f"Allgreen daily report\n{window_label(report)}\n"
+        f"Checklists: {parts}.\nProblems: {problem_count(report)}. Details are in the PDF."
+    )
+
+
+def email_html(report: dict) -> str:
+    counts = totals(report)
+    cards = "".join(
+        f'<td style="padding:0 6px;" width="25%">'
+        f'<div style="background:{TONE_BACKGROUNDS[tone]};border-radius:12px;padding:14px 8px;text-align:center;">'
+        f'<div style="font-size:28px;font-weight:700;color:{TONE_COLORS[tone]};">{counts[tone]}</div>'
+        f'<div style="font-size:12px;color:{INK};letter-spacing:.04em;text-transform:uppercase;">'
+        f'{TONE_LABELS[tone]}</div></div></td>'
+        for tone in TONES
+    )
+    problems = problem_count(report)
+    problem_line = (
+        f'<span style="color:{TONE_COLORS["error"]};font-weight:700;">{problems}</span> '
+        f'checklist problem{"" if problems == 1 else "s"} in this window.'
+        if problems else "No checklist problems in this window."
+    )
+    return f"""<!doctype html>
+<html><body style="margin:0;padding:0;background:{GREEN_WASH};font-family:Helvetica,Arial,sans-serif;color:{INK};">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:{GREEN_WASH};">
+<tr><td align="center" style="padding:24px 12px;">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0"
+       style="max-width:600px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid {GREEN_PALE};">
+<tr><td style="background:{GREEN};padding:22px 28px;border-bottom:4px solid {GREEN_DARK};">
+<div style="font-size:22px;font-weight:700;color:#ffffff;">&#127807; Allgreen daily report</div>
+<div style="font-size:13px;color:{GREEN_PALE};margin-top:4px;">{escape(window_label(report))}</div>
+</td></tr>
+<tr><td style="padding:22px 22px 6px;">
+<div style="font-size:16px;font-weight:700;color:{GREEN_DARK};margin:0 6px 12px;">Checklists</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>{cards}</tr></table>
+</td></tr>
+<tr><td style="padding:16px 28px 4px;font-size:14px;">{problem_line}</td></tr>
+<tr><td style="padding:4px 28px 22px;font-size:14px;color:{MUTED};">
+The full report is attached as a PDF.</td></tr>
+<tr><td style="background:{GREEN_PALE};height:10px;border-top:3px solid {GREEN_BRIGHT};"></td></tr>
+</table>
+</td></tr></table>
+</body></html>"""
+
+
+def pdf_filename(window_end: datetime.datetime) -> str:
+    return f"allgreen-daily-report-{window_end.strftime('%Y-%m-%d')}.pdf"
+
+
+def parse_send_time(value) -> tuple[int, int] | None:
+    """'HH:MM' in 00:00..23:59 → (hour, minute). Empty → None. Anything else is a validation error."""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    matched = _CLOCK.match(text)
+    if not matched:
+        raise CoreException(message="Send time must be HH:MM, from 00:00 to 23:59")
+    hour, minute = int(matched.group(1)), int(matched.group(2))
+    if not (0 <= hour <= 23 and 0 <= minute <= 59):
+        raise CoreException(message="Send time must be HH:MM, from 00:00 to 23:59")
+    return hour, minute
+
+
+def format_send_time(clock: tuple[int, int] | None) -> str:
+    return "" if clock is None else f"{clock[0]:02d}:{clock[1]:02d}"
+
+
+def slot_key(now: datetime.datetime, clock: tuple[int, int]) -> str:
+    """Today's (UTC) send slot, e.g. 2026-12-22T06:00Z."""
+    return f"{now.strftime('%Y-%m-%d')}T{clock[0]:02d}:{clock[1]:02d}Z"
+
+
+def due_slot(now: datetime.datetime, clock: tuple[int, int] | None, last_sent_slot: str) -> str | None:
+    """The slot to send now, or None.
+
+    Today's slot is due from its minute until the end of the UTC day, unless it was
+    already sent. So a process that was down at the send minute catches up later the
+    same day, and a slot missed yesterday is simply skipped.
+    """
+    if clock is None:
+        return None
+    slot_time = now.replace(hour=clock[0], minute=clock[1], second=0, microsecond=0)
+    if now < slot_time:
+        return None
+    slot = slot_key(now, clock)
+    if slot == (last_sent_slot or ""):
+        return None
+    return slot

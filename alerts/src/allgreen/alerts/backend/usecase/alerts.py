@@ -1,3 +1,5 @@
+import base64
+import binascii
 from dataclasses import dataclass
 from enum import Enum
 from typing import Protocol
@@ -31,6 +33,9 @@ class Alerts(Protocol):
         ...
 
     async def dm(self, chat_id: int, text: str, card: dict | None = None):
+        ...
+
+    async def dm_document(self, chat_id: int, text: str, filename: str, data_base64: str):
         ...
 
 
@@ -70,3 +75,22 @@ class AlertsImpl(Alerts):
             return {"ok": False}
         sent = await self.tg.send_dm(chat, text[:3500])
         return {"ok": sent is not None}
+
+    async def dm_document(self, chat_id: int, text: str, filename: str, data_base64: str):
+        try:
+            chat = int(chat_id)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "chat_id is required"}
+        try:
+            data = base64.b64decode(data_base64 or "", validate=True)
+        except (binascii.Error, ValueError):
+            return {"ok": False, "error": "document is not valid base64"}
+        if not chat or not data:
+            return {"ok": False, "error": "chat_id and document are required"}
+        try:
+            sent = await self.tg.send_document(chat, data, (filename or "").strip() or "document.pdf", text or "")
+        except Exception as ex:
+            return {"ok": False, "error": str(ex)[:300]}
+        if sent is None:
+            return {"ok": False, "error": "Telegram bot is not running"}
+        return {"ok": True}

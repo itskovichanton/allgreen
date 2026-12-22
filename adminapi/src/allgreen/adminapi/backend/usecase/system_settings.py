@@ -84,6 +84,10 @@ class SystemSettingsUseCase(Protocol):
     def runtime(self, session: Session) -> dict:
         ...
 
+    def require_editor(self, session: Session) -> Session:
+        """Same check as the mail and Telegram settings."""
+        ...
+
 
 def _get(key: str) -> str:
     row = SystemSettingM.select().where(SystemSettingM.key == key).first()
@@ -146,7 +150,18 @@ def _login_if_offered(client: smtplib.SMTP, mail: dict) -> bool:
     return True
 
 
+def smtp_ready() -> bool:
+    mail = _smtp()
+    return bool(mail["host"] and mail["from"])
+
+
 def send_mail(to: str, subject: str, body: str) -> dict:
+    return send_mail_with_attachment(to, subject, body)
+
+
+def send_mail_with_attachment(to: str, subject: str, body: str, html: str | None = None,
+                              attachments: list[tuple[str, bytes, str]] | None = None) -> dict:
+    """attachments: (filename, data, MIME type such as application/pdf)."""
     mail = _smtp()
     if not mail["host"] or not mail["from"]:
         raise CoreException(message="SMTP host and From address are required")
@@ -157,6 +172,15 @@ def send_mail(to: str, subject: str, body: str) -> dict:
     message["To"] = to.strip()
     message["Subject"] = subject
     message.set_content(body)
+    if html:
+        message.add_alternative(html, subtype="html")
+    for filename, data, mime in attachments or []:
+        maintype, _, subtype = (mime or "application/octet-stream").partition("/")
+        message.add_attachment(data, maintype=maintype, subtype=subtype or "octet-stream", filename=filename)
+    return _deliver(mail, message)
+
+
+def _deliver(mail: dict, message: EmailMessage) -> dict:
     try:
         with smtplib.SMTP(mail["host"], mail["port"], timeout=20) as client:
             client.ehlo()
@@ -608,6 +632,9 @@ class SystemSettingsUseCaseImpl(SystemSettingsUseCase):
             "smtp": mail,
             "glitchtip_email_url": glitchtip_email_url(mail),
         }
+
+    def require_editor(self, session: Session) -> Session:
+        return self._editor(session)
 
     def _editor(self, session: Session):
         session = self.get_user_action.run(session)

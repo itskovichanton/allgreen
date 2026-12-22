@@ -17,6 +17,7 @@ from src.allgreen.adminapi.backend.entity.common import (
 from src.allgreen.adminapi.backend.repo.db import DB
 from src.allgreen.adminapi.backend.repo.schema import DictUserPermissionM, UserM, UserPermissionM
 from src.allgreen.adminapi.backend.repo.user import DBUserRepoImpl
+from src.allgreen.adminapi.backend.usecase.daily_report import DailyReportScheduler
 from src.allgreen.adminapi.frontend.server import Server
 from src.allgreen.greeny import DEFAULT_GREENY_PASSWORD, GREENY_NAME, GREENY_ROLE, GREENY_USERNAME
 
@@ -35,6 +36,7 @@ class AdminApiApp(Application):
     auther: Authentificator
     password_validator: PasswordValidator
     logger_service: LoggerService
+    report_scheduler: DailyReportScheduler
 
     def run(self):
         self.auther.user_repo = self.user_repo
@@ -45,6 +47,7 @@ class AdminApiApp(Application):
             self.auther.register(User(username=self.auth.username, password=secret), idempotent=True)
         self._ensure_greeny()
         self._ensure_duty_permissions()
+        self.report_scheduler.start()
         self.server.start()
 
     def _ensure_duty_permissions(self):

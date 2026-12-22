@@ -51,6 +51,11 @@ class Server:
         async def machine_status(request: Request, ip: str = None):
             return self.presenter.present(await self.controller.machine_status(ip or None))
 
+        @self.fast_api.get("/internal/checklist-window")
+        async def checklist_window(request: Request, started_at: str = ""):
+            return self.presenter.present(
+                await self.controller.checklist_window(started_at, request.headers.get("Authorization")))
+
         @self.fast_api.post("/machine/reboot")
         async def reboot_machine(request: Request, ip: str):
             return self.presenter.present(await self.controller.reboot_machine(ip))

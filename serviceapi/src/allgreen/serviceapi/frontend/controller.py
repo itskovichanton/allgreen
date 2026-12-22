@@ -5,6 +5,7 @@ from src.mybootstrap_pyauth_itskovichanton.entities import Caller
 
 from src.allgreen.serviceapi.backend.entity.common import Deploy
 from src.allgreen.serviceapi.backend.usecase.checklistapp import CheckListAppBackendUseCase
+from src.allgreen.serviceapi.backend.usecase.checklist_window import ChecklistWindowUseCase
 from src.allgreen.serviceapi.backend.usecase.deploy_actions import DeployControllerUseCase
 from src.allgreen.serviceapi.backend.usecase.get_deploy_url import GetDeployUrlUseCase
 from src.allgreen.serviceapi.backend.usecase.healthcheck import HealthcheckUseCase
@@ -24,6 +25,7 @@ class Controller:
     list_machines_uc: ListMachinesUseCase
     sentry: SentryProcessorUseCase
     checklist_app_uc: CheckListAppBackendUseCase
+    checklist_window_uc: ChecklistWindowUseCase
     service_links_uc: ServiceLinksUseCase
     healthcheck_settings: HealthcheckSettings
     healthcheck: HealthcheckUseCase
@@ -63,6 +65,13 @@ class Controller:
         return await self.action_runner.run(
             self.checklist_app_uc.history,
             call={"auth": auth, "day": day},
+        )
+
+    async def checklist_window(self, started_at: str, authorization: str | None):
+        return await self.action_runner.run(
+            self.checklist_window_uc.window,
+            call={"started_at": started_at, "authorization": authorization},
+            unbox_call=True,
         )
 
     async def auth_with_pin(self, caller: Caller, **kwargs):

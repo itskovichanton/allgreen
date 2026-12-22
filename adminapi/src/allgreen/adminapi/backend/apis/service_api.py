@@ -43,6 +43,9 @@ class ServiceApi(Protocol):
     def service_machines(self, service: str) -> list:
         ...
 
+    def checklist_window(self, started_at: str) -> dict:
+        ...
+
 
 @dataclass
 class _Config:
@@ -125,6 +128,14 @@ class ServiceApiImpl(ServiceApi):
             timeout=10,
         ))
         return result if isinstance(result, list) else []
+
+    def checklist_window(self, started_at: str) -> dict:
+        result = parse_response(self._session.get(
+            url=self._get_endpoint_url("internal/checklist-window"),
+            params={"started_at": started_at},
+            timeout=120,
+        ))
+        return result if isinstance(result, dict) else {}
 
     def _get_endpoint_url(self, endpoint):
         return f"{self.config.url}/{endpoint}"

@@ -18,3 +18,10 @@ class Controller:
             call={"chat_id": chat_id, "text": text, "card": card},
             unbox_call=True,
         )
+
+    async def dm_document(self, chat_id: int, text: str, filename: str, data_base64: str):
+        return await self.action_runner.run(
+            self.alerts.dm_document,
+            call={"chat_id": chat_id, "text": text, "filename": filename, "data_base64": data_base64},
+            unbox_call=True,
+        )

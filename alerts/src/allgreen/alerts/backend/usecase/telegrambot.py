@@ -2,6 +2,7 @@ import asyncio
 import datetime
 import hashlib
 import html
+import io
 import json
 import re
 import threading
@@ -15,7 +16,7 @@ from src.mybootstrap_core_itskovichanton.logger import LoggerService
 from src.mybootstrap_core_itskovichanton.redis_service import RedisService
 from src.mybootstrap_core_itskovichanton.utils import trim_string
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
-from telegram import Bot, Update, Message, Chat, InlineKeyboardMarkup
+from telegram import Bot, Update, Message, Chat, InlineKeyboardMarkup, InputFile
 from telegram.constants import ParseMode
 from telegram.error import NetworkError, RetryAfter, TimedOut
 from telegram.ext import ContextTypes, Application, CallbackQueryHandler, CommandHandler, MessageHandler, filters
@@ -135,6 +136,9 @@ class TelegramBotClient(Protocol):
         ...
 
     async def send_dm(self, chat_id: int, text: str):
+        ...
+
+    async def send_document(self, chat_id: int, data: bytes, filename: str, caption: str = ""):
         ...
 
     async def upsert_dm(self, chat_id: int, text: str, key: str, reply_markup=None, ttl_sec: int = 600):
@@ -479,6 +483,18 @@ class TelegramBotClientImpl(TelegramBotClient):
         if self._bot is None or not chat_id:
             return None
         return await self._telegram(lambda: self._bot.send_message(chat_id=int(chat_id), text=text))
+
+    async def send_document(self, chat_id: int, data: bytes, filename: str, caption: str = ""):
+        if self._bot is None or not chat_id or not data:
+            return None
+        caption = (caption or "").strip()[:1024] or None
+
+        # A retry reads the file again, so each attempt needs its own stream.
+        return await self._telegram(lambda: self._bot.send_document(
+            chat_id=int(chat_id),
+            document=InputFile(io.BytesIO(data), filename=filename or "document.pdf"),
+            caption=caption,
+        ))
 
     def send_dm_blocking(self, chat_id: int, text: str):
         if self._bot is None or not chat_id or self._loop is None:

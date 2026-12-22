@@ -205,6 +205,21 @@ class Server:
             return self.presenter.present(
                 await self.controller.send_test_mail(self.caller(request), body.get("to")))
 
+        @self.fast_api.get("/settings/reports")
+        async def get_report_settings(request: Request):
+            return self.presenter.present(
+                await self.controller.get_report_settings(self.caller(request)))
+
+        @self.fast_api.post("/settings/reports")
+        async def save_report_settings(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.save_report_settings(self.caller(request), body))
+
+        @self.fast_api.post("/settings/reports/send")
+        async def send_report_now(request: Request):
+            return self.presenter.present(
+                await self.controller.send_report_now(self.caller(request)))
+
         @self.fast_api.post("/settings/mail/apply-glitchtip")
         async def apply_glitchtip(request: Request):
             return self.presenter.present(

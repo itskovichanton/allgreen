@@ -92,7 +92,18 @@ const noteTab = ref<'email' | 'telegram' | ''>('')
 const integrationSaving = ref(false)
 const route = useRoute()
 const router = useRouter()
-const settingsTabs = ['appearance', 'email', 'telegram', 'users', 'machines', 'service'] as const
+const reportTime = ref('')
+const reportRecipientIds = ref<number[]>([])
+const reportEnabled = ref(false)
+const reportLastSentAt = ref<string | null>(null)
+const reportLastError = ref('')
+const reportsLoading = ref(false)
+const reportsLoaded = ref(false)
+const reportSaving = ref(false)
+const reportSending = ref(false)
+const reportNote = ref('')
+const reportError = ref('')
+const settingsTabs = ['appearance', 'email', 'telegram', 'users', 'machines', 'service', 'reports'] as const
 type SettingsTab = typeof settingsTabs[number]
 
 function tabFromQuery(value: unknown): SettingsTab {
@@ -693,9 +704,114 @@ async function applyServiceSettings() {
     }
 }
 
+const reportUsers = computed(() => users.value.filter((user) => user.username !== 'greeny'))
+
+function applyReports(row: {
+    send_time_utc?: string
+    recipient_ids?: number[]
+    enabled?: boolean
+    last_sent_at?: string | null
+    last_error?: string
+}) {
+    reportTime.value = row.send_time_utc || ''
+    reportRecipientIds.value = Array.isArray(row.recipient_ids) ? row.recipient_ids.map(Number) : []
+    reportEnabled.value = !!row.enabled
+    reportLastSentAt.value = row.last_sent_at || null
+    reportLastError.value = row.last_error || ''
+}
+
+function formatReportTime(value: string | null) {
+    if (!value) return ''
+    const date = new Date(value)
+    if (Number.isNaN(date.getTime())) return value
+    return `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`
+}
+
+function toggleRecipient(id: number, checked: boolean) {
+    if (checked) reportRecipientIds.value = [...new Set([...reportRecipientIds.value, id])]
+    else reportRecipientIds.value = reportRecipientIds.value.filter((item) => item !== id)
+}
+
+async function loadReports() {
+    if (!can('user_cu') || reportsLoading.value) return
+    reportsLoading.value = true
+    reportError.value = ''
+    try {
+        const response = await fetchAdmin('/settings/reports')
+        const json = await response.json().catch(() => ({}))
+        if (!response.ok || json?.error) throw new Error(json?.error?.message || 'Could not load report settings')
+        applyReports(json?.result ?? {})
+        reportsLoaded.value = true
+    } catch (err) {
+        reportError.value = err instanceof Error ? err.message : 'Could not load report settings'
+    } finally {
+        reportsLoading.value = false
+    }
+}
+
+async function saveReports() {
+    reportSaving.value = true
+    reportNote.value = ''
+    reportError.value = ''
+    try {
+        const response = await fetchAdmin('/settings/reports', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                send_time_utc: reportTime.value,
+                recipient_ids: reportRecipientIds.value,
+                enabled: reportEnabled.value,
+            }),
+        })
+        const json = await response.json().catch(() => ({}))
+        if (!response.ok || json?.error) throw new Error(json?.error?.message || 'Could not save report settings')
+        if (json?.result) applyReports(json.result)
+        reportsLoaded.value = true
+        reportNote.value = 'Report settings saved.'
+    } catch (err) {
+        reportError.value = err instanceof Error ? err.message : 'Could not save report settings'
+    } finally {
+        reportSaving.value = false
+    }
+}
+
+async function sendReportNow() {
+    reportSending.value = true
+    reportNote.value = ''
+    reportError.value = ''
+    try {
+        const response = await fetchAdmin('/settings/reports/send', { method: 'POST' })
+        const json = await response.json().catch(() => ({}))
+        if (!response.ok || json?.error) throw new Error(json?.error?.message || 'The report was not sent')
+        const result = json?.result && typeof json.result === 'object' ? json.result : {}
+        const emailed = Number(result.emailed || 0)
+        const telegram = Number(result.telegram || 0)
+        const failed = Array.isArray(result.failed) ? result.failed : []
+        await loadReports()
+        if (!emailed && !telegram) {
+            throw new Error(failed[0]?.error || 'The report was not sent')
+        }
+        reportNote.value = `Report sent: ${emailed} email, ${telegram} Telegram.`
+        if (failed.length) {
+            reportError.value = failed.map((item: { name?: string; channel?: string; error?: string }) => {
+                const who = item.name || item.channel || 'recipient'
+                return `${who}: ${item.error || 'failed'}`
+            }).join('; ')
+        }
+    } catch (err) {
+        reportError.value = err instanceof Error ? err.message : 'The report was not sent'
+    } finally {
+        reportSending.value = false
+    }
+}
+
 watch(() => route.query.tab, (value) => {
     tab.value = tabFromQuery(value)
 })
+
+watch([tab, permissions], () => {
+    if (tab.value === 'reports' && can('user_cu') && !reportsLoaded.value) loadReports()
+}, { immediate: true })
 
 watch(permissions, () => {
     if (can('user_cu')) {
@@ -757,6 +873,10 @@ onUnmounted(() => {
                 <button type="button" class="settings-tab" :class="{ 'settings-tab--current': tab === 'service' }" @click="openTab('service')">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13a8 8 0 1 0 16 0"/><path d="M12 13V7"/><path d="M12 13l4 2"/></svg>
                     Health
+                </button>
+                <button type="button" class="settings-tab" :class="{ 'settings-tab--current': tab === 'reports' }" @click="openTab('reports')">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 17v-3M12 17v-6M15 17v-4"/></svg>
+                    Reports
                 </button>
                 <button type="button" class="settings-close" @click="navigateTo('/')">Close</button>
             </nav>
@@ -1151,6 +1271,55 @@ onUnmounted(() => {
                         </div>
                     </form>
                 </div>
+
+                <div v-else-if="tab === 'reports'" class="settings-stack">
+                    <p v-if="!can('user_cu')" class="settings-note">You need permission to edit the daily report.</p>
+                    <form v-else class="settings-form" @submit.prevent="saveReports">
+                        <h2>Daily report</h2>
+                        <p class="settings-note">
+                            The report covers the 24 hours before the send time. It includes checklist color counts and the Problems list.
+                            It is emailed to every selected user. Telegram is used when the bot can reach that person.
+                        </p>
+                        <p v-if="reportsLoading" class="settings-note">Loading report settings...</p>
+                        <fieldset>
+                            <legend>Recipients</legend>
+                            <p v-if="loading" class="settings-note">Loading users...</p>
+                            <p v-else-if="reportUsers.length === 0" class="settings-note">No users yet.</p>
+                            <label v-for="user in reportUsers" :key="user.id" class="check">
+                                <input
+                                    type="checkbox"
+                                    :checked="reportRecipientIds.includes(user.id)"
+                                    @change="toggleRecipient(user.id, ($event.target as HTMLInputElement).checked)"
+                                />
+                                <span class="report-recipient">
+                                    <strong>{{ user.name || user.username }}</strong>
+                                    <span>{{ user.username }}<template v-if="user.email"> · {{ user.email }}</template></span>
+                                    <span>{{ user.verified ? 'Telegram verified' : 'Telegram not verified' }}</span>
+                                </span>
+                            </label>
+                        </fieldset>
+                        <label>
+                            Send time (UTC)
+                            <input v-model="reportTime" type="time" />
+                        </label>
+                        <label class="check">
+                            <input v-model="reportEnabled" type="checkbox" />
+                            <span>Send this report every day</span>
+                        </label>
+                        <p v-if="reportLastSentAt" class="settings-note">Last sent: {{ formatReportTime(reportLastSentAt) }}</p>
+                        <p v-if="reportLastError" class="settings-error">Last error: {{ reportLastError }}</p>
+                        <p v-if="reportError" class="settings-error">{{ reportError }}</p>
+                        <p v-if="reportNote" class="settings-note">{{ reportNote }}</p>
+                        <div class="form-actions">
+                            <button type="submit" class="settings-button" :disabled="reportSaving || reportsLoading">
+                                {{ reportSaving ? 'Saving...' : 'Save' }}
+                            </button>
+                            <button type="button" class="settings-button" :disabled="reportSending" @click="sendReportNow">
+                                {{ reportSending ? 'Sending...' : 'Send now' }}
+                            </button>
+                        </div>
+                    </form>
+                </div>
             </div>
         </div>
     </section>
@@ -1310,6 +1479,17 @@ onUnmounted(() => {
     flex-direction: column;
     min-width: 0;
     text-align: left;
+}
+
+.report-recipient {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.report-recipient span {
+    color: #6b6b70;
+    font-size: 0.8rem;
 }
 
 .avatar-edit {

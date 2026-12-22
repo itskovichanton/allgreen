@@ -4,6 +4,7 @@ from src.mybootstrap_mvc_itskovichanton.pipeline import ActionRunner
 from src.mybootstrap_pyauth_itskovichanton.entities import Caller
 
 from src.allgreen.adminapi.backend.entity.common import SearchServiceQuery, Deploy
+from src.allgreen.adminapi.backend.usecase.daily_report import DailyReportUseCase
 from src.allgreen.adminapi.backend.usecase.execute_deploy_action import ExecuteDeployActionUseCase
 from src.allgreen.adminapi.backend.usecase.get_commons import GetCommonsUseCase
 from src.allgreen.adminapi.backend.usecase.get_machine_team import GetMachineTeamUseCase
@@ -47,6 +48,7 @@ class Controller:
     service_duty_uc: ServiceDutyUseCase
     officer_bot_uc: OfficerBotUseCase
     system_settings_uc: SystemSettingsUseCase
+    daily_report_uc: DailyReportUseCase
     service_health_settings_uc: ServiceHealthSettingsUseCase
     update_service_uc: UpdateServiceUseCase
 
@@ -137,6 +139,18 @@ class Controller:
     async def send_test_mail(self, caller: Caller, to: str):
         return await self.action_runner.run(self.system_settings_uc.send_test_mail,
                                             call={"session": caller.session, "to": to}, unbox_call=True)
+
+    async def get_report_settings(self, caller: Caller):
+        return await self.action_runner.run(self.daily_report_uc.get_settings,
+                                            call={"session": caller.session}, unbox_call=True)
+
+    async def save_report_settings(self, caller: Caller, body: dict):
+        return await self.action_runner.run(self.daily_report_uc.save_settings,
+                                            call={"session": caller.session, "body": body}, unbox_call=True)
+
+    async def send_report_now(self, caller: Caller):
+        return await self.action_runner.run(self.daily_report_uc.send_now,
+                                            call={"session": caller.session}, unbox_call=True)
 
     async def apply_glitchtip(self, caller: Caller):
         return await self.action_runner.run(self.system_settings_uc.apply_glitchtip,
