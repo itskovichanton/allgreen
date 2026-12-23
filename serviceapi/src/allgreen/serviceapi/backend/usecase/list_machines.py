@@ -21,6 +21,9 @@ class ListMachinesUseCase(Protocol):
     def find(self, filter: Machine = None, use_cache=False) -> dict[str, Machine]:
         ...
 
+    def ips(self, filter: Machine = None) -> list[str]:
+        ...
+
     def snapshot(self, ip: str = None) -> list[dict]:
         ...
 
@@ -51,6 +54,10 @@ class ListMachinesUseCaseImpl(ListMachinesUseCase):
             machine.info = machine_infos[machine.ip]
 
         return {x.ip: x for x in machines}
+
+    def ips(self, filter: Machine = None) -> list[str]:
+        """Machine addresses only. Health checks use this when they do not need a live probe."""
+        return [machine.ip for machine in self.machine_repo.list(filter) if healthchecks_enabled(machine)]
 
     def snapshot(self, ip: str = None) -> list[dict]:
         machines = list(self.machine_repo.list(Machine(ip=ip) if ip else None))

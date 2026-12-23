@@ -10,7 +10,8 @@ function readSelected(): string[] {
         const values = parsed
             .map((value) => String(value).trim().toLowerCase())
             .filter(Boolean)
-        return [...new Set(values)]
+        const unique = [...new Set(values)]
+        return unique.length ? unique : ['prod']
     } catch {
         return ['prod']
     }
@@ -28,6 +29,8 @@ function persist() {
     }
 }
 
+if (import.meta.client) persist()
+
 function remember(values: unknown) {
     const next = new Set(known.value)
     const list = Array.isArray(values) ? values : []
@@ -43,17 +46,22 @@ function toggle(env: string) {
     const key = env.trim().toLowerCase()
     if (!key) return
     const next = new Set(selected.value)
-    if (next.has(key)) next.delete(key)
-    else next.add(key)
+    if (next.has(key)) {
+        if (next.size === 1) return
+        next.delete(key)
+    } else {
+        next.add(key)
+    }
     selected.value = [...next]
     persist()
 }
 
 /** A card with no environment stays with production, which is the default view. */
 export function allowsEnvironment(env: string | undefined | null): boolean {
+    const chosen = selected.value.length ? selected.value : ['prod']
     const key = (env || '').trim().toLowerCase()
-    if (!key) return selected.value.includes('prod')
-    return selected.value.includes(key)
+    if (!key) return chosen.includes('prod')
+    return chosen.includes(key)
 }
 
 /** `allgreen__name_fsclientru__env_dev__...` → `dev`. */

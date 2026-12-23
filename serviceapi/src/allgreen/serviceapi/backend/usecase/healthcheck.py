@@ -579,8 +579,7 @@ class HealthcheckUseCase:
                         problems[service]["problems"] = url_problems
 
             affected_urls = {_prepare_url(a, deploy.machine.ip) for a in _normalize_urls(affected_urls)}
-            affected_machines = list(
-                self.list_machines_uc.find(use_cache=True, filter=Machine(category=deploy.machine.category)).keys())
+            affected_machines = self.list_machines_uc.ips(filter=Machine(category=deploy.machine.category))
             affected_urls = [a for a in affected_urls if _parse_host(a) in affected_machines]
 
             for url in affected_urls:
@@ -642,9 +641,6 @@ class HealthcheckUseCase:
                     "passed": True,
                     "output": str(get_problem_desc(data)),
                 })
-        except BaseException:
-            results.append({
-                "checker": f"{check_name}_warning",
-                "passed": True,
-                "output": "warning:" + f"could not collect issues for '{check_name}': {traceback.format_exc()}",
-            })
+        except Exception:
+            logger = self.logger_service.get_file_logger("healthcheck")
+            logger.exception("could not collect issues for %s on %s", check_name, deploy.systemd_name)
