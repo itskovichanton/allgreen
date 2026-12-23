@@ -6,6 +6,7 @@ import pytest
 import requests
 
 from tests.conftest import SERVICE, USERNAME
+from tests.local import delete_test_machine, free_local_ips, machine_body, new_test_machine_name
 
 pytestmark = pytest.mark.integration
 
@@ -95,31 +96,20 @@ def test_create_and_delete_a_user(api, cleanup):
 
 
 def test_create_and_delete_a_machine(api, cleanup):
-    suffix = uuid.uuid4().hex[:4]
-    ip = f"10.255.{int(suffix[:2], 16) % 200 + 1}.{int(suffix[2:], 16) % 200 + 1}"
-    name = f"allgreen-test-{suffix}"
+    free = free_local_ips(api.admin("POST", "/machine/search"), 1)
+    if not free:
+        pytest.skip("Every address of this Mac is already in the catalog")
+    ip = free[0]
+    name = new_test_machine_name()
     created = {"ip": None}
+    cleanup.add(lambda: delete_test_machine(api, created["ip"]))
 
-    def remove():
-        if not created["ip"]:
-            return
-        rows = api.admin("POST", "/machine/search")
-        if any(row["ip"] == created["ip"] and str(row.get("name", "")).startswith("allgreen-test-") for row in rows):
-            api.admin("POST", "/machine/delete", json={"ip": created["ip"]})
-
-    cleanup.add(remove)
-    saved = api.admin("POST", "/machine/save", json={
-        "ip": ip,
-        "name": name,
-        "description": "release test machine",
-        "env": "test",
-        "category": "kg",
-        "agent_port": "4001",
-    })
+    saved = api.admin("POST", "/machine/save", json=machine_body(ip, name))
     created["ip"] = saved["ip"]
+    assert saved["healthcheck_enabled"] is False, "a test machine must never be probed"
     rows = api.admin("POST", "/machine/search")
     assert any(row["ip"] == ip and row["name"] == name for row in rows)
-    remove()
+    delete_test_machine(api, ip)
     created["ip"] = None
     rows = api.admin("POST", "/machine/search")
     assert all(row["ip"] != ip for row in rows)

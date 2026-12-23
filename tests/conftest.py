@@ -137,7 +137,8 @@ class Api:
     def service(self, method: str, path: str, **kwargs):
         headers = dict(kwargs.pop("headers", {}))
         headers["Authorization"] = f"Bearer {self.jwt}"
-        response = self.http.request(method, f"{SERVICE}{path}", headers=headers, timeout=30, **kwargs)
+        timeout = kwargs.pop("timeout", 60 if path.startswith("/checklistapp/") else 30)
+        response = self.http.request(method, f"{SERVICE}{path}", headers=headers, timeout=timeout, **kwargs)
         data = response.json()
         error = data.get("error") if isinstance(data, dict) else None
         if response.status_code >= 400 or error:
@@ -184,6 +185,31 @@ def cleanup():
         yield guard
     finally:
         guard.run()
+
+
+@pytest.fixture(scope="session")
+def local_only(api):
+    """Live suites run only against this Mac: the local agent answers, and no remote machine is probed."""
+    from tests.local import (
+        AGENT_PORT, LOCAL_AGENT_IP, agent_answers, assert_catalog_is_local, leftover_test_machines,
+    )
+
+    assert agent_answers(), f"The local agent does not answer on {LOCAL_AGENT_IP}:{AGENT_PORT}"
+    assert_catalog_is_local(api.admin("POST", "/machine/search"))
+    yield
+    api.adopt(open_session(USERNAME, _pin_from_database(USERNAME)))
+    rows = api.admin("POST", "/machine/search")
+    leftovers = leftover_test_machines(rows)
+    for ip in leftovers:
+        api.admin("POST", "/machine/delete", json={"ip": ip})
+    assert_catalog_is_local(api.admin("POST", "/machine/search"))
+    assert not leftovers, f"Tests left machines in the catalog: {', '.join(leftovers)}"
+
+
+@pytest.fixture(autouse=True)
+def _live_suites_stay_local(request):
+    if request.node.get_closest_marker("integration") or request.node.get_closest_marker("ui"):
+        request.getfixturevalue("local_only")
 
 
 def pytest_configure(config):

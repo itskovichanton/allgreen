@@ -11,7 +11,8 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
 
 from tests.conftest import USERNAME, WEB, _pin_from_database, grant_console_login, open_session, psql
-from tests.ui.conftest import sign_in, wait
+from tests.local import delete_test_machine, free_local_ips, machine_body, new_test_machine_name
+from tests.ui.conftest import click_when_stable, sign_in, wait
 
 pytestmark = pytest.mark.ui
 
@@ -131,7 +132,7 @@ def test_health_search_errors_only_and_the_two_dialogs(signed_in):
     wait(driver).until(EC.presence_of_element_located((
         By.XPATH, "//h3[contains(@class,'item-title') and contains(., 'EXAMPLE')]"
     )))
-    search = driver.find_element(By.CSS_SELECTOR, "input[placeholder='Search...']")
+    search = driver.find_element(By.CSS_SELECTOR, "input[placeholder='Search services...']")
     search.send_keys("zzzz-no-such-plaque")
     wait(driver).until(lambda d: not d.find_elements(By.CSS_SELECTOR, "h3.item-title"))
     driver.execute_script(
@@ -148,10 +149,12 @@ def test_health_search_errors_only_and_the_two_dialogs(signed_in):
     wait(driver).until(lambda d: errors_box(d).is_selected())
     driver.find_element(By.XPATH, "//span[normalize-space()='Problems only']").click()
     wait(driver).until(lambda d: not errors_box(d).is_selected())
-    service = wait(driver).until(EC.element_to_be_clickable((
-        By.XPATH, "//h3[contains(@class,'item-title') and contains(., 'EXAMPLE')]"
-    )))
-    service.click()
+    wait(driver).until(EC.element_to_be_clickable((
+        By.XPATH, "//button[contains(@class,'service')][.//span[contains(@class,'service-name') and normalize-space()='example']]",
+    ))).click()
+    click_when_stable(driver, (
+        By.XPATH, "//h3[contains(@class,'item-title') and contains(., 'EXAMPLE')]",
+    ))
     wait(driver).until(EC.visibility_of_element_located((By.CSS_SELECTOR, ".limits-modal")))
     driver.find_element(By.CSS_SELECTOR, ".limits-close").click()
     wait(driver).until(EC.invisibility_of_element_located((By.CSS_SELECTOR, ".limits-modal")))
@@ -168,27 +171,23 @@ def test_health_search_errors_only_and_the_two_dialogs(signed_in):
 
 def test_cancel_on_the_machine_form_and_on_delete(signed_in):
     driver, client = signed_in
-    suffix = uuid.uuid4().hex[:4]
-    ip = f"10.255.{int(suffix[:2], 16) % 200 + 1}.{int(suffix[2:], 16) % 200 + 1}"
-    name = f"allgreen-test-{suffix}"
+    free = free_local_ips(client.admin("POST", "/machine/search"), 2)
+    if len(free) < 2:
+        pytest.skip("Two unused addresses of this Mac are needed")
+    ip, other = free
+    name = new_test_machine_name()
     username = f"agtest{uuid.uuid4().hex[:8]}"
-    client.admin("POST", "/machine/save", json={
-        "ip": ip,
-        "name": name,
-        "description": "release test machine",
-        "env": "test",
-        "category": "kg",
-        "agent_port": "4001",
-    })
-    user = client.admin("POST", "/user/create", json={
-        "username": username,
-        "name": "Release test",
-        "email": f"{username}@example.com",
-        "telegram_username": username,
-        "role": "user",
-        "permissions": [],
-    })
+    created = {}
     try:
+        client.admin("POST", "/machine/save", json=machine_body(ip, name))
+        created.update(client.admin("POST", "/user/create", json={
+            "username": username,
+            "name": "Release test",
+            "email": f"{username}@example.com",
+            "telegram_username": username,
+            "role": "user",
+            "permissions": [],
+        }))
         driver.get(f"{WEB}/machines/{ip}")
         wait(driver).until(EC.element_to_be_clickable((By.XPATH, "//button[contains(., 'edit')]"))).click()
         name_input = wait(driver).until(EC.presence_of_element_located((By.CSS_SELECTOR, ".edit-form input")))
@@ -198,8 +197,9 @@ def test_cancel_on_the_machine_form_and_on_delete(signed_in):
         )
         address = driver.find_elements(By.CSS_SELECTOR, ".edit-form input")[1]
         driver.execute_script(
-            "arguments[0].value = '10.254.1.1'; arguments[0].dispatchEvent(new Event('input', {bubbles:true}));",
+            "arguments[0].value = arguments[1]; arguments[0].dispatchEvent(new Event('input', {bubbles:true}));",
             address,
+            other,
         )
         wait(driver).until(EC.element_to_be_clickable((By.CSS_SELECTOR, "button.tool-btn--save"))).click()
         wait(driver).until(lambda d: "Change the address?" in _body(d))
@@ -210,6 +210,7 @@ def test_cancel_on_the_machine_form_and_on_delete(signed_in):
         wait(driver).until(lambda d: name in _body(d))
         rows = client.admin("POST", "/machine/search")
         assert any(row["ip"] == ip and row["name"] == name for row in rows)
+        assert all(row["ip"] != other for row in rows), "a cancelled address change must not move the row"
 
         driver.get(f"{WEB}/settings?tab=users")
         wait(driver).until(EC.element_to_be_clickable((By.XPATH, f"//button[contains(@class,'user-row')][contains(., '{username}')]"))).click()
@@ -219,26 +220,24 @@ def test_cancel_on_the_machine_form_and_on_delete(signed_in):
         found = client.admin("POST", "/user/search")
         assert any(row["username"] == username for row in found)
     finally:
-        try:
-            client.admin("POST", "/machine/delete", json={"ip": ip})
-        except AssertionError as error:
-            if "exist" not in str(error).lower() and "not found" not in str(error).lower():
-                raise
-        try:
-            client.admin("POST", "/user/delete", json={"id": user["id"]})
-        except AssertionError as error:
-            if "exist" not in str(error).lower() and "существ" not in str(error).lower():
-                raise
+        delete_test_machine(client, ip)
+        delete_test_machine(client, other)
+        if created.get("id"):
+            try:
+                client.admin("POST", "/user/delete", json={"id": created["id"]})
+            except AssertionError as error:
+                if "exist" not in str(error).lower() and "существ" not in str(error).lower():
+                    raise
 
 
 def test_second_visit_to_machines_uses_the_cached_list(signed_in):
     driver, _client = signed_in
     driver.get(f"{WEB}/machines")
-    wait(driver).until(lambda d: "Loading machines" not in _body(d))
+    wait(driver).until(lambda d: "Loading machines" not in _body(d) and "local-agent" in _body(d))
     cached = driver.execute_script("return sessionStorage.getItem('allgreen-machines-list')")
     assert cached
     driver.get(f"{WEB}/service-info")
     wait(driver).until(lambda d: "service" in _body(d).lower() or "Services" in _body(d))
     driver.get(f"{WEB}/machines")
-    wait(driver, 3).until(lambda d: "Loading machines" not in _body(d))
+    wait(driver, 3).until(lambda d: "local-agent" in _body(d))
     assert driver.execute_script("return sessionStorage.getItem('allgreen-machines-list')")

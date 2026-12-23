@@ -10,10 +10,9 @@ import pytest
 import requests
 
 from tests.conftest import USERNAME, _pin_from_database, grant_console_login, open_session, psql
+from tests.local import EXAMPLE_URL as EXAMPLE, delete_test_machine, free_local_ips, machine_body, new_test_machine_name
 
 pytestmark = pytest.mark.integration
-
-EXAMPLE = "http://127.0.0.1:8090"
 
 
 def _reader(api):
@@ -42,6 +41,10 @@ def _drop_reader(api, user_id):
 
 
 def test_reader_cannot_change_machines_or_health_limits(api):
+    free = free_local_ips(api.admin("POST", "/machine/search"), 1)
+    if not free:
+        pytest.skip("Every address of this Mac is already in the catalog")
+    denied_ip = free[0]
     created, username, pin = _reader(api)
     previous = api.admin("GET", "/settings/service/example")
     reader = open_session(username, pin)
@@ -50,14 +53,7 @@ def test_reader_cannot_change_machines_or_health_limits(api):
         assert me.get("username") == username
         assert "user_cu" not in (me.get("permissions") or [])
         with pytest.raises(AssertionError, match="permission"):
-            reader.admin("POST", "/machine/save", json={
-                "ip": "10.255.250.250",
-                "name": "allgreen-test-denied",
-                "description": "",
-                "env": "test",
-                "category": "kg",
-                "agent_port": "4001",
-            })
+            reader.admin("POST", "/machine/save", json=machine_body(denied_ip, "allgreen-test-denied"))
         with pytest.raises(AssertionError, match="permission"):
             reader.admin("POST", "/settings/service/example", json={
                 "server_response_max_time_sec": 30,
@@ -69,51 +65,36 @@ def test_reader_cannot_change_machines_or_health_limits(api):
             if previous.get("overrides"):
                 body = {key: previous["limits"][key] for key in previous["overrides"]}
                 api.admin("POST", "/settings/service/example", json=body)
-        rows = api.admin("POST", "/machine/search")
-        for row in rows:
-            if row.get("ip") == "10.255.250.250" and str(row.get("name", "")).startswith("allgreen-test-"):
-                api.admin("POST", "/machine/delete", json={"ip": row["ip"]})
+        delete_test_machine(api, denied_ip)
         _drop_reader(api, created["id"])
 
 
 def test_machine_address_change_is_reverted(api, cleanup):
-    suffix = uuid.uuid4().hex[:4]
-    ip = f"10.255.{int(suffix[:2], 16) % 200 + 1}.{int(suffix[2:], 16) % 200 + 1}"
-    moved = f"10.254.{int(suffix[:2], 16) % 200 + 1}.{int(suffix[2:], 16) % 200 + 1}"
-    name = f"allgreen-test-{suffix}"
+    free = free_local_ips(api.admin("POST", "/machine/search"), 2)
+    if len(free) < 2:
+        pytest.skip("Two unused addresses of this Mac are needed")
+    ip, moved = free
+    name = new_test_machine_name()
     current = {"ip": None}
+    cleanup.add(lambda: delete_test_machine(api, moved))
+    cleanup.add(lambda: delete_test_machine(api, ip))
 
-    def remove():
-        if not current["ip"]:
-            return
-        rows = api.admin("POST", "/machine/search")
-        if any(row["ip"] == current["ip"] and str(row.get("name", "")).startswith("allgreen-test-") for row in rows):
-            api.admin("POST", "/machine/delete", json={"ip": current["ip"]})
-
-    cleanup.add(remove)
-    saved = api.admin("POST", "/machine/save", json={
-        "ip": ip,
-        "name": name,
-        "description": "release test machine",
-        "env": "test",
-        "category": "kg",
-        "agent_port": "4001",
-    })
+    saved = api.admin("POST", "/machine/save", json=machine_body(ip, name))
     current["ip"] = saved["ip"]
-    moved_row = api.admin("POST", "/machine/save", json={
-        "original_ip": ip,
-        "ip": moved,
-        "name": name,
-        "description": "release test machine",
-        "env": "test",
-        "category": "kg",
-        "agent_port": "4001",
-    })
+    moved_row = api.admin("POST", "/machine/save", json=machine_body(moved, name, original_ip=ip))
     current["ip"] = moved_row["ip"]
+    assert moved_row["healthcheck_enabled"] is False, "the moved row must stay unprobed"
     rows = api.admin("POST", "/machine/search")
     assert all(row["ip"] != ip for row in rows)
     assert any(row["ip"] == moved and row["name"] == name for row in rows)
-    remove()
+
+    back = api.admin("POST", "/machine/save", json=machine_body(ip, name, original_ip=moved))
+    current["ip"] = back["ip"]
+    rows = api.admin("POST", "/machine/search")
+    assert all(row["ip"] != moved for row in rows)
+    assert any(row["ip"] == ip and row["name"] == name for row in rows)
+
+    delete_test_machine(api, current["ip"])
     current["ip"] = None
     rows = api.admin("POST", "/machine/search")
     assert all(row["ip"] not in {ip, moved} for row in rows)

@@ -81,6 +81,8 @@ class SentryProcessorUseCase:
             hc.sentry_project_id = previous.sentry_project_id
             hc.sentry_key = previous.sentry_key
             return
+        if not (self.cfg.host or "").strip():
+            return
 
         project_id, sentry_key = self._ensure_glitchtip_project(service_name)
         hc.sentry_project_id = project_id

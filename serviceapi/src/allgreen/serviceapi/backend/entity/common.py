@@ -193,16 +193,20 @@ class Deploy:
         # 'allgreen__name_reports__env_dev__author_aitskovich__version_master.service'
         if not self.systemd_name:
             self.systemd_name = self.name
-        if self.name:
+        source = ""
+        for candidate in (self.name, self.systemd_name):
+            text = candidate or ""
+            if text.startswith("allgreen__") and text.endswith(".service"):
+                source = text
+                break
+        if source:
             # "allgreen__" is 10 characters. The unit always ends with ".service".
-            n = self.name[10:len(self.name) - 8]
-            n = n.split("__")
-            for kv in n:
-                try:
-                    k, v = kv.split("_")
-                    setattr(self, k, v)
-                except:
-                    ...
+            for kv in source[10:len(source) - 8].split("__"):
+                if "_" not in kv:
+                    continue
+                key, value = kv.split("_", 1)
+                if key and value:
+                    setattr(self, key, value)
 
     def get_name(self):
         return f"{self.name}-{self.env}"

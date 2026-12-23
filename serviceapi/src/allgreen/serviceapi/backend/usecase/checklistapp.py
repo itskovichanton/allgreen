@@ -403,8 +403,31 @@ def _machine_envs(machines) -> list[str]:
     return sorted({
         (getattr(machine, "env", None) or "").strip().lower()
         for machine in machines or []
-        if (getattr(machine, "env", None) or "").strip()
+        if healthchecks_enabled(machine) and (getattr(machine, "env", None) or "").strip()
     })
+
+
+def _checklist_matches_items(card: dict, items) -> bool:
+    """A checklist stays on the board when a visible health card still names that service."""
+    if not isinstance(card, dict):
+        return False
+    unit = str(card.get("service_name") or "").strip()
+    service = str(card.get("service") or "").strip().lower()
+    for item in items or []:
+        item_unit = (getattr(item, "unit", None) or "").strip()
+        item_service = (getattr(item, "service", None) or "").strip().lower()
+        if unit and item_unit and item_unit == unit:
+            return True
+        if service and item_service and item_service == service:
+            return True
+        if unit and "__name_" in unit:
+            try:
+                parsed = unit.split("__name_")[1].split("__")[0].strip().lower()
+            except IndexError:
+                parsed = ""
+            if parsed and item_service == parsed:
+                return True
+    return False
 
 
 @bean(paas_host="paas.url")
@@ -438,11 +461,14 @@ class CheckListAppBackendUseCase:
             items = [item for item in items if not _service_paused(item, paused)]
         if not self.healthcheck_settings.logger_idle_enabled():
             items = [item for item in items if not is_logger_idle_checker(getattr(item, "checker", "") or "")]
+        visible = items
         if errors_only:
             items = [item for item in items if item.hasError or item.hasWarning]
         checklists = self._with_late_tolerance(self._with_service_descriptions(self.checklist_history.current()))
         if paused:
             checklists = [card for card in checklists if not _checklist_paused(card, paused)]
+        if ignored:
+            checklists = [card for card in checklists if _checklist_matches_items(card, visible)]
         self._tell_checklist_problems(checklists)
         return {
             "items": items,
@@ -625,6 +651,15 @@ class CheckListAppBackendUseCase:
         One message per step and status. The same status is not sent again. A status
         that returns to waiting or success can be sent the next time it leaves those two.
         """
+        snapshot = list(groups or [])
+        threading.Thread(
+            target=self._tell_checklist_problems_now,
+            args=(snapshot,),
+            daemon=True,
+            name="checklist-duty",
+        ).start()
+
+    def _tell_checklist_problems_now(self, groups: list[dict]):
         lock = getattr(self, "_checklist_lock", None)
         if lock is None:
             lock = self._checklist_lock = threading.Lock()
@@ -721,6 +756,33 @@ class CheckListAppBackendUseCase:
     def _on_deploy_healthcheck_completed(self, healthcheck_result: HealthcheckResult, deploy: Deploy):
         self._publish_deploy_card(deploy, healthcheck_result)
         self._drop_stale_logger_cards(deploy, healthcheck_result)
+        self._drop_stale_warning_cards(deploy, healthcheck_result)
+
+    def _drop_stale_warning_cards(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
+        """A warning card uses its own checker name, so a later healthy check must remove it."""
+        live = set()
+        try:
+            live = {
+                str(row.get("checker") or "").strip()
+                for row in (healthcheck_result.get_warnings() or [])
+                if isinstance(row, dict)
+            }
+        except Exception:
+            live = set()
+        unit = (deploy.systemd_name or "").strip()
+        service = (deploy.name or "").strip().lower()
+        for key, item in list(self._items.items()):
+            checker = (getattr(item, "checker", "") or "").strip()
+            if not checker.endswith("_warning") or checker in live:
+                continue
+            item_unit = (getattr(item, "unit", "") or "").strip()
+            if unit and item_unit and item_unit != unit:
+                continue
+            if not item_unit:
+                item_service = (getattr(item, "service", "") or "").strip().lower()
+                if item_service != service:
+                    continue
+            self._drop_item(key)
 
     def _drop_stale_logger_cards(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
         """Remove logger cards that this check no longer reports, including the old combined card."""

@@ -32,14 +32,17 @@ function persist() {
 if (import.meta.client) persist()
 
 function remember(values: unknown) {
-    const next = new Set(known.value)
-    const list = Array.isArray(values) ? values : []
-    for (const value of list) {
+    if (!Array.isArray(values)) return
+    const next = new Set<string>()
+    for (const value of values) {
         const text = String(value ?? '').trim().toLowerCase()
         if (text) next.add(text)
     }
     if (!next.size) next.add('prod')
     known.value = [...next].sort()
+    const kept = selected.value.filter((env) => next.has(env))
+    selected.value = kept.length ? kept : (next.has('prod') ? ['prod'] : [known.value[0]])
+    persist()
 }
 
 function toggle(env: string) {
@@ -66,7 +69,7 @@ export function allowsEnvironment(env: string | undefined | null): boolean {
 
 /** `allgreen__name_fsclientru__env_dev__...` → `dev`. */
 export function envFromUnit(name: string | undefined | null): string {
-    const match = String(name || '').match(/__env_([^_]+)/i)
+    const match = String(name || '').match(/__env_(.+?)__/i)
     return match ? match[1].toLowerCase() : ''
 }
 

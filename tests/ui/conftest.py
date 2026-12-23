@@ -4,6 +4,7 @@ import os
 
 import pytest
 from selenium import webdriver
+from selenium.common.exceptions import StaleElementReferenceException
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
@@ -14,6 +15,23 @@ from tests.conftest import WEB, Api, _claims, _pin_from_database
 
 def wait(driver, seconds: int = 20):
     return WebDriverWait(driver, seconds)
+
+
+def click_when_stable(driver, locator, seconds: int = 20):
+    """The health board redraws cards, so a found element can go stale before the click."""
+    deadline_wait = wait(driver, seconds)
+
+    def _click(current):
+        try:
+            element = current.find_element(*locator)
+            if not element.is_displayed() or not element.is_enabled():
+                return False
+            element.click()
+            return True
+        except StaleElementReferenceException:
+            return False
+
+    deadline_wait.until(_click)
 
 
 def sign_in(driver, pin: str, username: str = "admin"):
@@ -42,7 +60,22 @@ def _chrome():
     driver = webdriver.Chrome(options=options)
     driver.execute_cdp_cmd(
         "Page.addScriptToEvaluateOnNewDocument",
-        {"source": "window.confirm = () => true;"},
+        {"source": """
+            window.confirm = () => true;
+            const hideDevtools = () => {
+                document.querySelectorAll('nuxt-devtools-frame, #nuxt-devtools-container, #nuxt-devtools-anchor')
+                    .forEach((el) => {
+                        el.style.setProperty('display', 'none', 'important');
+                        el.style.setProperty('pointer-events', 'none', 'important');
+                    });
+            };
+            const start = () => {
+                hideDevtools();
+                new MutationObserver(hideDevtools).observe(document.documentElement, { childList: true, subtree: true });
+            };
+            if (document.documentElement) start();
+            else document.addEventListener('readystatechange', start);
+        """},
     )
     return driver
 
