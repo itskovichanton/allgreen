@@ -1,4 +1,4 @@
-"""Daily report as one self-contained HTML file: inline CSS and SVG, no network. Same content as the PDF."""
+"""Daily report as one self-contained HTML file: inline CSS, SVG and script, no network. Same content as the PDF."""
 
 from html import escape
 
@@ -42,6 +42,12 @@ from src.allgreen.adminapi.backend.usecase.daily_report_pdf import (
 
 TITLE = "Allgreen daily report"
 
+_CHEVRON = (
+    '<svg class="chevron" viewBox="0 0 16 16" aria-hidden="true">'
+    '<path d="M6 3.5 L11 8 L6 12.5" fill="none" stroke="currentColor" stroke-width="1.6" '
+    'stroke-linecap="round" stroke-linejoin="round"/></svg>'
+)
+
 _CSS = """
 * { box-sizing: border-box; }
 body { margin: 0; background: %(wash)s; color: %(ink)s;
@@ -53,27 +59,45 @@ body { margin: 0; background: %(wash)s; color: %(ink)s;
 .header .subtitle { margin: 4px 0 0; color: %(pale)s; font-size: 13px; }
 .header .gears { position: absolute; right: 24px; top: 8px; }
 main { max-width: 1040px; margin: 0 auto; padding: 22px 28px 120px; }
-h2 { margin: 26px 0 0; color: %(dark)s; font-size: 20px; }
-h3 { margin: 22px 0 8px; font-size: 15px; }
-h4 { margin: 12px 0 6px; color: %(dark)s; font-size: 12.5px; }
-.window { margin: 0; }
+h2, h3, h4 { margin: 0; }
+h2 { color: %(dark)s; font-size: 20px; }
+h3 { font-size: 15px; }
+h4 { color: %(dark)s; font-size: 12.5px; }
+.window { margin: 0 0 12px; }
+.toolbar { display: flex; gap: 8px; justify-content: flex-end; margin: 0 0 8px; }
+button.ctl { background: %(white)s; color: %(dark)s; border: 1px solid %(line)s; border-radius: 6px;
+  padding: 6px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+button.ctl:hover { background: %(pale)s; }
+details.block, details.health, details.sub { margin: 14px 0 0; }
+details.block { border-top: 1px solid %(soft)s; padding-top: 8px; }
+details > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; }
+details > summary::-webkit-details-marker { display: none; }
+details > summary h2, details > summary h3, details > summary h4 { flex: 1; }
+.chevron { flex: none; width: 16px; height: 16px; color: %(soft)s; transition: transform .15s; }
+details[open] > summary .chevron { transform: rotate(90deg); }
+.fold { padding: 10px 0 4px; }
 .rule { border: 0; border-top: 1px solid %(soft)s; margin: 6px 0 14px; }
-.rule.thin { border-top-color: %(line)s; margin: 18px 0 0; }
 .totals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
 .card { border: 1px solid %(line)s; border-top-width: 3px; border-radius: 8px; padding: 12px 8px; text-align: center; }
 .card .value { font-size: 28px; font-weight: 700; line-height: 1.15; }
 .card .label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
 .note { color: %(muted)s; font-size: 12.5px; margin: 6px 0 0; }
-table { width: 100%%; border-collapse: collapse; background: %(white)s; font-size: 12.5px; }
+.scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 8px 0 0;
+  border: 1px solid %(line)s; border-radius: 8px; background: %(white)s; }
+table { width: max-content; min-width: 100%%; border-collapse: collapse; background: %(white)s; font-size: 12.5px; }
 th { background: %(green)s; color: #fff; text-align: left; font-weight: 700; padding: 6px 8px;
-  border-bottom: 1px solid %(dark)s; }
-td { padding: 6px 8px; vertical-align: top; border-bottom: 1px solid %(line)s; word-break: break-word; }
+  border-bottom: 1px solid %(dark)s; white-space: nowrap; }
+td { padding: 6px 8px; vertical-align: top; border-bottom: 1px solid %(line)s; }
 tbody tr:nth-child(odd) td { background: %(pale)s; }
-td.num { width: 64px; }
+td.num, th.num { width: 64px; white-space: nowrap; }
+td.when, td.who { white-space: nowrap; }
+td.step { min-width: 160px; }
 .zero { color: #b0b6b2; }
 .small { display: block; color: %(muted)s; font-size: 11px; }
-.text { white-space: pre-wrap; }
-.mono { font: 12px/1.45 "DejaVu Sans Mono", Menlo, Consolas, monospace; white-space: pre-wrap; }
+.text { white-space: pre-wrap; overflow-wrap: break-word; }
+.mono { font: 12px/1.45 "DejaVu Sans Mono", Menlo, Consolas, monospace; white-space: pre-wrap;
+  overflow-wrap: break-word; }
+.clip { max-height: 9.5rem; overflow: auto; min-width: 220px; max-width: 420px; white-space: pre-wrap; }
 .pill { display: inline-block; color: #fff; border-radius: 999px; padding: 1px 8px; font-size: 10.5px;
   font-weight: 700; text-transform: uppercase; white-space: nowrap; }
 .durations { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; margin: 2px 0 6px; }
@@ -83,20 +107,52 @@ td.num { width: 64px; }
 .axis span { position: absolute; transform: translateX(-50%%); }
 .axis span.first { transform: none; }
 .axis span.last { transform: translateX(-100%%); }
-.details { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 8px; }
-.details dt { font-weight: 700; }
-.details dd { margin: 0; }
-.health { break-inside: avoid; }
+.cards { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.problem { background: %(white)s; border: 1px solid %(line)s; border-left: 4px solid; border-radius: 8px; }
+.problem .head { display: flex; gap: 10px; align-items: flex-start; width: 100%%; padding: 10px 12px;
+  background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.problem .head:focus-visible, details > summary:focus-visible { outline: 2px solid %(green)s; outline-offset: -2px; }
+.problem .name { flex: 1; font-weight: 700; overflow-wrap: break-word; }
+.problem .time { flex: none; text-align: right; color: %(muted)s; font-size: 12px; }
+.problem .time b { color: %(ink)s; }
+.problem.open .chevron { transform: rotate(90deg); }
+.problem .message, .problem .body { margin: 0; padding: 0 12px 10px 38px; }
+.problem .message { max-height: 14rem; overflow: auto; white-space: pre-wrap; overflow-wrap: break-word;
+  font: 12.5px/1.45 "DejaVu Sans Mono", Menlo, Consolas, monospace; color: %(ink)s; }
+.problem.open .message { white-space: pre; overflow-wrap: normal; }
+.problem:not(.open) .message { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; max-height: none; color: %(muted)s; }
+.problem .body { display: none; }
+.problem.open .body { display: block; }
+.problem .body dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; font-size: 12.5px; }
+.problem .body dt { font-weight: 700; }
+.problem .body dd { margin: 0; white-space: pre-wrap; overflow-wrap: break-word; }
+.health .fold { padding-top: 8px; }
 .generated { margin-top: 18px; color: %(muted)s; font-size: 12px; }
 .footer { position: fixed; left: 0; right: 0; bottom: 0; height: 46px; pointer-events: none; }
 .footer svg { position: absolute; inset: 0; width: 100%%; height: 100%%; }
 .footer span { position: absolute; left: 28px; bottom: 8px; color: #fff; font-size: 11px; }
-@media (max-width: 640px) { .totals { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 720px) {
+  .header { padding: 14px 16px 12px 64px; min-height: 68px; }
+  .header .leaf { left: 16px; top: 14px; }
+  .header .gears { display: none; }
+  .header h1 { font-size: 18px; }
+  main { padding: 16px 12px 100px; }
+  .totals { grid-template-columns: repeat(2, 1fr); }
+  .problem .head { flex-wrap: wrap; }
+  .problem .time { width: 100%%; text-align: left; padding-left: 26px; }
+  .clip { min-width: 180px; max-width: 280px; }
+}
 @media print {
   body { background: %(white)s; }
   .header, th, .pill, .card, .bar span, tbody tr:nth-child(odd) td {
     -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   main { max-width: none; padding-bottom: 24px; }
+  .toolbar, .chevron { display: none; }
+  details > *:not(summary) { display: block !important; }
+  .problem .message { display: block !important; -webkit-line-clamp: unset !important; color: %(ink)s !important; }
+  .problem .body { display: block !important; }
+  .clip, .problem .message, .scroll { max-height: none; overflow: visible; }
   thead { display: table-header-group; }
   tr { break-inside: avoid; }
   .footer { position: static; }
@@ -105,6 +161,30 @@ td.num { width: 64px; }
     "wash": GREEN_WASH, "ink": INK, "green": GREEN, "dark": GREEN_DARK, "pale": GREEN_PALE, "soft": GREEN_SOFT,
     "white": WHITE, "line": GREEN_LINE, "muted": MUTED, "unknown": HEALTH_COLORS["unknown"],
 }
+
+_SCRIPT = """
+(function () {
+  var folds = Array.prototype.slice.call(document.querySelectorAll('details.block, details.health, details.sub'));
+  var cards = Array.prototype.slice.call(document.querySelectorAll('.problem'));
+  function setCard(card, open) {
+    card.classList.toggle('open', open);
+    var head = card.querySelector('.head');
+    if (head) head.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  cards.forEach(function (card) {
+    var head = card.querySelector('.head');
+    if (head) head.addEventListener('click', function () { setCard(card, !card.classList.contains('open')); });
+  });
+  function setAll(open) {
+    folds.forEach(function (fold) { fold.open = open; });
+    cards.forEach(function (card) { setCard(card, open); });
+  }
+  var expand = document.getElementById('expand-all');
+  var collapse = document.getElementById('collapse-all');
+  if (expand) expand.addEventListener('click', function () { setAll(true); });
+  if (collapse) collapse.addEventListener('click', function () { setAll(false); });
+})();
+"""
 
 
 def _t(value) -> str:
@@ -163,8 +243,16 @@ def _pill(label: str, color: str) -> str:
     return f'<span class="pill" style="background:{color}">{escape(label)}</span>'
 
 
-def _section_title(text: str) -> str:
-    return f'<h2>{escape(text)}</h2><hr class="rule">'
+def _fold(css: str, heading: str, body: str, opened: bool = True) -> str:
+    opened_attr = " open" if opened else ""
+    return (
+        f'<details class="{css}"{opened_attr}><summary>{_CHEVRON}{heading}</summary>'
+        f'<div class="fold">{body}</div></details>'
+    )
+
+
+def _table(markup: str) -> str:
+    return f'<div class="scroll">{markup}</div>'
 
 
 def _checklists(report: dict, chosen: set) -> str:
@@ -175,10 +263,14 @@ def _checklists(report: dict, chosen: set) -> str:
         f'<div class="label">{escape(TONE_LABELS[tone])}</div></div>'
         for tone in TONES
     )
-    return (
-        f'<section id="checklists">{_section_title(section_heading("checklists", chosen))}'
+    body = (
         f'<div class="totals" aria-label="Checklist totals">{cards}</div>'
-        f'<p class="note">{sum(counts.values())} checklist steps in this window.</p></section>'
+        f'<p class="note">{sum(counts.values())} checklist steps in this window.</p>'
+    )
+    return (
+        f'<section id="checklists">'
+        + _fold("block", f'<h2>{escape(section_heading("checklists", chosen))}</h2>', body)
+        + "</section>"
     )
 
 
@@ -196,21 +288,25 @@ def _checklist_problems(report: dict, chosen: set) -> str:
     problems = report.get("problems") or []
     title = f'<h3>{escape(section_heading("checklist_problems", chosen))} ({len(problems)})</h3>'
     if not problems:
-        return f'<section id="checklist-problems">{title}<p>No checklist problems in this window.</p></section>'
-    rows = []
-    for problem in problems:
-        tone = problem.get("tone") if problem.get("tone") in TONE_COLORS else "waiting"
-        checklist = _t(problem.get("checklist"))
-        step = _t(problem.get("step")) + (f'<span class="small">{checklist}</span>' if checklist else "")
-        rows.append(
-            f"<tr><td>{_pill(TONE_LABELS[tone], TONE_COLORS[tone])}</td>"
-            f"<td>{_t(problem.get('service'))}</td><td>{step}</td><td>{_time_cell(problem)}</td>"
-            f'<td class="text">{_t(problem.get("result")) or "—"}</td></tr>'
+        body = "<p>No checklist problems in this window.</p>"
+    else:
+        rows = []
+        for problem in problems:
+            tone = problem.get("tone") if problem.get("tone") in TONE_COLORS else "waiting"
+            checklist = _t(problem.get("checklist"))
+            step = _t(problem.get("step")) + (f'<span class="small">{checklist}</span>' if checklist else "")
+            result = _t(problem.get("result")) or "—"
+            rows.append(
+                f"<tr><td>{_pill(TONE_LABELS[tone], TONE_COLORS[tone])}</td>"
+                f"<td class=\"who\">{_t(problem.get('service'))}</td><td class=\"step\">{step}</td>"
+                f"<td class=\"when\">{_time_cell(problem)}</td>"
+                f'<td class="text"><div class="clip">{result}</div></td></tr>'
+            )
+        body = _table(
+            "<table><thead><tr><th>Status</th><th>Service</th><th>Step</th>"
+            f'<th>Time (UTC)</th><th>Result</th></tr></thead><tbody>{"".join(rows)}</tbody></table>'
         )
-    return (
-        f'<section id="checklist-problems">{title}<table><thead><tr><th>Status</th><th>Service</th><th>Step</th>'
-        f'<th>Time (UTC)</th><th>Result</th></tr></thead><tbody>{"".join(rows)}</tbody></table></section>'
-    )
+    return f'<section id="checklist-problems">{_fold("sub", title, body)}</section>'
 
 
 def _count_cell(value: int, tone: str) -> str:
@@ -223,23 +319,25 @@ def _by_service(report: dict, chosen: set) -> str:
     services = report.get("services") or []
     title = f'<h3>{escape(section_heading("by_service", chosen))}</h3>'
     if not services:
-        return f'<section id="by-service">{title}<p>No checklist steps fell in this window.</p></section>'
-    rows = []
-    for item in services:
-        counts = item.get("counts") or {}
-        zone = _t(item.get("timezone"))
-        name = _t(item.get("service") or item.get("service_name")) + (
-            f'<span class="small">{zone}</span>' if zone else "")
-        rows.append(
-            f"<tr><td>{name}</td>"
-            + "".join(_count_cell(int(counts.get(tone) or 0), tone) for tone in TONES)
-            + f'<td class="num"><b>{int(item.get("total") or 0)}</b></td></tr>'
+        body = "<p>No checklist steps fell in this window.</p>"
+    else:
+        rows = []
+        for item in services:
+            counts = item.get("counts") or {}
+            zone = _t(item.get("timezone"))
+            name = _t(item.get("service") or item.get("service_name")) + (
+                f'<span class="small">{zone}</span>' if zone else "")
+            rows.append(
+                f"<tr><td class=\"who\">{name}</td>"
+                + "".join(_count_cell(int(counts.get(tone) or 0), tone) for tone in TONES)
+                + f'<td class="num"><b>{int(item.get("total") or 0)}</b></td></tr>'
+            )
+        head = "".join(f'<th class="num">{escape(TONE_LABELS[tone])}</th>' for tone in TONES)
+        body = _table(
+            f'<table><thead><tr><th>Service</th>{head}<th class="num">Total</th></tr></thead>'
+            f'<tbody>{"".join(rows)}</tbody></table>'
         )
-    head = "".join(f"<th>{escape(TONE_LABELS[tone])}</th>" for tone in TONES)
-    return (
-        f'<section id="by-service">{title}<table><thead><tr><th>Service</th>{head}<th>Total</th></tr></thead>'
-        f'<tbody>{"".join(rows)}</tbody></table></section>'
-    )
+    return f'<section id="by-service">{_fold("sub", title, body)}</section>'
 
 
 def _percent(value, start, end) -> float:
@@ -279,96 +377,117 @@ def _durations(row: dict) -> str:
     return f'<div class="durations">{"".join(parts)}</div>'
 
 
-def _span_cell(item: dict, running: bool = False) -> str:
+def _span_label(item: dict, running: bool = False) -> str:
     start = parse_iso(item.get("start"))
     end = parse_iso(item.get("end"))
     if start is None:
         return "—"
     until = "still running" if running else (f"to {fmt_short(end)}" if end is not None else "")
-    return f'{escape(fmt_short(start))}<span class="small">{escape(until)}</span>'
+    return f"{fmt_short(start)}" + (f" {until}" if until else "")
 
 
-def _health_problems(row: dict) -> str:
+def _health_problems(row: dict, prefix: str) -> str:
     problems = row.get("problems") or []
     title = f"<h4>Problems ({len(problems)})</h4>"
     if not problems:
-        return title + '<p class="note">No health problems in this window.</p>'
-    rows = []
-    for problem in problems:
-        status = problem.get("status") if problem.get("status") in STATUS_LABELS else "unknown"
-        rows.append(
-            f"<tr><td>{_pill(STATUS_LABELS[status], HEALTH_COLORS[status])}</td>"
-            f"<td>{_t(card_name(problem.get('name') or problem.get('card_key')))}</td>"
-            f"<td>{_span_cell(problem)}</td><td>{escape(fmt_duration(span_seconds(problem)))}</td>"
-            f'<td class="mono">{_t(problem.get("message")) or "—"}</td></tr>'
-        )
-    return (
-        title + "<table><thead><tr><th>Status</th><th>Check</th><th>Time (UTC)</th><th>Duration</th>"
-        f'<th>Message</th></tr></thead><tbody>{"".join(rows)}</tbody></table>'
-    )
+        body = '<p class="note">No health problems in this window.</p>'
+    else:
+        items = []
+        for index, problem in enumerate(problems):
+            status = problem.get("status") if problem.get("status") in STATUS_LABELS else "unknown"
+            color = HEALTH_COLORS[status]
+            name = _t(card_name(problem.get("name") or problem.get("card_key"))) or "Check"
+            message = _t(problem.get("message")) or "—"
+            body_id = f"{prefix}-problem-{index}"
+            items.append(
+                f'<li class="problem" style="border-left-color:{color}">'
+                f'<button type="button" class="head" aria-expanded="false" aria-controls="{body_id}">'
+                f"{_CHEVRON}{_pill(STATUS_LABELS[status], color)}"
+                f'<span class="name">{name}</span>'
+                f'<span class="time">{escape(_span_label(problem))}<br>'
+                f"<b>{escape(fmt_duration(span_seconds(problem)))}</b></span></button>"
+                f'<pre class="message" id="{body_id}">{message}</pre></li>'
+            )
+        body = f'<ul class="cards">{"".join(items)}</ul>'
+    return _fold("sub", title, body)
 
 
-def _actions(row: dict) -> str:
+def _actions(row: dict, prefix: str) -> str:
     actions = row.get("actions") or []
     title = f"<h4>Actions ({len(actions)})</h4>"
     if not actions:
-        return title + '<p class="note">No restarts, stops, or starts in this window.</p>'
-    rows = []
-    for action in actions:
-        kind = str(action.get("action") or "").strip().lower()
-        status = str(action.get("status") or "").strip().lower()
-        status_label = ACTION_STATUS_LABELS.get(status, status.capitalize() or "Unknown")
-        details = "".join(
-            f'<dt>{escape(label)}:</dt><dd class="{"mono" if label in ("Error", "Details") else "text"}">'
-            f"{escape(value)}</dd>"
-            for label, value in action_details(action)
-        )
-        rows.append(
-            f"<tr><td><b>{escape(ACTION_LABELS.get(kind, kind.capitalize() or 'Action'))}</b>"
-            f'<span class="small">{escape(fmt_duration(span_seconds(action)))}</span></td>'
-            f"<td>{_pill(status_label, ACTION_STATUS_COLORS.get(status, GREEN_SOFT))}</td>"
-            f"<td>{_t(card_name(action.get('name') or action.get('systemd_name'))) or '—'}</td>"
-            f"<td>{_span_cell(action, running=status == 'running')}</td>"
-            f"<td>{_t(action.get('actor')) or 'unknown'}</td>"
-            f'<td>{f"<dl class=details>{details}</dl>" if details else "—"}</td></tr>'
-        )
-    return (
-        title + "<table><thead><tr><th>Action</th><th>Status</th><th>Name</th><th>Time (UTC)</th><th>Actor</th>"
-        f'<th>Details</th></tr></thead><tbody>{"".join(rows)}</tbody></table>'
-    )
+        body = '<p class="note">No restarts, stops, or starts in this window.</p>'
+    else:
+        items = []
+        for index, action in enumerate(actions):
+            kind = str(action.get("action") or "").strip().lower()
+            status = str(action.get("status") or "").strip().lower()
+            status_label = ACTION_STATUS_LABELS.get(status, status.capitalize() or "Unknown")
+            color = ACTION_STATUS_COLORS.get(status, GREEN_SOFT)
+            details = "".join(
+                f'<dt>{escape(label)}</dt><dd class="{"mono" if label in ("Error", "Details") else "text"}">'
+                f"{escape(value)}</dd>"
+                for label, value in action_details(action)
+            )
+            body_id = f"{prefix}-action-{index}"
+            name = _t(card_name(action.get("name") or action.get("systemd_name"))) or "Action"
+            items.append(
+                f'<li class="problem action" style="border-left-color:{color}">'
+                f'<button type="button" class="head" aria-expanded="false" aria-controls="{body_id}">'
+                f"{_CHEVRON}{_pill(status_label, color)}"
+                f'<span class="name">{escape(ACTION_LABELS.get(kind, kind.capitalize() or "Action"))}'
+                f'<span class="small">{name}</span></span>'
+                f'<span class="time">{escape(_span_label(action, running=status == "running"))}<br>'
+                f"<b>{escape(fmt_duration(span_seconds(action)))}</b><br>"
+                f'{_t(action.get("actor")) or "unknown"}</span></button>'
+                f'<div class="body" id="{body_id}">'
+                f'{f"<dl>{details}</dl>" if details else "<p class=note>No details.</p>"}'
+                f"</div></li>"
+            )
+        body = f'<ul class="cards">{"".join(items)}</ul>'
+    return _fold("sub", title, body)
 
 
 def _health(report: dict, chosen: set) -> str:
     rows = health_rows(report)
     counts = health_counts(report)
-    title = _section_title(section_heading("health", chosen))
     start = parse_iso(report.get("window_start"))
     end = parse_iso(report.get("window_end"))
+    heading = f'<h2>{escape(section_heading("health", chosen))}</h2>'
     if not rows or start is None or end is None or end <= start:
-        return f'<section id="health">{title}<p>No health history in this window.</p></section>'
+        return (
+            '<section id="health">'
+            + _fold("block", heading, "<p>No health history in this window.</p>")
+            + "</section>"
+        )
     failed = f" ({counts['failed_actions']} failed)" if counts["failed_actions"] else ""
     parts = [
         f'<p class="note">Status journal and restarts, stops and starts for the same window. '
         f"{counts['problems']} health problems, {counts['actions']} actions{failed}.</p>"
     ]
     for index, row in enumerate(rows):
-        heading = health_heading(row)
-        parts.append(
-            ('<hr class="rule thin">' if index else "")
-            + f'<div class="health"><h3>{escape(heading)}</h3>{_durations(row)}'
-            + _status_bar(row.get("segments"), start, end, heading)
-            + _health_problems(row)
-            + ("" if row.get("kind") == "machines" else _actions(row))
-            + "</div>"
+        title = health_heading(row)
+        body = (
+            _durations(row)
+            + _status_bar(row.get("segments"), start, end, title)
+            + _health_problems(row, f"h{index}")
+            + ("" if row.get("kind") == "machines" else _actions(row, f"h{index}"))
         )
-    return f'<section id="health">{title}{"".join(parts)}</section>'
+        parts.append(_fold("health", f"<h3>{escape(title)}</h3>", body))
+    return '<section id="health">' + _fold("block", heading, "".join(parts)) + "</section>"
 
 
 def render_html(report: dict, generated_at=None, sections=None) -> bytes:
     """Same input and sections as render_pdf."""
     chosen = section_set(sections)
     window = window_label(report)
-    body = [f'<p class="window">Window: <b>{escape(window)}</b></p>']
+    body = [
+        f'<p class="window">Window: <b>{escape(window)}</b></p>',
+        '<div class="toolbar">'
+        '<button type="button" class="ctl" id="expand-all">Expand all</button>'
+        '<button type="button" class="ctl" id="collapse-all">Collapse all</button>'
+        "</div>",
+    ]
     if "checklists" in chosen:
         body.append(_checklists(report, chosen))
     if "checklist_problems" in chosen:
@@ -390,6 +509,7 @@ def render_html(report: dict, generated_at=None, sections=None) -> bytes:
         + "".join(body)
         + "</main>"
         + _footer()
+        + f"<script>{_SCRIPT}</script>"
         + "</body></html>\n"
     )
     return page.encode("utf-8")

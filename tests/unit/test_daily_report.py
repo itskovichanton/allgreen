@@ -288,6 +288,8 @@ def test_html_is_html_with_the_same_section_titles_as_the_pdf():
     assert "#5d7364" in html and "<svg" in html and "http" not in html.replace('lang="en"', "")
     assert "Соединение отклонено" in html and "agent timeout" in html
     assert "21 Dec 2026 06:00 — 22 Dec 2026 06:00 UTC" in html and "Generated 22 Dec 2026 06:00 UTC." in html
+    assert 'details class="block"' in html and 'class="scroll"' in html
+    assert "Expand all" in html and "Collapse all" in html and 'class="problem"' in html
 
 
 @pytest.mark.unit
