@@ -82,6 +82,26 @@ class ChecklistStepM(BaseModel):
         primary_key = CompositeKey('service_name', 'checklist', 'day', 'step_name')
 
 
+class HealthStatusEventM(BaseModel):
+    id = AutoField()
+    card_key = TextField()
+    service = TextField(default='')
+    category = TextField(default='')
+    name = TextField(default='')
+    checker = TextField(default='')
+    machine_ip = TextField(default='')
+    status = TextField()
+    message = TextField(default='')
+    at = DateTimeField()
+
+    class Meta:
+        table_name = 'health_status_event'
+        indexes = (
+            (('service', 'at'), False),
+            (('card_key', 'at'), False),
+        )
+
+
 class RuntimeSettingM(BaseModel):
     key = CharField(primary_key=True)
     value = TextField()

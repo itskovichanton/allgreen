@@ -4,7 +4,9 @@
  */
 
 import type { Project, ProjectId } from '~/types/project'
+import type { ServiceHistory, ServiceHistorySnapshotFormat } from '~/types/healthHistory'
 import { cardCheck, isDutyMuted, type MuteCheck } from '~/utils/dutyMute'
+import { ymdInZone } from '~/utils/zonedTime'
 
 useHead({ title: 'Health' })
 
@@ -21,6 +23,8 @@ const {
     sortedProjects,
     getHistory,
     fetchProjects,
+    fetchServiceHistory,
+    fetchServiceHistorySnapshot,
     voiceAlertsEnabled,
     soundAlertsEnabled,
     errorsOnlyEnabled,
@@ -295,6 +299,123 @@ function openSelectedService() {
     void navigateTo(`/service-info/${encodeURIComponent(name)}`)
 }
 
+type HealthView = 'problems' | 'history'
+
+const HEALTH_VIEW_KEY = 'health-view'
+const HEALTH_VIEWS: { id: HealthView, label: string }[] = [
+    { id: 'history', label: 'History' },
+    { id: 'problems', label: 'Problems' },
+]
+
+const healthView = ref<HealthView>(route.query.view === 'history' ? 'history' : 'problems')
+
+function setHealthView(next: HealthView) {
+    healthView.value = next
+    if (import.meta.client) {
+        try {
+            localStorage.setItem(HEALTH_VIEW_KEY, next)
+        } catch {}
+    }
+    const inQuery = route.query.view === 'history'
+    if ((next === 'history') === inQuery) return
+    const nextQuery = { ...route.query }
+    if (next === 'history') nextQuery.view = 'history'
+    else delete nextQuery.view
+    void router.replace({ query: nextQuery })
+}
+
+function onViewKey(event: KeyboardEvent, index: number) {
+    let target = -1
+    if (event.key === 'ArrowRight') target = (index + 1) % HEALTH_VIEWS.length
+    else if (event.key === 'ArrowLeft') target = (index - 1 + HEALTH_VIEWS.length) % HEALTH_VIEWS.length
+    if (target < 0) return
+    event.preventDefault()
+    setHealthView(HEALTH_VIEWS[target].id)
+    document.getElementById(`health-view-${HEALTH_VIEWS[target].id}`)?.focus()
+}
+
+watch(() => route.query.view, (value) => {
+    const next: HealthView = value === 'history' ? 'history' : 'problems'
+    if (next === healthView.value) return
+    healthView.value = next
+    if (import.meta.client) {
+        try {
+            localStorage.setItem(HEALTH_VIEW_KEY, next)
+        } catch {}
+    }
+})
+
+const { resolved: timeZone } = useTimezone()
+
+function todayDay(): string {
+    return ymdInZone(new Date(), timeZone.value)
+}
+
+const historyDay = ref('')
+const historyMaxDay = ref('')
+const serviceHistory = ref<ServiceHistory | null>(null)
+const historyLoading = ref(false)
+const historyError = ref('')
+let historySeq = 0
+
+const historyTarget = computed(() => {
+    const row = selectedRow.value
+    if (!row) return null
+    return {
+        key: row.key,
+        kind: row.kind,
+        service: row.kind === 'machines' ? '' : row.serviceName,
+        category: row.kind === 'machines' ? '' : row.category,
+    }
+})
+
+async function loadServiceHistory(silent: boolean) {
+    const target = historyTarget.value
+    if (healthView.value !== 'history' || !target || !historyDay.value) return
+    const seq = ++historySeq
+    const keepVisible = Boolean(serviceHistory.value)
+    if (!keepVisible) {
+        historyLoading.value = true
+        if (!silent) historyError.value = ''
+    }
+    try {
+        const result = await fetchServiceHistory({
+            kind: target.kind,
+            service: target.service,
+            category: target.category,
+            day: historyDay.value,
+            tz: timeZone.value,
+        })
+        if (seq !== historySeq) return
+        serviceHistory.value = result
+        historyError.value = ''
+    } catch (err) {
+        if (seq !== historySeq) return
+        if (!silent || !serviceHistory.value) {
+            historyError.value = err instanceof Error && err.message ? err.message : 'Could not load the history for this day'
+        }
+    } finally {
+        if (seq === historySeq) historyLoading.value = false
+    }
+}
+
+watch(timeZone, () => {
+    if (!import.meta.client) return
+    historyMaxDay.value = todayDay()
+    if (historyDay.value > historyMaxDay.value) historyDay.value = historyMaxDay.value
+})
+
+watch(
+    () => [healthView.value, historyTarget.value?.key, historyDay.value, timeZone.value] as const,
+    () => void loadServiceHistory(false),
+)
+
+watch(lastUpdateTime, () => {
+    if (healthView.value !== 'history' || !historyDay.value) return
+    historyMaxDay.value = todayDay()
+    if (historyDay.value === historyMaxDay.value) void loadServiceHistory(true)
+})
+
 const headerStatusText = computed(() => {
     if (isLoading.value) return 'Refreshing...'
     if (lastUpdateTime.value) return `${formatTimeAgo(lastUpdateTime.value)}`
@@ -347,6 +468,57 @@ async function runChecks() {
         showServerError(err instanceof Error ? err.message : 'Could not start the check')
     } finally {
         checking.value = false
+    }
+}
+
+const SNAPSHOT_FORMATS: { id: ServiceHistorySnapshotFormat, label: string }[] = [
+    { id: 'pdf', label: 'PDF' },
+    { id: 'html', label: 'HTML' },
+]
+
+const snapshotBusy = ref<ServiceHistorySnapshotFormat | ''>('')
+
+/** History view saves the chosen day; Problems view saves today. */
+const snapshotDay = computed(() => {
+    if (!historyDay.value) return ''
+    return healthView.value === 'history' ? historyDay.value : historyMaxDay.value
+})
+
+const snapshotReady = computed(() => Boolean(historyTarget.value && snapshotDay.value))
+
+const snapshotHint = computed(() => {
+    if (!historyTarget.value) return 'Select a service to save its journal'
+    if (!snapshotDay.value) return 'Pick a day to save its journal'
+    return `Save the journal of ${selectedRow.value?.title ?? 'this service'} for ${snapshotDay.value}`
+})
+
+async function downloadSnapshot(format: ServiceHistorySnapshotFormat) {
+    const target = historyTarget.value
+    if (!target || snapshotBusy.value) return
+    if (healthView.value !== 'history') historyMaxDay.value = todayDay()
+    const day = snapshotDay.value
+    if (!day) return
+    snapshotBusy.value = format
+    try {
+        const { blob, filename } = await fetchServiceHistorySnapshot({
+            kind: target.kind,
+            service: target.service,
+            category: target.category,
+            day,
+            tz: timeZone.value,
+        }, format)
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement('a')
+        link.href = url
+        link.download = filename
+        document.body.appendChild(link)
+        link.click()
+        link.remove()
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (err) {
+        showServerError(err instanceof Error ? err.message : '', 'Could not save the snapshot')
+    } finally {
+        snapshotBusy.value = ''
     }
 }
 
@@ -631,6 +803,20 @@ async function loadDutyRoster() {
 
 onMounted(() => {
     loadSearchHistory()
+    historyMaxDay.value = todayDay()
+    historyDay.value = historyMaxDay.value
+    if (route.query.view === 'history') {
+        healthView.value = 'history'
+        try {
+            localStorage.setItem(HEALTH_VIEW_KEY, 'history')
+        } catch {}
+        return
+    }
+    let saved: string | null = null
+    try {
+        saved = localStorage.getItem(HEALTH_VIEW_KEY)
+    } catch {}
+    if (saved === 'history') setHealthView('history')
 })
 
 let tickIntervalId: ReturnType<typeof setInterval> | undefined
@@ -676,6 +862,26 @@ onUnmounted(() => {
                 <main class="main">
             <div class="control-panel">
                 <div class="control-row">
+                <div class="view-switch">
+                    <span id="health-view-label" class="view-switch-label">View</span>
+                    <div class="view-tabs" role="tablist" aria-labelledby="health-view-label">
+                        <button
+                            v-for="(item, index) in HEALTH_VIEWS"
+                            :id="`health-view-${item.id}`"
+                            :key="item.id"
+                            type="button"
+                            role="tab"
+                            class="view-tab"
+                            :class="{ 'view-tab--current': healthView === item.id }"
+                            :aria-selected="healthView === item.id"
+                            :tabindex="healthView === item.id ? 0 : -1"
+                            @click="setHealthView(item.id)"
+                            @keydown="onViewKey($event, index)"
+                        >
+                            {{ item.label }}
+                        </button>
+                    </div>
+                </div>
                 <button
                     type="button"
                     class="check-now"
@@ -691,6 +897,23 @@ onUnmounted(() => {
                     </svg>
                     <span class="check-hint">Check all active services now</span>
                 </button>
+                <div class="view-switch">
+                    <span id="health-snapshot-label" class="view-switch-label" :title="snapshotHint">Snapshot</span>
+                    <div class="view-tabs" role="group" aria-labelledby="health-snapshot-label">
+                        <button
+                            v-for="item in SNAPSHOT_FORMATS"
+                            :key="item.id"
+                            type="button"
+                            class="view-tab"
+                            :disabled="!snapshotReady || snapshotBusy !== ''"
+                            :title="snapshotHint"
+                            :aria-label="`Download ${item.label} snapshot`"
+                            @click="downloadSnapshot(item.id)"
+                        >
+                            {{ snapshotBusy === item.id ? 'Saving…' : item.label }}
+                        </button>
+                    </div>
+                </div>
                 <label class="voice-toggle">
                     <input
                         v-model="soundAlertsEnabled"
@@ -828,6 +1051,12 @@ onUnmounted(() => {
                             >
                                 Open service
                             </button>
+                            <DayPicker
+                                v-if="healthView === 'history' && historyDay"
+                                v-model="historyDay"
+                                :max="historyMaxDay"
+                                aria-label="History day"
+                            />
                             <button
                                 type="button"
                                 class="head-icon"
@@ -847,7 +1076,17 @@ onUnmounted(() => {
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 11 5-5 5 5"/><path d="m7 17 5-5 5 5"/></svg>
                             </button>
                         </header>
+                        <HealthHistory
+                            v-if="healthView === 'history'"
+                            :history="serviceHistory"
+                            :loading="historyLoading"
+                            :error="historyError"
+                            :time-zone="timeZone"
+                            :day="historyDay"
+                            :fold-signal="foldSignal"
+                        />
                         <ProjectList
+                            v-else
                             :projects="selectedRow.cards"
                             :updated-ids="updatedIds"
                             :muted-checks="mutedChecks"
@@ -965,8 +1204,60 @@ onUnmounted(() => {
     display: flex;
     justify-content: flex-end;
     align-items: center;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     gap: 1rem;
+}
+
+.view-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.view-switch-label {
+    font-size: 0.8125rem;
+    color: var(--gray);
+    user-select: none;
+}
+
+.view-tabs {
+    display: inline-flex;
+    gap: 0.2rem;
+    padding: 0.15rem;
+    background: #fff;
+    border: 1px solid #e7f3e6;
+    border-radius: 10px;
+}
+
+.view-tab {
+    border: 1px solid transparent;
+    background: transparent;
+    border-radius: 8px;
+    padding: 0.2rem 0.6rem;
+    font: inherit;
+    font-size: 0.8125rem;
+    font-weight: 400;
+    color: var(--gray);
+    cursor: pointer;
+}
+
+.view-tab:hover:not(:disabled) {
+    background: #f4fbf3;
+}
+
+.view-tab:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.view-tab--current {
+    background: #e8f8e6;
+    color: #1f8a38;
+}
+
+.view-tab:focus-visible {
+    outline: 2px solid #3cae3a;
+    outline-offset: 1px;
 }
 
 .check-now {

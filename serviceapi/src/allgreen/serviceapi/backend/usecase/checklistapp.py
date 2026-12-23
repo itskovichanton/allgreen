@@ -15,7 +15,13 @@ from src.mybootstrap_mvc_itskovichanton.exceptions import CoreException, ERR_REA
 from src.allgreen.apis.alerts.alerts import Alerts, Alert
 
 from src.allgreen.serviceapi.backend.apis.paas import PaaS
+from src.mybootstrap_core_itskovichanton.logger import LoggerService
+
+from src.allgreen.serviceapi.backend.health_journal import (
+    STATUS_GONE, build_journal, card_status, day_window, observed_end_for,
+)
 from src.allgreen.serviceapi.backend.repo.checklist_history import ChecklistHistoryRepo
+from src.allgreen.serviceapi.backend.repo.health_status import HealthStatusRepo
 from src.allgreen.serviceapi.backend.repo.healthcheck import HealthcheckRepo
 from src.allgreen.serviceapi.backend.utc import iso_z, utc_now
 from src.allgreen.serviceapi.backend.entity.common import (
@@ -284,6 +290,7 @@ class Item:
     ttl: datetime.timedelta = None
     updatedAt: datetime.datetime = None
     createdAt: datetime.datetime = None
+    card_key: str = ""
 
 
 def _unit_short_name(unit: str) -> str:
@@ -409,6 +416,8 @@ class CheckListAppBackendUseCase:
     machine_repo: MachineRepo
     healthcheck_repo: HealthcheckRepo
     healthcheck_settings: HealthcheckSettings
+    health_status_repo: HealthStatusRepo
+    logger_service: LoggerService
 
     def login(self, kwargs):
         return self.paas_admin.login(**kwargs)
@@ -449,6 +458,35 @@ class CheckListAppBackendUseCase:
         except ValueError:
             raise CoreException(message="Day must be YYYY-MM-DD", reason=ERR_REASON_VALIDATION) from None
         return self._with_late_tolerance(self._with_service_descriptions(self.checklist_history.for_day(day)))
+
+    def service_history(self, auth=None) -> dict:
+        """Status journal of one service (or the Machines row) for a calendar day in ``tz``."""
+        self._validate_auth(auth)
+        args = auth if isinstance(auth, dict) else {}
+        try:
+            day = datetime.date.fromisoformat(str(args.get("day") or ""))
+        except ValueError:
+            raise CoreException(message="Day must be YYYY-MM-DD", reason=ERR_REASON_VALIDATION) from None
+        tz = str(args.get("tz") or "").strip()
+        try:
+            zone = ZoneInfo(tz) if tz else None
+        except Exception:
+            zone = None
+        if zone is None:
+            raise CoreException(message="Timezone must be an IANA name, e.g. Asia/Bangkok",
+                                reason=ERR_REASON_VALIDATION)
+        service = str(args.get("service") or "").strip()
+        category = str(args.get("category") or "").strip()
+        machines = str(args.get("kind") or "").strip().lower() == "machines"
+        if not machines and not service:
+            raise CoreException(message="Service is required", reason=ERR_REASON_VALIDATION)
+        window_start, window_end = day_window(day, zone)
+        observed_end = observed_end_for(window_start, window_end, utc_now())
+        events = []
+        if observed_end > window_start:
+            events = self.health_status_repo.events(service, category, machines, window_start, observed_end)
+        journal = build_journal(events, window_start, window_end, observed_end)
+        return {"day": day.isoformat(), "tz": tz, **journal}
 
     def _with_service_descriptions(self, groups: list[dict]) -> list[dict]:
         """Attach catalog description from adminapi when the name matches a service."""
@@ -510,10 +548,11 @@ class CheckListAppBackendUseCase:
     def _push(self, a: Item):
 
         now = datetime.datetime.now(datetime.timezone.utc)
-        for x, y in self._items.items():
+        for x, y in list(self._items.items()):
             if y.ttl and y.createdAt and now - _as_utc(y.createdAt) > y.ttl:
-                self._items.pop(x, None)
+                self._drop_item(x)
 
+        a.card_key = str(a.id)
         a.name = a.name.upper()
         if not isinstance(a, int):
             a.id = hash(a.id)
@@ -524,8 +563,40 @@ class CheckListAppBackendUseCase:
         old = self._items.get(a.id)
         a.updatedAt = now
         self._items[a.id] = a
+        self._record_status(a, card_status(a.hasError, a.hasWarning))
         if ((not (old and old.hasError)) and a.hasError) or from_last_updated_at.seconds > 300:
             self._on_new_error(a)
+
+    def _drop_item(self, key):
+        item = self._items.pop(key, None)
+        if item is not None:
+            self._record_status(item, STATUS_GONE)
+
+    def _record_status(self, item: Item, status: str):
+        """Store a status change of one card. A failure here must never break a health check."""
+        try:
+            with self._status_lock:
+                if self._last_status is None:
+                    self._last_status = self.health_status_repo.last_statuses()
+                key = item.card_key or str(item.id)
+                if self._last_status.get(key) == status:
+                    return
+                self.health_status_repo.record(
+                    card_key=key,
+                    service=item.service or "",
+                    category=item.category or "",
+                    name=item.name or "",
+                    checker=item.checker or "",
+                    machine_ip=item.machine_ip or "",
+                    status=status,
+                    message=item.message or "",
+                    at=utc_now(),
+                )
+                self._last_status[key] = status
+        except Exception:
+            logger = getattr(self, "_logger", None)
+            if logger is not None:
+                logger.exception("health status event for %s was not stored", item.card_key or item.id)
 
     def machines_for_service(self, name: str) -> list[str]:
         key = (name or "").strip().lower()
@@ -653,7 +724,7 @@ class CheckListAppBackendUseCase:
         else:
             live = set()
         unit = (deploy.systemd_name or "").strip()
-        self._items.pop(hash(f"deploy-healthcheck:{unit}-_logger_idle"), None)
+        self._drop_item(hash(f"deploy-healthcheck:{unit}-_logger_idle"))
         service = (deploy.name or "").strip().lower()
         category = (getattr(getattr(deploy, "machine", None), "category", "") or "").strip().lower()
         for key, item in list(self._items.items()):
@@ -668,7 +739,7 @@ class CheckListAppBackendUseCase:
                 item_category = (getattr(item, "category", "") or "").strip().lower()
                 if item_service != service or item_category != category:
                     continue
-            self._items.pop(key, None)
+            self._drop_item(key)
 
     def _on_deploy_healthcheck_bad(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
         self._publish_deploy_card(deploy, healthcheck_result)
@@ -778,6 +849,9 @@ class CheckListAppBackendUseCase:
 
     def init(self, **kwargs):
         self._items: dict[int, Item] = {}
+        self._status_lock = threading.Lock()
+        self._last_status: dict[str, str] | None = None
+        self._logger = self.logger_service.get_file_logger("health-history")
         self._deploy_sql_errors = defaultdict(lambda: defaultdict(dict))
         self._deploy_http_errors = defaultdict(lambda: defaultdict(dict))
         self._deploy_other_errors = defaultdict(lambda: defaultdict(dict))

@@ -1,5 +1,5 @@
 import uvicorn
-from fastapi import FastAPI, Body
+from fastapi import FastAPI, Body, Query
 from src.allgreen.apis.common.hc.frontend.support import HealthcheckFastAPISupport
 from src.allgreen.infra_middleware import InfraFastAPISupport
 from src.mybootstrap_core_itskovichanton.logger import LoggerService
@@ -7,7 +7,7 @@ from src.mybootstrap_core_itskovichanton.metrics_export import MetricsExporter
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
 from src.mybootstrap_ioc_itskovichanton.utils import default_dataclass_field
 from src.mybootstrap_mvc_fastapi_itskovichanton.error_handler import ErrorHandlerFastAPISupport
-from src.mybootstrap_mvc_fastapi_itskovichanton.presenters import JSONResultPresenterImpl
+from src.mybootstrap_mvc_fastapi_itskovichanton.presenters import BytesResultPresenterImpl, JSONResultPresenterImpl
 from src.mybootstrap_mvc_itskovichanton.result_presenter import ResultPresenter
 from src.mybootstrap_pyauth_itskovichanton.frontend.utils import get_caller_from_request
 from starlette.requests import Request
@@ -20,6 +20,7 @@ class Server:
     error_handler_fast_api_support: ErrorHandlerFastAPISupport
     healthcheck_support: HealthcheckFastAPISupport
     presenter: ResultPresenter = default_dataclass_field(JSONResultPresenterImpl(exclude_unset=True, to_dict=False))
+    file_presenter: BytesResultPresenterImpl = default_dataclass_field(BytesResultPresenterImpl())
     controller: Controller
     logger_service: LoggerService
     infra_support: InfraFastAPISupport
@@ -127,6 +128,40 @@ class Server:
                     day=day,
                 ),
             )
+
+        @self.fast_api.get("/checklistapp/service-history")
+        async def service_history(request: Request, service: str = "", category: str = "", day: str = "",
+                                  tz: str = "", kind: str = ""):
+            return self.presenter.present(
+                await self.controller.service_history(
+                    caller=get_caller_from_request(request),
+                    auth=request.headers.get("Authorization"),
+                    service=service,
+                    category=category,
+                    day=day,
+                    tz=tz,
+                    kind=kind,
+                ),
+            )
+
+        @self.fast_api.get("/checklistapp/service-history-snapshot")
+        async def service_history_snapshot(request: Request, service: str = "", category: str = "", day: str = "",
+                                           tz: str = "", kind: str = "", fmt: str = Query("", alias="format")):
+            r = await self.controller.service_history_snapshot(
+                caller=get_caller_from_request(request),
+                auth=request.headers.get("Authorization"),
+                service=service,
+                category=category,
+                day=day,
+                tz=tz,
+                kind=kind,
+                format=fmt,
+            )
+            snapshot = r.result
+            if r.error or snapshot is None:
+                return self.presenter.present(r)
+            r.result = snapshot.content
+            return self.file_presenter.present(r, headers=snapshot.headers(), mime_type=snapshot.media_type)
 
         @self.fast_api.post("/user/auth_with_pin")
         async def login_with_pin(request: Request, username: str = Body(...), pin: str = Body(...)):

@@ -12,6 +12,7 @@ from src.allgreen.serviceapi.backend.repo.schema import (
     ChecklistRunM,
     ChecklistStepM,
     HealthcheckM,
+    HealthStatusEventM,
     MachineHealthcheckM,
     MachineM,
     RuntimeSettingM,
@@ -52,7 +53,8 @@ class DBImpl(DB):
         install_peewee_sql_log(database, self.logger_service)
         _connect(database)
         database.create_tables(
-            [MachineM, HealthcheckM, MachineHealthcheckM, RuntimeSettingM, ChecklistRunM, ChecklistStepM],
+            [MachineM, HealthcheckM, MachineHealthcheckM, RuntimeSettingM, ChecklistRunM, ChecklistStepM,
+             HealthStatusEventM],
             safe=True,
         )
 

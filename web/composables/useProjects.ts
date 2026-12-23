@@ -1,7 +1,22 @@
 import type { Project, ProjectId, ChangeHistoryEntry } from '~/types/project'
 import type { ServiceChecklists } from '~/types/checklist'
+import type { ServiceHistory, ServiceHistoryQuery, ServiceHistorySnapshotFormat } from '~/types/healthHistory'
 import type { MuteCheck } from '~/utils/dutyMute'
 import { expandHealthcheckItems } from '~/utils/expandHealthcheck'
+
+/** File name from a Content-Disposition header; prefers RFC 5987 `filename*`. */
+function filenameFromDisposition(header: string | null): string {
+    if (!header) return ''
+    const extended = /filename\*\s*=\s*(?:[\w-]+'[^']*')?([^;]+)/i.exec(header)
+    if (extended) {
+        try {
+            const name = decodeURIComponent(extended[1].trim().replace(/^"|"$/g, ''))
+            if (name) return name
+        } catch {}
+    }
+    const plain = /filename\s*=\s*("([^"]*)"|[^;]+)/i.exec(header)
+    return (plain?.[2] ?? plain?.[1] ?? '').trim()
+}
 
 function detectBrowserName(): string {
     if (typeof navigator === 'undefined') return 'unknown'
@@ -353,6 +368,66 @@ export function useProjects() {
         return Array.isArray(json?.result) ? json.result : []
     }
 
+    function serviceHistoryParams(query: ServiceHistoryQuery): URLSearchParams {
+        const machines = query.kind === 'machines'
+        return new URLSearchParams({
+            service: machines ? '' : query.service,
+            category: machines ? '' : query.category,
+            day: query.day,
+            tz: query.tz,
+            kind: query.kind,
+        })
+    }
+
+    async function fetchServiceHistory(query: ServiceHistoryQuery): Promise<ServiceHistory> {
+        const headers: HeadersInit = {
+            ...(token.value ? { Authorization: `Bearer ${token.value}` } : {}),
+            'X-User-Agent': clientUserAgentTag(),
+        }
+        const params = serviceHistoryParams(query)
+        const response = await fetchWithFailover(
+            `/checklistapp/service-history?${params.toString()}`,
+            { cache: 'no-store', headers },
+        )
+        const json = await response.json().catch(() => ({}))
+        if (!response.ok || json?.error) {
+            throw new Error(json?.error?.message || `Error ${response.status}`)
+        }
+        const result = json?.result ?? {}
+        return {
+            ...result,
+            segments: Array.isArray(result.segments) ? result.segments : [],
+            problems: Array.isArray(result.problems) ? result.problems : [],
+        } as ServiceHistory
+    }
+
+    /** Downloadable journal of one day (PDF or HTML file, not a JSON envelope). */
+    async function fetchServiceHistorySnapshot(
+        query: ServiceHistoryQuery,
+        format: ServiceHistorySnapshotFormat,
+    ): Promise<{ blob: Blob; filename: string }> {
+        const headers: HeadersInit = {
+            ...(token.value ? { Authorization: `Bearer ${token.value}` } : {}),
+            'X-User-Agent': clientUserAgentTag(),
+        }
+        const params = serviceHistoryParams(query)
+        params.set('format', format)
+        const response = await fetchWithFailover(
+            `/checklistapp/service-history-snapshot?${params.toString()}`,
+            { cache: 'no-store', headers },
+        )
+        const contentType = response.headers.get('Content-Type') || ''
+        if (!response.ok || contentType.includes('application/json')) {
+            const json = await response.json().catch(() => ({}))
+            throw new Error(json?.error?.message || `Error ${response.status}`)
+        }
+        const blob = await response.blob()
+        const fromHeader = filenameFromDisposition(response.headers.get('Content-Disposition'))
+        const target = query.kind === 'machines' ? 'machines' : [query.service, query.category].filter(Boolean).join('-')
+        const fallback = `health-${(target || 'service').replace(/[^\w.-]+/g, '_')}-${query.day}.${format}`
+        return { blob, filename: fromHeader || fallback }
+    }
+
     function startProjectsWatch() {
         if (!import.meta.client || pollIntervalId !== null || watchStarting) return
         watchStarting = true
@@ -416,6 +491,8 @@ export function useProjects() {
         getHistory,
         fetchProjects,
         fetchChecklistHistory,
+        fetchServiceHistory,
+        fetchServiceHistorySnapshot,
         startProjectsWatch,
         stopProjectsWatch,
     }

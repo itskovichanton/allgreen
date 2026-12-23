@@ -8,6 +8,7 @@ from src.allgreen.serviceapi.backend.usecase.checklistapp import CheckListAppBac
 from src.allgreen.serviceapi.backend.usecase.checklist_window import ChecklistWindowUseCase
 from src.allgreen.serviceapi.backend.usecase.deploy_actions import DeployControllerUseCase
 from src.allgreen.serviceapi.backend.usecase.get_deploy_url import GetDeployUrlUseCase
+from src.allgreen.serviceapi.backend.usecase.health_snapshot_uc import HealthSnapshotUseCase
 from src.allgreen.serviceapi.backend.usecase.healthcheck import HealthcheckUseCase
 from src.allgreen.serviceapi.backend.usecase.healthcheck_settings import HealthcheckSettings, ServiceHealthcheckSwitch
 from src.allgreen.serviceapi.backend.usecase.list_deploys import ListDeploysUseCase, DeployListing
@@ -26,6 +27,7 @@ class Controller:
     sentry: SentryProcessorUseCase
     checklist_app_uc: CheckListAppBackendUseCase
     checklist_window_uc: ChecklistWindowUseCase
+    health_snapshot_uc: HealthSnapshotUseCase
     service_links_uc: ServiceLinksUseCase
     healthcheck_settings: HealthcheckSettings
     healthcheck: HealthcheckUseCase
@@ -65,6 +67,21 @@ class Controller:
         return await self.action_runner.run(
             self.checklist_app_uc.history,
             call={"auth": auth, "day": day},
+        )
+
+    async def service_history(self, caller: Caller, auth: str, service: str, category: str, day: str, tz: str,
+                              kind: str):
+        return await self.action_runner.run(
+            self.checklist_app_uc.service_history,
+            call={"auth": auth, "service": service, "category": category, "day": day, "tz": tz, "kind": kind},
+        )
+
+    async def service_history_snapshot(self, caller: Caller, auth: str, service: str, category: str, day: str,
+                                       tz: str, kind: str, format: str):
+        return await self.action_runner.run(
+            self.health_snapshot_uc.snapshot,
+            call={"auth": auth, "service": service, "category": category, "day": day, "tz": tz, "kind": kind,
+                  "format": format},
         )
 
     async def checklist_window(self, started_at: str, authorization: str | None):
