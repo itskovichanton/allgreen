@@ -33,9 +33,10 @@ class Controller:
     healthcheck: HealthcheckUseCase
     service_healthcheck_switch: ServiceHealthcheckSwitch
 
-    async def execute_action_on_deploy(self, deploy_name: str, action: str, machine: str):
+    async def execute_action_on_deploy(self, deploy_name: str, action: str, machine: str, actor: str = None,
+                                       reason: str = None):
         def execute_action(arg):
-            return self.restart_deploy_uc.execute(deploy_name, action, machine)
+            return self.restart_deploy_uc.execute(deploy_name, action, machine, actor=actor, reason=reason)
 
         return await self.action_runner.run(execute_action, call=None)
 

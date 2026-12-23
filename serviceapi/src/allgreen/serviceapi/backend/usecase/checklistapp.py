@@ -18,9 +18,10 @@ from src.allgreen.serviceapi.backend.apis.paas import PaaS
 from src.mybootstrap_core_itskovichanton.logger import LoggerService
 
 from src.allgreen.serviceapi.backend.health_journal import (
-    STATUS_GONE, build_journal, card_status, day_window, observed_end_for,
+    STATUS_GONE, build_actions, build_journal, card_status, day_window, observed_end_for,
 )
 from src.allgreen.serviceapi.backend.repo.checklist_history import ChecklistHistoryRepo
+from src.allgreen.serviceapi.backend.repo.deploy_action import DeployActionRepo
 from src.allgreen.serviceapi.backend.repo.health_status import HealthStatusRepo
 from src.allgreen.serviceapi.backend.repo.healthcheck import HealthcheckRepo
 from src.allgreen.serviceapi.backend.utc import iso_z, utc_now
@@ -417,6 +418,7 @@ class CheckListAppBackendUseCase:
     healthcheck_repo: HealthcheckRepo
     healthcheck_settings: HealthcheckSettings
     health_status_repo: HealthStatusRepo
+    deploy_action_repo: DeployActionRepo
     logger_service: LoggerService
 
     def login(self, kwargs):
@@ -483,10 +485,16 @@ class CheckListAppBackendUseCase:
         window_start, window_end = day_window(day, zone)
         observed_end = observed_end_for(window_start, window_end, utc_now())
         events = []
+        action_rows = []
         if observed_end > window_start:
             events = self.health_status_repo.events(service, category, machines, window_start, observed_end)
+            try:
+                action_rows = self.deploy_action_repo.events(service, category, machines, window_start, observed_end)
+            except Exception:
+                self._logger.exception("deploy actions of %s were not loaded", service)
         journal = build_journal(events, window_start, window_end, observed_end)
-        return {"day": day.isoformat(), "tz": tz, **journal}
+        actions = build_actions(action_rows, window_start, observed_end)
+        return {"day": day.isoformat(), "tz": tz, **journal, "actions": actions}
 
     def _with_service_descriptions(self, groups: list[dict]) -> list[dict]:
         """Attach catalog description from adminapi when the name matches a service."""

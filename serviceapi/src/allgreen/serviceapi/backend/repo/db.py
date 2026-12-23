@@ -11,6 +11,7 @@ from src.mybootstrap_ioc_itskovichanton.ioc import bean
 from src.allgreen.serviceapi.backend.repo.schema import (
     ChecklistRunM,
     ChecklistStepM,
+    DeployActionEventM,
     HealthcheckM,
     HealthStatusEventM,
     MachineHealthcheckM,
@@ -54,7 +55,7 @@ class DBImpl(DB):
         _connect(database)
         database.create_tables(
             [MachineM, HealthcheckM, MachineHealthcheckM, RuntimeSettingM, ChecklistRunM, ChecklistStepM,
-             HealthStatusEventM],
+             HealthStatusEventM, DeployActionEventM],
             safe=True,
         )
 

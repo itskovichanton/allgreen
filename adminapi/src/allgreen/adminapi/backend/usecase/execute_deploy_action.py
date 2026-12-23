@@ -15,6 +15,7 @@ from src.allgreen.adminapi.backend.entity.common import (
 )
 from src.allgreen.adminapi.backend.repo.service import ServiceRepo
 from src.allgreen.adminapi.backend.usecase.check_account_permission import CheckAccountPermissionUseCase
+from src.allgreen.adminapi.backend.usecase.machine_duty import actor_name
 
 
 class ExecuteDeployActionUseCase(Protocol):
@@ -36,4 +37,5 @@ class ExecuteDeployActionUseCaseImpl(ExecuteDeployActionUseCase):
             self.check_permissions_uc.check_permission(session, USER_PERMISSION_SERVICE_ACTIONS)
         except CoreException:
             self.check_permissions_uc.check_permission(session, USER_PERMISSION_OPERATE_DEPLOYS)
-        return self.service_api.execute_action_on_deploy(deploy, action, machine)
+        return self.service_api.execute_action_on_deploy(deploy, action, machine, actor=actor_name(session),
+                                                         reason=f"Manual {action} from the control panel")

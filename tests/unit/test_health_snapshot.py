@@ -6,7 +6,12 @@ from src.mybootstrap_mvc_itskovichanton.exceptions import CoreException, ERR_REA
 
 from src.allgreen.serviceapi.backend.health_journal import build_journal, day_window
 from src.allgreen.serviceapi.backend.usecase.health_snapshot import build_snapshot, render_snapshot, snapshot_format
-from src.allgreen.serviceapi.backend.usecase.health_snapshot_content import card_name, fmt_duration, snapshot_filename
+from src.allgreen.serviceapi.backend.usecase.health_snapshot_content import (
+    card_name,
+    fmt_duration,
+    journal_cards,
+    snapshot_filename,
+)
 
 DAY = datetime.date(2026, 12, 23)
 START, END = day_window(DAY, ZoneInfo("Asia/Bangkok"))
@@ -62,6 +67,74 @@ def test_html_snapshot_is_self_contained_and_interactive():
     assert "Without problems" in page and "No data" in page
     assert "http://" not in page and "https://" not in page
     assert "<link" not in page and "src=" not in page
+
+
+def with_actions(running: bool = False) -> dict:
+    body = journal()
+    body["actions"] = [{
+        "id": 7, "action": "restart", "status": "running" if running else "done", "name": "inn.ru",
+        "start": f"{at(3.2).isoformat()}Z", "end": f"{at(12 if running else 3.25).isoformat()}Z",
+        "actor": "Anna <ops>", "reason": "Healthcheck failed: db <timeout>",
+        "machine_ip": "10.0.0.5", "systemd_name": "allgreen__name_inn__env_prod", "env": "prod",
+        "error": "", "details": "Unit: allgreen__name_inn__env_prod\nAgent: ok",
+    }]
+    return body
+
+
+@pytest.mark.unit
+def test_html_snapshot_has_action_cards():
+    page = render_snapshot(with_actions(), "html").content.decode("utf-8")
+    assert "Problems (" not in page and "Actions (" not in page
+    assert ">Restart<" in page
+    assert "Anna &lt;ops&gt;" in page and "Anna <ops>" not in page
+    assert "Healthcheck failed: db &lt;timeout&gt;" in page
+    assert "10.0.0.5" in page and "allgreen__name_inn__env_prod" in page
+    assert 'class="problem action"' in page and 'aria-controls="action-body-0"' in page
+    assert 'class="action"' in page
+    assert page.index("API latency") < page.index("Database") < page.index(">Restart<")
+    assert "querySelectorAll('.problem')" in page
+    assert "http://" not in page and "https://" not in page
+    assert "<link" not in page and "src=" not in page
+
+
+@pytest.mark.unit
+def test_html_snapshot_running_action_ends_now_on_today():
+    page = render_snapshot(with_actions(running=True), "html").content.decode("utf-8")
+    assert "03:12–now" in page
+    assert "Running" in page
+
+
+@pytest.mark.unit
+def test_html_snapshot_without_actions_keeps_one_list():
+    page = render_snapshot(journal(), "html").content.decode("utf-8")
+    assert "Actions (" not in page
+    assert "No restarts, stops, or starts on this day." not in page
+    assert 'class="problem action"' not in page
+    assert "Database" in page and "API latency" in page
+
+
+@pytest.mark.unit
+def test_html_snapshot_empty_day_says_no_events():
+    body = journal()
+    body["problems"] = []
+    body["actions"] = []
+    page = render_snapshot(body, "html").content.decode("utf-8")
+    assert "No events on this day." in page
+
+
+@pytest.mark.unit
+def test_journal_cards_newest_end_first():
+    cards = journal_cards(with_actions())
+    assert [kind for kind, _row in cards] == ["problem", "problem", "action"]
+    assert cards[0][1].name == "API latency"
+    assert cards[1][1].name == "Database"
+    assert cards[2][1].label == "Restart"
+
+
+@pytest.mark.unit
+def test_pdf_snapshot_with_actions():
+    assert render_snapshot(with_actions(), "pdf").content.startswith(b"%PDF")
+    assert render_snapshot(with_actions(running=True), "pdf").content.startswith(b"%PDF")
 
 
 @pytest.mark.unit

@@ -3,7 +3,13 @@
  * One calendar day of health for a service or the Machines row: summary, status bar, problem journal.
  */
 
-import type { HealthProblem, HealthSegmentStatus, ServiceHistory } from '~/types/healthHistory'
+import type {
+    HealthActionKind,
+    HealthActionStatus,
+    HealthProblem,
+    HealthSegmentStatus,
+    ServiceHistory,
+} from '~/types/healthHistory'
 import { formatInZone, parseApiDate, wallTimeInZone, ymdInZone } from '~/utils/zonedTime'
 
 const props = defineProps<{
@@ -121,19 +127,100 @@ const problems = computed(() => {
             const status: 'warning' | 'error' = problem.status === 'error' ? 'error' : 'warning'
             const message = (problem.message || '').trim()
             return [{
+                kind: 'problem' as const,
                 key: `${problem.card_key}-${problem.start}`,
                 name: (problem.name || problem.card_key || '').replace(/^(?:🖥|⚙)\uFE0F?\s*/u, ''),
                 status,
                 startMs: start.getTime(),
+                endMs: end.getTime(),
                 range: `${clockOnDay(start)}–${isOngoing(problem) ? 'now' : clockOnDay(end)}`,
                 duration: formatDuration((end.getTime() - start.getTime()) / 1000),
                 message,
             }]
         })
-        .sort((a, b) => a.startMs - b.startMs)
 })
 
 type JournalRow = (typeof problems.value)[number]
+
+const ACTION_LABEL: Record<HealthActionKind, string> = {
+    restart: 'Restart',
+    stop: 'Stop',
+    start: 'Start',
+}
+
+const ACTION_STATUS_LABEL: Record<HealthActionStatus, string> = {
+    running: 'Running',
+    done: 'Done',
+    failed: 'Failed',
+}
+
+/** Today: a running action is still going, so it ends "now" like an ongoing problem. */
+const dayStillGoing = computed(() =>
+    Boolean(observedEnd.value && windowEnd.value && observedEnd.value < windowEnd.value))
+
+const actions = computed(() => {
+    const rows = props.history?.actions ?? []
+    return rows
+        .flatMap((item) => {
+            const start = parseApiDate(item.start)
+            const end = parseApiDate(item.end)
+            if (!start || !end) return []
+            const kind = String(item.action || '').toLowerCase() as HealthActionKind
+            const status: HealthActionStatus = item.status in ACTION_STATUS_LABEL ? item.status : 'done'
+            const actor = (item.actor || '').trim() || 'unknown'
+            const reason = (item.reason || '').trim()
+            const fields = ([
+                ['By', actor],
+                ['Reason', reason],
+                ['Machine', (item.machine_ip || '').trim()],
+                ['Unit', (item.systemd_name || '').trim()],
+                ['Env', (item.env || '').trim()],
+                ['Status', ACTION_STATUS_LABEL[status]],
+                ['Error', (item.error || '').trim()],
+                ['Details', (item.details || '').trim()],
+            ] as [string, string][]).filter(([, value]) => value)
+            return [{
+                kind: 'action' as const,
+                key: `action-${item.id}-${item.start}`,
+                label: ACTION_LABEL[kind] ?? (kind ? kind[0].toUpperCase() + kind.slice(1) : 'Action'),
+                name: (item.name || item.systemd_name || '').replace(/^(?:🖥|⚙)\uFE0F?\s*/u, ''),
+                status,
+                statusLabel: ACTION_STATUS_LABEL[status],
+                startMs: start.getTime(),
+                endMs: end.getTime(),
+                range: `${clockOnDay(start)}–${status === 'running' && dayStillGoing.value ? 'now' : clockOnDay(end)}`,
+                duration: formatDuration((end.getTime() - start.getTime()) / 1000),
+                summary: [`by ${actor}`, reason].filter(Boolean).join(' · '),
+                fields,
+            }]
+        })
+})
+
+type ActionRow = (typeof actions.value)[number]
+
+/** Newest end first, so a card that lasts until now is on top. */
+const journalCards = computed(() =>
+    [...problems.value, ...actions.value].sort((a, b) => b.endMs - a.endMs || b.startMs - a.startMs))
+
+const actionMarks = computed(() => {
+    const rows = props.history?.actions ?? []
+    return rows.flatMap((item) => {
+        const start = parseApiDate(item.start)
+        const end = parseApiDate(item.end)
+        if (!start || !end) return []
+        const left = percentAt(start)
+        const width = Math.max(percentAt(end) - left, 0.35)
+        const kind = String(item.action || '').toLowerCase() as HealthActionKind
+        const label = ACTION_LABEL[kind] ?? (kind ? kind[0].toUpperCase() + kind.slice(1) : 'Action')
+        const name = (item.name || item.systemd_name || '').replace(/^(?:🖥|⚙)\uFE0F?\s*/u, '')
+        return [{
+            key: `mark-${item.id}-${item.start}`,
+            left,
+            width: Math.min(width, Math.max(0, 100 - left)),
+            title: `${label} ${name} · ${clockOnDay(start)}–${clockOnDay(end)}`.trim(),
+        }]
+    })
+})
 
 /** Open state by row key; kept across refreshes. `foldAll` applies to rows without an own choice. */
 const opened = ref<Record<string, boolean>>({})
@@ -165,12 +252,29 @@ function rowText(problem: JournalRow): string {
     return lines.join('\n')
 }
 
+function actionText(row: ActionRow): string {
+    return [
+        `${row.label} · ${row.name} · ${row.statusLabel}`,
+        `${props.day} ${row.range} (${row.duration})`,
+        '',
+        ...row.fields.map(([label, value]) => `${label}: ${value}`),
+    ].join('\n')
+}
+
 async function copyRow(event: Event, problem: JournalRow) {
+    await copyText(event, problem.key, rowText(problem))
+}
+
+async function copyAction(event: Event, row: ActionRow) {
+    await copyText(event, row.key, actionText(row))
+}
+
+async function copyText(event: Event, key: string, text: string) {
     event.preventDefault()
     event.stopPropagation()
     try {
-        await navigator.clipboard.writeText(rowText(problem))
-        copiedKey.value = problem.key
+        await navigator.clipboard.writeText(text)
+        copiedKey.value = key
         if (copiedTimer) clearTimeout(copiedTimer)
         copiedTimer = setTimeout(() => {
             copiedKey.value = ''
@@ -217,6 +321,13 @@ onUnmounted(() => {
                         :style="{ left: `${futureLeft}%` }"
                         title="Not yet"
                     ></span>
+                    <span
+                        v-for="mark in actionMarks"
+                        :key="mark.key"
+                        class="bar-action"
+                        :style="{ left: `${mark.left}%`, width: `${mark.width}%` }"
+                        :title="mark.title"
+                    ></span>
                 </div>
                 <div class="bar-axis" aria-hidden="true">
                     <span
@@ -234,67 +345,130 @@ onUnmounted(() => {
                     <span class="dot" :class="`dot--${status}`" aria-hidden="true"></span>
                     {{ STATUS_LABEL[status] }}
                 </li>
+                <li class="legend-item">
+                    <span class="dot dot--action" aria-hidden="true"></span>
+                    Action
+                </li>
             </ul>
 
-            <h2 class="journal-title">Problems</h2>
-            <p v-if="!problems.length" class="note">No problems on this day.</p>
+            <p v-if="!journalCards.length" class="note">No events on this day.</p>
             <ul v-else class="journal">
-                <li
-                    v-for="problem in problems"
-                    :key="problem.key"
-                    class="journal-row"
-                    :class="{ 'journal-row--open': isOpen(problem.key), 'journal-row--expandable': problem.message }"
-                    @click="problem.message && toggleOpen(problem.key)"
-                >
-                    <span class="dot journal-dot" :class="`dot--${problem.status}`" aria-hidden="true"></span>
-                    <div class="journal-copy">
-                        <p class="journal-head">
-                            <span class="journal-name">{{ problem.name }}</span>
-                            <span class="journal-status" :class="`journal-status--${problem.status}`">{{ STATUS_LABEL[problem.status] }}</span>
-                        </p>
-                        <p
-                            v-if="problem.message"
-                            class="journal-message"
-                            :title="isOpen(problem.key) ? undefined : problem.message"
-                            @click="isOpen(problem.key) && $event.stopPropagation()"
-                        >{{ problem.message }}</p>
-                    </div>
-                    <div class="journal-time">
-                        <span class="journal-range">{{ problem.range }}</span>
-                        <span class="journal-duration">{{ problem.duration }}</span>
-                    </div>
-                    <div class="journal-actions">
-                        <button
-                            type="button"
-                            class="journal-copy-btn"
-                            :class="{ 'journal-copy-btn--done': copiedKey === problem.key }"
-                            :title="copiedKey === problem.key ? 'Copied' : 'Copy'"
-                            :aria-label="copiedKey === problem.key ? 'Copied' : 'Copy problem'"
-                            @click="copyRow($event, problem)"
-                        >
-                            <svg v-if="copiedKey !== problem.key" viewBox="0 0 24 24" aria-hidden="true">
-                                <rect x="8" y="8" width="12" height="12" rx="2"/>
-                                <path d="M4 16V6a2 2 0 0 1 2-2h10"/>
-                            </svg>
-                            <svg v-else viewBox="0 0 24 24" aria-hidden="true">
-                                <path d="M5 12.5 10 17l9-10"/>
-                            </svg>
-                        </button>
-                        <button
-                            v-if="problem.message"
-                            type="button"
-                            class="journal-expand-btn"
-                            :aria-label="isOpen(problem.key) ? 'Collapse' : 'Expand'"
-                            :aria-expanded="isOpen(problem.key)"
-                            @click.stop="toggleOpen(problem.key)"
-                        >
-                            <svg class="journal-expand-icon" :class="{ 'journal-expand-icon--open': isOpen(problem.key) }" viewBox="0 0 24 24" aria-hidden="true">
-                                <polyline points="6 9 12 15 18 9"/>
-                            </svg>
-                        </button>
-                        <span v-else class="journal-expand-spacer" aria-hidden="true"></span>
-                    </div>
-                </li>
+                <template v-for="card in journalCards" :key="card.key">
+                    <li
+                        v-if="card.kind === 'problem'"
+                        class="journal-row"
+                        :class="{ 'journal-row--open': isOpen(card.key), 'journal-row--expandable': card.message }"
+                        @click="card.message && toggleOpen(card.key)"
+                    >
+                        <span class="dot journal-dot" :class="`dot--${card.status}`" aria-hidden="true"></span>
+                        <div class="journal-copy">
+                            <p class="journal-head">
+                                <span class="journal-name">{{ card.name }}</span>
+                                <span class="journal-status" :class="`journal-status--${card.status}`">{{ STATUS_LABEL[card.status] }}</span>
+                            </p>
+                            <p
+                                v-if="card.message"
+                                class="journal-message"
+                                :title="isOpen(card.key) ? undefined : card.message"
+                                @click="isOpen(card.key) && $event.stopPropagation()"
+                            >{{ card.message }}</p>
+                        </div>
+                        <div class="journal-time">
+                            <span class="journal-range">{{ card.range }}</span>
+                            <span class="journal-duration">{{ card.duration }}</span>
+                        </div>
+                        <div class="journal-actions">
+                            <button
+                                type="button"
+                                class="journal-copy-btn"
+                                :class="{ 'journal-copy-btn--done': copiedKey === card.key }"
+                                :title="copiedKey === card.key ? 'Copied' : 'Copy'"
+                                :aria-label="copiedKey === card.key ? 'Copied' : 'Copy problem'"
+                                @click="copyRow($event, card)"
+                            >
+                                <svg v-if="copiedKey !== card.key" viewBox="0 0 24 24" aria-hidden="true">
+                                    <rect x="8" y="8" width="12" height="12" rx="2"/>
+                                    <path d="M4 16V6a2 2 0 0 1 2-2h10"/>
+                                </svg>
+                                <svg v-else viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="M5 12.5 10 17l9-10"/>
+                                </svg>
+                            </button>
+                            <button
+                                v-if="card.message"
+                                type="button"
+                                class="journal-expand-btn"
+                                :aria-label="isOpen(card.key) ? 'Collapse' : 'Expand'"
+                                :aria-expanded="isOpen(card.key)"
+                                @click.stop="toggleOpen(card.key)"
+                            >
+                                <svg class="journal-expand-icon" :class="{ 'journal-expand-icon--open': isOpen(card.key) }" viewBox="0 0 24 24" aria-hidden="true">
+                                    <polyline points="6 9 12 15 18 9"/>
+                                </svg>
+                            </button>
+                            <span v-else class="journal-expand-spacer" aria-hidden="true"></span>
+                        </div>
+                    </li>
+                    <li
+                        v-else
+                        class="journal-row journal-row--expandable"
+                        :class="{ 'journal-row--open': isOpen(card.key) }"
+                        @click="toggleOpen(card.key)"
+                    >
+                        <span class="dot journal-dot" :class="`dot--${card.status}`" aria-hidden="true"></span>
+                        <div class="journal-copy">
+                            <p class="journal-head">
+                                <span class="journal-action">{{ card.label }}</span>
+                                <span class="journal-name">{{ card.name }}</span>
+                                <span class="journal-status" :class="`journal-status--${card.status}`">{{ card.statusLabel }}</span>
+                            </p>
+                            <p
+                                v-if="!isOpen(card.key)"
+                                class="journal-message"
+                                :title="card.summary"
+                            >{{ card.summary }}</p>
+                            <dl v-else class="journal-fields" @click.stop>
+                                <template v-for="[label, value] in card.fields" :key="label">
+                                    <dt>{{ label }}</dt>
+                                    <dd>{{ value }}</dd>
+                                </template>
+                            </dl>
+                        </div>
+                        <div class="journal-time">
+                            <span class="journal-range">{{ card.range }}</span>
+                            <span class="journal-duration">{{ card.duration }}</span>
+                        </div>
+                        <div class="journal-actions">
+                            <button
+                                type="button"
+                                class="journal-copy-btn"
+                                :class="{ 'journal-copy-btn--done': copiedKey === card.key }"
+                                :title="copiedKey === card.key ? 'Copied' : 'Copy'"
+                                :aria-label="copiedKey === card.key ? 'Copied' : 'Copy action'"
+                                @click="copyAction($event, card)"
+                            >
+                                <svg v-if="copiedKey !== card.key" viewBox="0 0 24 24" aria-hidden="true">
+                                    <rect x="8" y="8" width="12" height="12" rx="2"/>
+                                    <path d="M4 16V6a2 2 0 0 1 2-2h10"/>
+                                </svg>
+                                <svg v-else viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="M5 12.5 10 17l9-10"/>
+                                </svg>
+                            </button>
+                            <button
+                                type="button"
+                                class="journal-expand-btn"
+                                :aria-label="isOpen(card.key) ? 'Collapse' : 'Expand'"
+                                :aria-expanded="isOpen(card.key)"
+                                @click.stop="toggleOpen(card.key)"
+                            >
+                                <svg class="journal-expand-icon" :class="{ 'journal-expand-icon--open': isOpen(card.key) }" viewBox="0 0 24 24" aria-hidden="true">
+                                    <polyline points="6 9 12 15 18 9"/>
+                                </svg>
+                            </button>
+                        </div>
+                    </li>
+                </template>
             </ul>
         </template>
     </div>
@@ -349,17 +523,24 @@ onUnmounted(() => {
 
 .bar-track {
     position: relative;
-    height: 0.75rem;
-    border-radius: 4px;
+    height: 0.375rem;
+    border-radius: 3px;
     overflow: hidden;
     background: #c7c7cc;
 }
 
 .bar-segment,
-.bar-future {
+.bar-future,
+.bar-action {
     position: absolute;
     top: 0;
     bottom: 0;
+}
+
+.bar-action {
+    background: #2f5d8c;
+    min-width: 2px;
+    z-index: 1;
 }
 
 .bar-segment {
@@ -442,14 +623,21 @@ onUnmounted(() => {
     background: #f5a524;
 }
 
-.dot--ok {
+.dot--ok,
+.dot--done {
     background: #3cae3a;
 }
 
-.journal-title {
-    margin: 0.25rem 0 0;
-    font-size: 0.95rem;
-    font-weight: 400;
+.dot--failed {
+    background: #d92d20;
+}
+
+.dot--running {
+    background: #5d7364;
+}
+
+.dot--action {
+    background: #2f5d8c;
 }
 
 .journal {
@@ -512,6 +700,46 @@ onUnmounted(() => {
 
 .journal-status--warning {
     color: #c4840a;
+}
+
+.journal-status--done {
+    color: #3f7f3d;
+}
+
+.journal-status--failed {
+    color: #d92d20;
+}
+
+.journal-status--running {
+    color: #5d7364;
+}
+
+.journal-action {
+    flex: 0 0 auto;
+    color: var(--gray);
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+
+.journal-fields {
+    margin: 0.2rem 0 0;
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 0.15rem 0.75rem;
+    font-size: 0.8125rem;
+    cursor: text;
+}
+
+.journal-fields dt {
+    color: var(--gray);
+}
+
+.journal-fields dd {
+    margin: 0;
+    font-weight: 300;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 
 .journal-message {

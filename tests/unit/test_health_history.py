@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from src.allgreen.serviceapi.backend.health_journal import (
+    build_actions,
     build_journal,
     card_status,
     day_window,
@@ -161,6 +162,59 @@ def test_gone_card_stops_contributing():
         ("ok", z(at(5)), z(END)),
     ]
     assert journal["problems"][0]["end"] == z(at(5))
+
+
+def action(id, started, finished, status="done", kind="restart", **extra):
+    return {
+        "id": id, "service": "inn", "category": "ru", "name": "inn", "action": kind, "status": status,
+        "actor": "greeny", "reason": "Healthcheck failed", "error": "", "details": "Unit: allgreen__name_inn",
+        "machine_ip": "10.0.0.5", "systemd_name": "allgreen__name_inn__env_prod", "env": "prod",
+        "started_at": at(started) if started is not None else None,
+        "finished_at": at(finished) if finished is not None else None,
+        **extra,
+    }
+
+
+@pytest.mark.unit
+def test_action_overlapping_the_day_is_clipped():
+    rows = [
+        action(2, 23.9, 24.2, kind="stop"),
+        action(1, -0.1, 0.05),
+    ]
+    actions = build_actions(rows, START, END)
+    assert [(a["id"], a["action"], a["start"], a["end"]) for a in actions] == [
+        (1, "restart", z(START), z(at(0.05))),
+        (2, "stop", z(at(23.9)), z(END)),
+    ]
+    assert actions[0] == {
+        "id": 1, "action": "restart", "status": "done", "name": "inn",
+        "start": z(START), "end": z(at(0.05)),
+        "actor": "greeny", "reason": "Healthcheck failed", "machine_ip": "10.0.0.5",
+        "systemd_name": "allgreen__name_inn__env_prod", "env": "prod", "error": "",
+        "details": "Unit: allgreen__name_inn",
+    }
+
+
+@pytest.mark.unit
+def test_action_outside_the_day_is_omitted():
+    rows = [
+        action(1, -3, -2),
+        action(2, -1, 0),
+        action(3, 25, 26),
+        action(4, 5, 5.01),
+    ]
+    assert [a["id"] for a in build_actions(rows, START, END)] == [4]
+
+
+@pytest.mark.unit
+def test_running_action_ends_at_observed_end():
+    now = at(10)
+    rows = [action(1, 9.5, None, status="running", kind="start"), action(2, 11, None, status="running")]
+    actions = build_actions(rows, START, now)
+    assert len(actions) == 1
+    assert actions[0]["status"] == "running"
+    assert actions[0]["start"] == z(at(9.5))
+    assert actions[0]["end"] == z(now)
 
 
 @pytest.mark.unit

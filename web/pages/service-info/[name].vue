@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isPlaceholderRepo, type ServiceDetail, type TeamMemberCard } from '~/composables/useServiceDetail'
+import { isPlaceholderRepo, type ServiceAction, type ServiceDetail, type TeamMemberCard } from '~/composables/useServiceDetail'
 
 const route = useRoute()
 const router = useRouter()
@@ -34,6 +34,23 @@ const dutyLeaving = ref(false)
 const dutyNote = ref('')
 const dutyTarget = ref<TeamMemberCard | null>(null)
 const dutyDialog = ref<{ title: string; body: string; confirmLabel: string; busy: boolean } | null>(null)
+const actionDialog = ref<ServiceAction | null>(null)
+
+const ACTION_COPY: Record<ServiceAction, { title: string; confirm: string }> = {
+    restart: { title: 'Restart this service?', confirm: 'Restart' },
+    stop: { title: 'Stop this service?', confirm: 'Stop' },
+    start: { title: 'Start this service?', confirm: 'Start' },
+}
+
+const actionDialogBody = computed(() => {
+    const action = actionDialog.value
+    const current = detail.value
+    if (!action || !current) return ''
+    const where = current.machine ? ` on ${current.machine}` : ''
+    if (action === 'restart') return `${current.title}${where} will stop and start again. It will be briefly unavailable.`
+    if (action === 'stop') return `${current.title}${where} will stay stopped until it is started again.`
+    return `${current.title}${where} will start.`
+})
 
 function cloneLinks(items: { title: string; url: string }[]) {
     return items.map((item) => ({ title: item.title, url: item.url }))
@@ -90,6 +107,23 @@ function applyLinksModal() {
 function cancelEdit() {
     linksModal.value = false
     editing.value = false
+}
+
+function askAction(action: ServiceAction) {
+    if (!detail.value || pendingAction.value) return
+    actionDialog.value = action
+}
+
+function closeActionDialog() {
+    if (pendingAction.value) return
+    actionDialog.value = null
+}
+
+async function confirmAction() {
+    const action = actionDialog.value
+    if (!action || pendingAction.value) return
+    await runAction(action)
+    actionDialog.value = null
 }
 
 async function toggleChecks() {
@@ -583,7 +617,7 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                         type="button"
                         class="action-btn action-btn--restart"
                         :disabled="!!pendingAction"
-                        @click="runAction('restart')"
+                        @click="askAction('restart')"
                     >
                         <span v-if="pendingAction === 'restart'" class="spinner" aria-hidden="true" />
                         <MetaIcon v-else name="restart" />
@@ -593,11 +627,21 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                         type="button"
                         class="action-btn action-btn--stop"
                         :disabled="!!pendingAction"
-                        @click="runAction('stop')"
+                        @click="askAction('stop')"
                     >
                         <span v-if="pendingAction === 'stop'" class="spinner" aria-hidden="true" />
                         <MetaIcon v-else name="stop" />
                         stop
+                    </button>
+                    <button
+                        type="button"
+                        class="action-btn action-btn--start"
+                        :disabled="!!pendingAction"
+                        @click="askAction('start')"
+                    >
+                        <span v-if="pendingAction === 'start'" class="spinner" aria-hidden="true" />
+                        <MetaIcon v-else name="play" />
+                        start
                     </button>
                 </div>
                 </template>
@@ -754,6 +798,24 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                 </div>
             </div>
         </div>
+        <div v-if="actionDialog" class="modal-overlay" @click.self="closeActionDialog">
+            <div class="modal" role="dialog" aria-modal="true" :aria-label="ACTION_COPY[actionDialog].title">
+                <h2>{{ ACTION_COPY[actionDialog].title }}</h2>
+                <p>{{ actionDialogBody }}</p>
+                <div class="modal-actions">
+                    <button type="button" class="refresh-btn" :disabled="!!pendingAction" @click="closeActionDialog">Cancel</button>
+                    <button
+                        type="button"
+                        class="refresh-btn"
+                        :class="actionDialog === 'stop' ? 'refresh-btn--danger' : 'refresh-btn--save'"
+                        :disabled="!!pendingAction"
+                        @click="confirmAction"
+                    >
+                        {{ pendingAction ? 'Working…' : ACTION_COPY[actionDialog].confirm }}
+                    </button>
+                </div>
+            </div>
+        </div>
         <div v-if="dutyDialog" class="modal-overlay" @click.self="closeDutyDialog">
             <div class="modal" role="dialog" aria-modal="true" :aria-label="dutyDialog.title">
                 <h2>{{ dutyDialog.title }}</h2>
@@ -838,6 +900,17 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
 .refresh-btn--save:hover:not(:disabled) {
     background: #1f63c9;
     border-color: #1f63c9;
+}
+
+.refresh-btn--danger {
+    color: #fff;
+    background: #d15b4a;
+    border-color: #d15b4a;
+}
+
+.refresh-btn--danger:hover:not(:disabled) {
+    background: #c04e3e;
+    border-color: #c04e3e;
 }
 
 .back:hover {
@@ -1253,6 +1326,17 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
     border-color: #c04e3e;
 }
 
+.action-btn--start {
+    color: #fff;
+    background: #5d7364;
+    border-color: #5d7364;
+}
+
+.action-btn--start:hover:not(:disabled) {
+    background: #3f5246;
+    border-color: #3f5246;
+}
+
 .action-btn--pause {
     color: #fff;
     background: #c9892a;
@@ -1266,6 +1350,7 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
 
 .action-btn--restart .spinner,
 .action-btn--stop .spinner,
+.action-btn--start .spinner,
 .action-btn--pause .spinner {
     border-color: rgba(255, 255, 255, 0.35);
     border-top-color: #fff;

@@ -98,8 +98,11 @@ class Server:
             return self.presenter.present(await self.controller.set_service_healthcheck(body))
 
         @self.fast_api.get("/deploy/{action}")
-        async def execute_action_on_deploy(request: Request, deploy_name: str, action: str, machine: str):
-            return self.presenter.present(await self.controller.execute_action_on_deploy(deploy_name, action, machine))
+        async def execute_action_on_deploy(request: Request, deploy_name: str, action: str, machine: str,
+                                           actor: str | None = None, reason: str | None = None):
+            return self.presenter.present(
+                await self.controller.execute_action_on_deploy(deploy_name, action, machine, actor, reason),
+            )
 
         @self.fast_api.get("/deploy-url/get_internal_url")
         async def get_internal_url(request: Request, url: str):

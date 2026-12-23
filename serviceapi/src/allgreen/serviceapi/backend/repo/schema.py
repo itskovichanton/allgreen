@@ -102,6 +102,31 @@ class HealthStatusEventM(BaseModel):
         )
 
 
+class DeployActionEventM(BaseModel):
+    id = AutoField()
+    service = TextField(default='')
+    category = TextField(default='')
+    name = TextField(default='')
+    action = TextField()
+    status = TextField()
+    actor = TextField(default='')
+    reason = TextField(default='')
+    error = TextField(default='')
+    details = TextField(default='')
+    machine_ip = TextField(default='')
+    systemd_name = TextField(default='')
+    env = TextField(default='')
+    started_at = DateTimeField()
+    finished_at = DateTimeField(null=True)
+
+    class Meta:
+        table_name = 'deploy_action_event'
+        indexes = (
+            (('service', 'started_at'), False),
+            (('systemd_name', 'started_at'), False),
+        )
+
+
 class RuntimeSettingM(BaseModel):
     key = CharField(primary_key=True)
     value = TextField()

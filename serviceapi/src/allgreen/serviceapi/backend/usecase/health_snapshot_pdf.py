@@ -14,6 +14,8 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Flowable, HRFlowable, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from src.allgreen.serviceapi.backend.usecase.health_snapshot_content import (
+    ACTION_MARK_COLOR,
+    ACTION_STATUS_COLORS,
     FUTURE_COLOR,
     GREEN,
     GREEN_DARK,
@@ -23,6 +25,7 @@ from src.allgreen.serviceapi.backend.usecase.health_snapshot_content import (
     GREEN_WASH,
     INK,
     MUTED,
+    NO_EVENTS,
     STATUS_COLORS,
     STATUS_LABELS,
     STATUS_TEXT_COLORS,
@@ -30,11 +33,12 @@ from src.allgreen.serviceapi.backend.usecase.health_snapshot_content import (
     SUMMARY,
     TITLE,
     WHITE,
+    action_marks,
     axis_ticks,
     bar_parts,
     fmt_duration,
     future_left,
-    problem_rows,
+    journal_cards,
     snapshot_subtitle,
     snapshot_title,
 )
@@ -163,9 +167,11 @@ def _decorate(subtitle: str):
 class _Pill(Flowable):
     """Coloured status label, same tones as the Health History bar."""
 
-    def __init__(self, status: str, width: float = 56, height: float = 14):
+    def __init__(self, status: str, width: float = 56, height: float = 14, label: str = None, color: str = None):
         super().__init__()
         self.status = status if status in STATUS_LABELS else "unknown"
+        self.label = label or STATUS_LABELS[self.status]
+        self.color = color or STATUS_COLORS[self.status]
         self.width = width
         self.height = height
 
@@ -175,17 +181,17 @@ class _Pill(Flowable):
     def draw(self):
         _regular, bold = _font_names()
         canvas = self.canv
-        canvas.setFillColor(_c(STATUS_COLORS[self.status]))
+        canvas.setFillColor(_c(self.color))
         canvas.roundRect(0, 0, self.width, self.height, self.height / 2, fill=1, stroke=0)
         canvas.setFillColor(colors.white)
         canvas.setFont(bold, 7.5)
-        canvas.drawCentredString(self.width / 2, self.height / 2 - 2.6, STATUS_LABELS[self.status].upper())
+        canvas.drawCentredString(self.width / 2, self.height / 2 - 2.6, self.label.upper())
 
 
 class _DayBar(Flowable):
     """The day as one horizontal bar of status segments, with a local-time axis."""
 
-    _BAR_H = 14
+    _BAR_H = 7
     _AXIS_H = 12
 
     def __init__(self, journal: dict, width: float):
@@ -203,7 +209,7 @@ class _DayBar(Flowable):
         bar_y = self._AXIS_H
         canvas.saveState()
         clip = canvas.beginPath()
-        clip.roundRect(0, bar_y, self.width, self._BAR_H, 4)
+        clip.roundRect(0, bar_y, self.width, self._BAR_H, 2)
         canvas.clipPath(clip, stroke=0, fill=0)
         canvas.setFillColor(_c(STATUS_COLORS["unknown"]))
         canvas.rect(0, bar_y, self.width, self._BAR_H, fill=1, stroke=0)
@@ -216,6 +222,10 @@ class _DayBar(Flowable):
             left = self.width * future / 100
             canvas.setFillColor(_c(FUTURE_COLOR))
             canvas.rect(left, bar_y, self.width - left, self._BAR_H, fill=1, stroke=0)
+        canvas.setFillColor(_c(ACTION_MARK_COLOR))
+        for mark in action_marks(self.journal):
+            canvas.rect(self.width * mark.left / 100, bar_y, max(1.2, self.width * mark.width / 100), self._BAR_H,
+                        fill=1, stroke=0)
         canvas.restoreState()
 
         canvas.setFillColor(_c(MUTED))
@@ -288,36 +298,59 @@ def _legend(styles: dict) -> Paragraph:
     items = [
         f'<font color="{STATUS_COLORS[status]}">●</font> {STATUS_LABELS[status]}' for status in STATUSES
     ]
+    items.append(f'<font color="{ACTION_MARK_COLOR}">●</font> Action')
     items.append('<font color="#d9dcda">●</font> Not yet')
     return Paragraph("&nbsp;&nbsp;&nbsp;".join(items), styles["muted"])
 
 
-def _problems(journal: dict, styles: dict, width: float) -> list:
-    rows = problem_rows(journal)
-    if not rows:
-        return [Paragraph("No problems on this day.", styles["body"])]
+def _head_table(cells: list, width: float) -> Table:
+    head = Table([cells], colWidths=[64, width - 64 - 110, 110])
+    head.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+        ("TOPPADDING", (0, 0), (-1, -1), 0),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+    ]))
+    return head
+
+
+def _problem_block(row, styles: dict, width: float) -> tuple[list, int]:
+    head = _head_table([
+        _Pill(row.status),
+        Paragraph(_text(row.name, 300), styles["name"]),
+        Paragraph(f"{escape(row.range)}<br/><b>{escape(row.duration)}</b>", styles["time"]),
+    ], width)
+    block = [head]
+    if row.message.strip():
+        block.append(Paragraph(_text(row.message, _MAX_MESSAGE_CHARS), styles["message"]))
+    return block, len(row.message)
+
+
+def _action_block(row, styles: dict, width: float) -> tuple[list, int]:
+    color = ACTION_STATUS_COLORS[row.status]
+    head = _head_table([
+        _Pill("unknown", label=row.label, color=GREEN_DARK),
+        Paragraph(_text(row.name, 300), styles["name"]),
+        Paragraph(f"{escape(row.range)}<br/><b>{escape(row.duration)}</b><br/>"
+                  f'<font color="{color}"><b>{escape(row.status_label)}</b></font>', styles["time"]),
+    ], width)
+    lines = "<br/>".join(
+        f'<font color="{MUTED}">{escape(label)}:</font> {_text(value, _MAX_MESSAGE_CHARS)}'
+        for label, value in row.fields
+    )
+    return [head, Paragraph(lines, styles["message"])], sum(len(value) for _label, value in row.fields)
+
+
+def _events(journal: dict, styles: dict, width: float) -> list:
+    cards = journal_cards(journal)
+    if not cards:
+        return [Paragraph(escape(NO_EVENTS), styles["body"])]
     story = []
-    for row in rows:
-        head = Table(
-            [[
-                _Pill(row.status),
-                Paragraph(_text(row.name, 300), styles["name"]),
-                Paragraph(f"{escape(row.range)}<br/><b>{escape(row.duration)}</b>", styles["time"]),
-            ]],
-            colWidths=[64, width - 64 - 110, 110],
-        )
-        head.setStyle(TableStyle([
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("LEFTPADDING", (0, 0), (-1, -1), 0),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-            ("TOPPADDING", (0, 0), (-1, -1), 0),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
-        ]))
-        block = [head]
-        if row.message.strip():
-            block.append(Paragraph(_text(row.message, _MAX_MESSAGE_CHARS), styles["message"]))
+    for kind, row in cards:
+        block, size = _problem_block(row, styles, width) if kind == "problem" else _action_block(row, styles, width)
         # A long message must be free to split across pages.
-        if len(row.message) < _KEEP_TOGETHER_CHARS:
+        if size < _KEEP_TOGETHER_CHARS:
             story.append(KeepTogether(block))
         else:
             story.extend(block)
@@ -343,7 +376,6 @@ def render_pdf(journal: dict, generated_at: str | None = None) -> bytes:
         subject=subtitle,
     )
     width = doc.width
-    problems = journal.get("problems") or []
     story = [
         Paragraph(_text(title, 200), styles["section"]),
         Paragraph(f"Day <b>{escape(str(journal.get('day') or ''))}</b>, "
@@ -357,9 +389,7 @@ def render_pdf(journal: dict, generated_at: str | None = None) -> bytes:
         Spacer(1, 4),
         _legend(styles),
         Spacer(1, 14),
-        Paragraph(f"Problems ({len(problems)})", styles["sub"]),
-        Spacer(1, 8),
-        *_problems(journal, styles, width),
+        *_events(journal, styles, width),
     ]
     if generated_at:
         story += [Spacer(1, 10), Paragraph(f"Generated {escape(generated_at)}.", styles["muted"])]

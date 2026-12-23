@@ -1,6 +1,14 @@
 import type { DeployInfo, DeployService } from '~/types/deploy'
 import { cachedServiceCard, extractDeploys, isPortListening, machineAddress, matchesMachine, rememberServiceHealth, type ServiceCardModel } from '~/composables/useServiceInfo'
 
+export type ServiceAction = 'restart' | 'stop' | 'start'
+
+const ACTION_FAILED_TITLE: Record<ServiceAction, string> = {
+    restart: 'Failed to restart service',
+    stop: 'Failed to stop service',
+    start: 'Failed to start service',
+}
+
 export type ServiceDetail = {
     serviceName: string
     title: string
@@ -284,7 +292,7 @@ export function useServiceDetail(serviceName: Ref<string>, machine: Ref<string>)
     const isRefreshing = ref(false)
     const hasLoadError = ref(false)
     const notFound = ref(false)
-    const pendingAction = ref<'restart' | 'stop' | null>(null)
+    const pendingAction = ref<ServiceAction | null>(null)
 
     let requestSeq = 0
 
@@ -478,7 +486,7 @@ export function useServiceDetail(serviceName: Ref<string>, machine: Ref<string>)
         }
     }
 
-    async function runAction(action: 'restart' | 'stop') {
+    async function runAction(action: ServiceAction) {
         if (pendingAction.value) return
         const current = detail.value
         const deployName = current?.systemdName.trim() ?? ''
@@ -495,8 +503,7 @@ export function useServiceDetail(serviceName: Ref<string>, machine: Ref<string>)
             await load()
         } catch (e) {
             if (e instanceof Error && (e.message === 'access-denied' || e.name === 'HandledApiError')) return
-            const title = action === 'restart' ? 'Failed to restart service' : 'Failed to stop service'
-            showRequestFailed(title, e)
+            showRequestFailed(ACTION_FAILED_TITLE[action], e)
         } finally {
             pendingAction.value = null
         }

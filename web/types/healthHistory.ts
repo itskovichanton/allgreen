@@ -22,6 +22,27 @@ export interface HealthProblem {
     message?: string
 }
 
+export type HealthActionKind = 'restart' | 'stop' | 'start'
+
+export type HealthActionStatus = 'running' | 'done' | 'failed'
+
+/** One restart / stop / start, clipped to the day. A running action ends at `observed_end`. */
+export interface HealthAction {
+    id: number
+    action: HealthActionKind
+    status: HealthActionStatus
+    name: string
+    start: string
+    end: string
+    actor: string
+    reason: string
+    machine_ip: string
+    systemd_name: string
+    env: string
+    error: string
+    details: string
+}
+
 export interface ServiceHistory {
     /** YYYY-MM-DD in `tz`. */
     day: string
@@ -36,6 +57,7 @@ export interface ServiceHistory {
     unknown_seconds: number
     segments: HealthSegment[]
     problems: HealthProblem[]
+    actions: HealthAction[]
 }
 
 export interface ServiceHistoryQuery {

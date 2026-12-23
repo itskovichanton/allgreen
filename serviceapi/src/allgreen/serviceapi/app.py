@@ -9,6 +9,7 @@ from src.mybootstrap_pyauth_itskovichanton.entities import User
 from src.allgreen.serviceapi.backend.apis.error_hook import ErrHook
 from src.allgreen.serviceapi.backend.repo.db import DB
 from src.allgreen.serviceapi.backend.usecase.alerts import Alerts
+from src.allgreen.serviceapi.backend.usecase.deploy_action_recorder import DeployActionRecorder
 from src.allgreen.serviceapi.backend.usecase.deploy_reanimator import DeployReanimatorUseCase
 from src.allgreen.serviceapi.backend.usecase.healthcheck import HealthcheckUseCase
 from src.allgreen.serviceapi.backend.usecase.service_materials import ServiceMaterialsSyncImpl
@@ -28,6 +29,7 @@ class ServiceApiApp(Application):
     healthcheck: HealthcheckUseCase
     service_materials: ServiceMaterialsSyncImpl
     deploy_reanimator_uc: DeployReanimatorUseCase
+    deploy_action_recorder: DeployActionRecorder
     alerts: Alerts
     auther: Authentificator
     err_hook: ErrHook

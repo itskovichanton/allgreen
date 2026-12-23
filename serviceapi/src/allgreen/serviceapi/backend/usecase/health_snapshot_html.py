@@ -3,6 +3,8 @@
 from html import escape
 
 from src.allgreen.serviceapi.backend.usecase.health_snapshot_content import (
+    ACTION_MARK_COLOR,
+    ACTION_STATUS_COLORS,
     FUTURE_COLOR,
     GREEN,
     GREEN_DARK,
@@ -12,6 +14,7 @@ from src.allgreen.serviceapi.backend.usecase.health_snapshot_content import (
     GREEN_WASH,
     INK,
     MUTED,
+    NO_EVENTS,
     STATUS_COLORS,
     STATUS_LABELS,
     STATUS_TEXT_COLORS,
@@ -19,11 +22,12 @@ from src.allgreen.serviceapi.backend.usecase.health_snapshot_content import (
     SUMMARY,
     TITLE,
     WHITE,
+    action_marks,
     axis_ticks,
     bar_parts,
     fmt_duration,
     future_left,
-    problem_rows,
+    journal_cards,
     snapshot_subtitle,
     snapshot_title,
 )
@@ -48,9 +52,10 @@ h3 { margin: 22px 0 8px; font-size: 15px; }
   padding: 10px 8px; text-align: center; }
 .card .value { font-size: 22px; font-weight: 700; }
 .card .label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
-.bar { position: relative; height: 16px; border-radius: 4px; overflow: hidden; background: %(unknown)s; }
+.bar { position: relative; height: 8px; border-radius: 3px; overflow: hidden; background: %(unknown)s; }
 .bar span { position: absolute; top: 0; bottom: 0; min-width: 1px; }
 .bar .future { right: 0; background: %(future)s; }
+.bar .action { background: %(action)s; min-width: 2px; z-index: 1; }
 .axis { position: relative; height: 16px; color: %(muted)s; font-size: 11px; margin-top: 3px; }
 .axis span { position: absolute; transform: translateX(-50%%); }
 .axis span.first { transform: none; }
@@ -79,6 +84,15 @@ button.ctl:hover { background: %(pale)s; }
   font: 12.5px/1.45 "DejaVu Sans Mono", Menlo, Consolas, monospace; color: %(ink)s; }
 .problem:not(.open) .message { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
   overflow: hidden; color: %(muted)s; }
+.action .sub { display: block; font-weight: 400; color: %(muted)s; font-size: 12.5px; margin-top: 2px;
+  word-break: break-word; }
+.action .state { font-weight: 700; }
+.action .body { margin: 0; padding: 0 12px 10px 38px; display: none; grid-template-columns: max-content 1fr;
+  gap: 3px 12px; font-size: 12.5px; }
+.action.open .body { display: grid; }
+.action .body dt { color: %(muted)s; }
+.action .body dd { margin: 0; white-space: pre-wrap; word-break: break-word; }
+.action .body dd.mono { font: 12px/1.45 "DejaVu Sans Mono", Menlo, Consolas, monospace; }
 .note { color: %(muted)s; }
 .generated { margin-top: 18px; color: %(muted)s; font-size: 12px; }
 .footer { position: fixed; left: 0; right: 0; bottom: 0; height: 46px; pointer-events: none; }
@@ -88,12 +102,13 @@ button.ctl:hover { background: %(pale)s; }
 @media print {
   .toolbar button { display: none; }
   .problem .message { display: block !important; -webkit-line-clamp: unset !important; color: %(ink)s !important; }
+  .action .body { display: grid !important; }
   .footer { position: static; }
 }
 """ % {
     "wash": GREEN_WASH, "ink": INK, "green": GREEN, "dark": GREEN_DARK, "pale": GREEN_PALE, "soft": GREEN_SOFT,
     "white": WHITE, "line": GREEN_LINE, "muted": MUTED, "unknown": STATUS_COLORS["unknown"],
-    "future": FUTURE_COLOR,
+    "future": FUTURE_COLOR, "action": ACTION_MARK_COLOR,
 }
 
 _SCRIPT = """
@@ -185,6 +200,11 @@ def _bar(journal: dict) -> str:
     future = future_left(journal)
     if future < 100:
         spans.append(f'<span class="future" style="left:{future:.3f}%" title="Not yet"></span>')
+    for mark in action_marks(journal):
+        spans.append(
+            f'<span class="action" style="left:{mark.left:.3f}%;width:{mark.width:.3f}%" '
+            f'title="{escape(mark.title)}"></span>'
+        )
     ticks = axis_ticks(journal)
     labels = []
     for index, (label, left) in enumerate(ticks):
@@ -194,6 +214,7 @@ def _bar(journal: dict) -> str:
         f'<li><span class="dot" style="background:{STATUS_COLORS[status]}"></span>{escape(STATUS_LABELS[status])}</li>'
         for status in STATUSES
     )
+    legend += f'<li><span class="dot" style="background:{ACTION_MARK_COLOR}"></span>Action</li>'
     legend += '<li><span class="dot" style="background:#d9dcda"></span>Not yet</li>'
     return (
         f'<div class="bar" role="img" aria-label="Health for {escape(str(journal.get("day") or ""))}">'
@@ -206,30 +227,68 @@ _CHEVRON = ('<svg class="chevron" viewBox="0 0 16 16" aria-hidden="true">'
             '<path d="M6 3 L11 8 L6 13" fill="none" stroke="currentColor" stroke-width="2"/></svg>')
 
 
-def _problems(journal: dict) -> str:
-    rows = problem_rows(journal)
+_MONO_FIELDS = ("Unit", "Error", "Details")
+
+
+def _problem_card(row, index: int) -> str:
+    message_id = f"problem-message-{index}"
+    message = (f'<pre class="message" id="{message_id}">{escape(row.message)}</pre>'
+               if row.message.strip() else "")
+    return (
+        f'<li class="problem" style="border-left-color:{STATUS_COLORS[row.status]}">'
+        f'<button type="button" class="head" aria-expanded="false" aria-controls="{message_id}">'
+        f'{_CHEVRON}'
+        f'<span class="pill" style="background:{STATUS_COLORS[row.status]}">{escape(row.label)}</span>'
+        f'<span class="name">{escape(row.name)}</span>'
+        f'<span class="time">{escape(row.range)}<br><b>{escape(row.duration)}</b></span>'
+        f'</button>{message}</li>'
+    )
+
+
+def _action_card(row, index: int) -> str:
+    body_id = f"action-body-{index}"
+    values = dict(row.fields)
+    sub = " · ".join(part for part in (
+        f"by {values.get('By', 'unknown')}",
+        values.get("Reason", ""),
+    ) if part and part != "—")
+    fields = "".join(
+        f'<dt>{escape(label)}</dt><dd class="{"mono" if label in _MONO_FIELDS else ""}">{escape(value)}</dd>'
+        for label, value in row.fields
+    )
+    color = ACTION_STATUS_COLORS[row.status]
+    return (
+        f'<li class="problem action" style="border-left-color:{color}">'
+        f'<button type="button" class="head" aria-expanded="false" aria-controls="{body_id}">'
+        f'{_CHEVRON}'
+        f'<span class="pill" style="background:{GREEN_DARK}">{escape(row.label)}</span>'
+        f'<span class="name">{escape(row.name)}<span class="sub">{escape(sub)}</span></span>'
+        f'<span class="time">{escape(row.range)}<br><b>{escape(row.duration)}</b><br>'
+        f'<span class="state" style="color:{color}">{escape(row.status_label)}</span></span>'
+        f'</button><dl class="body" id="{body_id}">{fields}</dl></li>'
+    )
+
+
+def _events(journal: dict) -> str:
+    cards = journal_cards(journal)
     toolbar = (
-        f'<div class="toolbar"><h3>Problems ({len(rows)})</h3>'
+        '<div class="toolbar">'
         + ('<button type="button" class="ctl" id="expand-all">Expand all</button>'
-           '<button type="button" class="ctl" id="collapse-all">Collapse all</button>' if rows else "")
+           '<button type="button" class="ctl" id="collapse-all">Collapse all</button>' if cards else "")
         + "</div>"
     )
-    if not rows:
-        return toolbar + '<p class="note">No problems on this day.</p>'
+    if not cards:
+        return toolbar + f'<p class="note">{escape(NO_EVENTS)}</p>'
     items = []
-    for index, row in enumerate(rows):
-        message_id = f"problem-message-{index}"
-        message = (f'<pre class="message" id="{message_id}">{escape(row.message)}</pre>'
-                   if row.message.strip() else "")
-        items.append(
-            f'<li class="problem" style="border-left-color:{STATUS_COLORS[row.status]}">'
-            f'<button type="button" class="head" aria-expanded="false" aria-controls="{message_id}">'
-            f'{_CHEVRON}'
-            f'<span class="pill" style="background:{STATUS_COLORS[row.status]}">{escape(row.label)}</span>'
-            f'<span class="name">{escape(row.name)}</span>'
-            f'<span class="time">{escape(row.range)}<br><b>{escape(row.duration)}</b></span>'
-            f'</button>{message}</li>'
-        )
+    problem_index = 0
+    action_index = 0
+    for kind, row in cards:
+        if kind == "problem":
+            items.append(_problem_card(row, problem_index))
+            problem_index += 1
+        else:
+            items.append(_action_card(row, action_index))
+            action_index += 1
     return toolbar + f'<ul class="problems">{"".join(items)}</ul>'
 
 
@@ -253,7 +312,7 @@ def render_html(journal: dict, generated_at: str | None = None) -> bytes:
         + _summary(journal)
         + "<h3>Day</h3>"
         + _bar(journal)
-        + _problems(journal)
+        + _events(journal)
         + generated
         + "</main>"
         + _footer()

@@ -22,7 +22,7 @@ class PaaS(Protocol):
                      with_syslog_problems=False) -> DeployListing:
         ...
 
-    def execute_deploy_action(self, action, machine, deploy_name):
+    def execute_deploy_action(self, action, machine, deploy_name, actor: str = None, reason: str = None):
         ...
 
 
@@ -47,7 +47,12 @@ class PaaSImpl(PaaS):
                                        "filter": to_dict_deep(filter)}),
         )
 
-    def execute_deploy_action(self, action, machine, deploy_name):
+    def execute_deploy_action(self, action, machine, deploy_name, actor: str = None, reason: str = None):
+        params = {"deploy_name": deploy_name, "machine": machine}
+        if actor:
+            params["actor"] = actor
+        if reason:
+            params["reason"] = reason
         return parse_response(self._session.get(timeout=300, url=f"{self.config.url}/deploy/{action}",
-                                                params={"deploy_name": deploy_name, "machine": machine}),
+                                                params=params),
                               )

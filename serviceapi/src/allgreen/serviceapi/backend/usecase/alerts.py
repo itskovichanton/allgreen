@@ -13,11 +13,11 @@ from src.allgreen.serviceapi.backend.entity.common import Deploy, HealthcheckRes
 from src.allgreen.serviceapi.backend.usecase.healthcheck_settings import HealthcheckSettings
 from src.allgreen.serviceapi.backend.usecase.logger_cards import is_logger_idle_checker, logger_idle_problems
 from src.allgreen.serviceapi.backend.usecase.deploy_actions import DEPLOY_ACTION_STATUS_STARTED, DEPLOY_ACTION_STATUS_DONE, \
-    DEPLOY_ACTION_STATUS_FAILED, DEPLOY_ACTION_RESTART, DEPLOY_ACTION_STOP
+    DEPLOY_ACTION_STATUS_FAILED, DEPLOY_ACTION_RESTART, DEPLOY_ACTION_STOP, DEPLOY_ACTION_START
 from src.allgreen.serviceapi.backend.usecase.list_deploys import ListDeploysUseCase
 from src.allgreen.serviceapi.backend.usecase.recommendations import _get_cpu_recommendations, _get_machine_resource_guttlers
 from src.allgreen.serviceapi.common.events import EVENT_DEPLOY_HEALTHCHECK_BAD, EVENT_DEPLOY_RESTARTED, \
-    EVENT_DEPLOY_STOPPED, EVENT_DEPLOY_HEALTHCHECK_FIXED, EVENT_MACHINE_HEALTHCHECK_BAD, \
+    EVENT_DEPLOY_STOPPED, EVENT_DEPLOY_STARTED, EVENT_DEPLOY_HEALTHCHECK_FIXED, EVENT_MACHINE_HEALTHCHECK_BAD, \
     EVENT_MACHINE_HEALTHCHECK_FIXED, EVENT_DEPLOY_HEALTHCHECK_WARNING, add_event, EVENT_DEPLOY_ERRORS_RECEIVED, \
     EVENT_SENTRY_EVENT, EVENT_DEPLOY_HEALTHCHECK_COMPLETED
 
@@ -37,6 +37,8 @@ def _get_action(action: str):
         return "restart"
     if action == DEPLOY_ACTION_STOP:
         return "stop"
+    if action == DEPLOY_ACTION_START:
+        return "start"
     return action
 
 
@@ -660,7 +662,7 @@ class Alerts:
         )
 
     def _on_deploy_action_finished(self, deploy: Deploy, action: str, machine: Machine | str, status: str, err=None,
-                                   actor=None, reason=None):
+                                   actor=None, reason=None, **_):
         who = f"\nBy: {actor}" if actor else ""
         why = f"\nReason: {reason}" if reason else ""
         self.send_to_deploy_team(subject=f"Action '{_get_action(action)}' on deploy '{deploy.get_name()}'",
@@ -773,5 +775,6 @@ class Alerts:
         add_event(self._on_healthcheck_completed, EVENT_DEPLOY_HEALTHCHECK_COMPLETED)
         add_event(self._on_deploy_action_finished, EVENT_DEPLOY_STOPPED)
         add_event(self._on_deploy_action_finished, EVENT_DEPLOY_RESTARTED)
+        add_event(self._on_deploy_action_finished, EVENT_DEPLOY_STARTED)
         add_event(self._on_deploy_error_received, EVENT_DEPLOY_ERRORS_RECEIVED)
         add_event(self._on_sentry_event_received, EVENT_SENTRY_EVENT)

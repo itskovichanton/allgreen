@@ -16,7 +16,8 @@ class ServiceApi(Protocol):
     def search_deploys(self, filter: Deploy, with_healthcheck=False, with_machines=False, with_syslog_problems=False) -> DeployListing:
         ...
 
-    def execute_action_on_deploy(self, deploy: Deploy | str, action: str, machine: Machine | str):
+    def execute_action_on_deploy(self, deploy: Deploy | str, action: str, machine: Machine | str,
+                                 actor: str = None, reason: str = None):
         ...
 
     def machine_status(self, ip: str = None) -> list:
@@ -76,13 +77,19 @@ class ServiceApiImpl(ServiceApi):
                                                  timeout=120),
                               cl=DeployListing)
 
-    def execute_action_on_deploy(self, deploy: Deploy | str, action: str, machine: Machine | str):
+    def execute_action_on_deploy(self, deploy: Deploy | str, action: str, machine: Machine | str,
+                                 actor: str = None, reason: str = None):
+        params = {
+            "deploy_name": deploy.systemd_name,
+            "machine": machine,
+            "action": action,
+        }
+        if actor:
+            params["actor"] = actor
+        if reason:
+            params["reason"] = reason
         return parse_response(self._session.get(url=self._get_endpoint_url(f"deploy/{action}"),
-                                                params={
-                                                    "deploy_name": deploy.systemd_name,
-                                                    "machine": machine,
-                                                    "action": action,
-                                                },
+                                                params=params,
                                                 timeout=120))
 
     def machine_status(self, ip: str = None) -> list:

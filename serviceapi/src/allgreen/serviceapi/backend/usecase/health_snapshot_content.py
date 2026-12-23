@@ -51,6 +51,24 @@ STATUS_TEXT_COLORS = {
 FUTURE_COLOR = "#f2f2f4"
 MACHINES_TITLE = "Machines"
 
+ACTION_LABELS = {
+    "restart": "Restart",
+    "stop": "Stop",
+    "start": "Start",
+}
+ACTION_STATUS_LABELS = {
+    "running": "Running",
+    "done": "Done",
+    "failed": "Failed",
+}
+ACTION_STATUS_COLORS = {
+    "running": GREEN,
+    "done": STATUS_COLORS["ok"],
+    "failed": STATUS_COLORS["error"],
+}
+NO_EVENTS = "No events on this day."
+ACTION_MARK_COLOR = "#2f5d8c"
+
 
 @dataclass
 class BarPart:
@@ -67,6 +85,29 @@ class ProblemRow:
     range: str
     duration: str
     message: str
+    start_ms: float = 0
+    end_ms: float = 0
+
+
+@dataclass
+class ActionRow:
+    action: str
+    label: str
+    name: str
+    status: str
+    status_label: str
+    range: str
+    duration: str
+    fields: list[tuple[str, str]]
+    start_ms: float = 0
+    end_ms: float = 0
+
+
+@dataclass
+class ActionMark:
+    left: float
+    width: float
+    title: str
 
 
 def fmt_duration(total_seconds) -> str:
@@ -208,5 +249,82 @@ def problem_rows(journal: dict) -> list[ProblemRow]:
             range=f"{clock_on_day(problem.get('start'), journal)}–{clock_on_day(problem.get('end'), journal)}",
             duration=fmt_duration(seconds),
             message=str(problem.get("message") or ""),
+            start_ms=start.timestamp() if start else 0,
+            end_ms=end.timestamp() if end else 0,
         ))
     return rows
+
+
+def _still_today(journal: dict) -> bool:
+    observed = as_utc_naive(journal.get("observed_end"))
+    end = as_utc_naive(journal.get("window_end"))
+    return observed is not None and end is not None and observed < end
+
+
+def action_rows(journal: dict) -> list[ActionRow]:
+    rows = []
+    today = _still_today(journal)
+    for item in journal.get("actions") or []:
+        action = str(item.get("action") or "").strip().lower()
+        status = str(item.get("status") or "").strip().lower()
+        start = as_utc_naive(item.get("start"))
+        end = as_utc_naive(item.get("end"))
+        seconds = (end - start).total_seconds() if start and end else 0
+        running = status == "running"
+        end_text = "now" if running and today else clock_on_day(item.get("end"), journal)
+        status_label = ACTION_STATUS_LABELS.get(status, status.capitalize() or "Unknown")
+        fields = [
+            ("By", str(item.get("actor") or "").strip() or "unknown"),
+            ("Reason", str(item.get("reason") or "").strip() or "—"),
+            ("Machine", str(item.get("machine_ip") or "").strip()),
+            ("Unit", str(item.get("systemd_name") or "").strip()),
+            ("Env", str(item.get("env") or "").strip()),
+            ("Status", status_label),
+            ("Error", str(item.get("error") or "").strip()),
+            ("Details", str(item.get("details") or "").strip()),
+        ]
+        rows.append(ActionRow(
+            action=action,
+            label=ACTION_LABELS.get(action, action.capitalize() or "Action"),
+            name=card_name(item.get("name") or item.get("systemd_name") or ""),
+            status=status if status in ACTION_STATUS_COLORS else "done",
+            status_label=status_label,
+            range=f"{clock_on_day(item.get('start'), journal)}–{end_text}",
+            duration=fmt_duration(seconds),
+            fields=[(label, value) for label, value in fields if value],
+            start_ms=start.timestamp() if start else 0,
+            end_ms=end.timestamp() if end else 0,
+        ))
+    return rows
+
+
+def journal_cards(journal: dict) -> list[tuple[str, ProblemRow | ActionRow]]:
+    """Problems and actions in one list, newest end first so a card that lasts until now is on top."""
+    cards: list[tuple[str, ProblemRow | ActionRow]] = [
+        *(("problem", row) for row in problem_rows(journal)),
+        *(("action", row) for row in action_rows(journal)),
+    ]
+    cards.sort(key=lambda item: (item[1].end_ms, item[1].start_ms), reverse=True)
+    return cards
+
+
+def action_marks(journal: dict) -> list[ActionMark]:
+    """Restart / stop / start spans on the same day bar as the health segments."""
+    start, span = _window(journal)
+    if start is None:
+        return []
+    marks = []
+    for item in journal.get("actions") or []:
+        left = _percent_at(item.get("start"), start, span)
+        width = _percent_at(item.get("end"), start, span) - left
+        if width <= 0:
+            width = 0.35
+        action = str(item.get("action") or "").strip().lower()
+        label = ACTION_LABELS.get(action, action.capitalize() or "Action")
+        name = card_name(item.get("name") or item.get("systemd_name") or "")
+        marks.append(ActionMark(
+            left=left,
+            width=min(width, max(0.0, 100.0 - left)),
+            title=f"{label} {name}".strip(),
+        ))
+    return marks

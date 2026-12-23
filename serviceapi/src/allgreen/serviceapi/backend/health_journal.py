@@ -77,6 +77,45 @@ def build_journal(events: list[dict], window_start: datetime.datetime, window_en
     }
 
 
+def build_actions(rows: list[dict], window_start: datetime.datetime,
+                  observed_end: datetime.datetime) -> list[dict]:
+    """Restart / stop / start rows clipped to [window_start, observed_end].
+
+    Each row has ``started_at`` and ``finished_at`` (naive UTC, ``finished_at`` is None while
+    running). A running action ends at ``observed_end`` and keeps its running status.
+    """
+    result = []
+    for row in rows or []:
+        started = as_utc_naive(row.get("started_at"))
+        finished = as_utc_naive(row.get("finished_at"))
+        if started is None or started >= observed_end:
+            continue
+        if finished is not None and (finished <= window_start or finished < started):
+            continue
+        start = max(started, window_start)
+        end = min(finished if finished is not None else observed_end, observed_end)
+        result.append({
+            "id": row.get("id"),
+            "action": str(row.get("action") or ""),
+            "status": str(row.get("status") or ""),
+            "name": str(row.get("name") or row.get("service") or ""),
+            "start": iso_z(start),
+            "end": iso_z(max(end, start)),
+            "actor": str(row.get("actor") or ""),
+            "reason": str(row.get("reason") or ""),
+            "machine_ip": str(row.get("machine_ip") or ""),
+            "systemd_name": str(row.get("systemd_name") or ""),
+            "env": str(row.get("env") or ""),
+            "error": str(row.get("error") or ""),
+            "details": str(row.get("details") or ""),
+            "_sort": (start, row.get("id") or 0),
+        })
+    result.sort(key=lambda item: item["_sort"])
+    for item in result:
+        item.pop("_sort")
+    return result
+
+
 def _card_intervals(events: list[dict], window_start, observed_end) -> list[dict]:
     """Per card, the clipped spans it spent in ok/warning/error. A gone card contributes nothing."""
     by_card: dict[str, list[dict]] = {}

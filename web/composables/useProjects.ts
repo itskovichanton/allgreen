@@ -398,6 +398,7 @@ export function useProjects() {
             ...result,
             segments: Array.isArray(result.segments) ? result.segments : [],
             problems: Array.isArray(result.problems) ? result.problems : [],
+            actions: Array.isArray(result.actions) ? result.actions : [],
         } as ServiceHistory
     }
 

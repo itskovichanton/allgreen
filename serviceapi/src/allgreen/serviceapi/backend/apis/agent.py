@@ -6,9 +6,12 @@ from retrying import retry
 from src.mybootstrap_core_itskovichanton.logger import LoggerService
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
 from src.mybootstrap_mvc_fastapi_itskovichanton.utils import parse_response
+from src.mybootstrap_mvc_itskovichanton.exceptions import CoreException
 
 from src.allgreen.serviceapi.backend.entity.common import MachineInfo, Deploy, PortHealth
 from src.allgreen.serviceapi.backend.repo.machine import MachineRepo
+
+ERR_REASON_AGENT_ENDPOINT_MISSING = "AGENT_ENDPOINT_MISSING"
 
 
 @dataclass
@@ -42,6 +45,10 @@ class Agent(Protocol):
         ...
 
     def stop_service(self, ip: str, service: str):
+        ...
+
+    def start_service(self, ip: str, service: str):
+        """Raises CoreException(reason=ERR_REASON_AGENT_ENDPOINT_MISSING) on agents without /start_service."""
         ...
 
     def get_port_health(self, ip: str, port: int) -> PortHealth:
@@ -121,6 +128,13 @@ class AgentImpl(Agent):
     def restart_service(self, ip: str, service: str):
         return self._execute_action(ip, service, endpoint="restart_service")
 
+    def start_service(self, ip: str, service: str):
+        response = self._get(ip, "start_service", service=service)
+        if response.status_code == 404:
+            raise CoreException(message=f"Agent on {ip} has no start_service endpoint",
+                                reason=ERR_REASON_AGENT_ENDPOINT_MISSING)
+        return parse_response(response)
+
     def analyze_syslog(self, ip: str, service: str):
         return self._call(ip, service=service, endpoint='analyze_syslog')
 
@@ -166,12 +180,12 @@ class AgentImpl(Agent):
             return int(port)
         return int(self.config.port or 4001)
 
-    def _call(self, ip, endpoint, cl=None, **kwargs):
-        return parse_response(
-            self._session.get(
-                url=f"http://{ip}:{self._agent_port(ip)}/{endpoint}",
-                params=kwargs,
-                auth=self._credentials(ip),
-            ),
-            cl=cl,
+    def _get(self, ip, endpoint, **kwargs):
+        return self._session.get(
+            url=f"http://{ip}:{self._agent_port(ip)}/{endpoint}",
+            params=kwargs,
+            auth=self._credentials(ip),
         )
+
+    def _call(self, ip, endpoint, cl=None, **kwargs):
+        return parse_response(self._get(ip, endpoint, **kwargs), cl=cl)

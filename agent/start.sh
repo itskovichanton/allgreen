@@ -15,6 +15,7 @@ exec shell2http \
   GET:/get_service_info "bash ${ROOT}/scripts/get_service_info.sh \$v_service" \
   GET:/restart_service "bash ${ROOT}/scripts/restart_service.sh \$v_service" \
   GET:/stop_service "bash ${ROOT}/scripts/stop_service.sh \$v_service" \
+  GET:/start_service "bash ${ROOT}/scripts/start_service.sh \$v_service" \
   GET:/find_services "bash ${ROOT}/scripts/find_services.sh \$v_service" \
   GET:/analyze_syslog "bash ${ROOT}/scripts/exec_analyze_systemd_logs.sh \$v_service" \
   GET:/get_port_health "bash ${ROOT}/scripts/get_port_health.sh \$port" \

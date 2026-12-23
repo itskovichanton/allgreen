@@ -18,7 +18,7 @@ from src.allgreen.alerts.backend.usecase.telegrambot import TelegramBotClient
 from src.allgreen.alerts.entities.common import DEPLOY_MUTATE_PERMISSIONS, Deploy, Machine
 
 sep = '\n'
-_MUTATING_ACTIONS = frozenset({"stop", "restart"})
+_MUTATING_ACTIONS = frozenset({"stop", "restart", "start"})
 
 
 def _get_machine_msg(machine: Machine):
@@ -121,9 +121,9 @@ class DeployControlPanel:
             case "set_action":
                 if args.get("set_action") in _MUTATING_ACTIONS and not self._can_operate(who):
                     await self.tg.send_msg(
-                        "No permission for Stop/Restart (need service_actions or operate_deploys).",
-                        thread=thread_id, ttl_sec=15,
-                        key=f"panel-noperm:{username}:{thread_id}",
+                    "No permission for Stop/Restart/Start (need service_actions or operate_deploys).",
+                    thread=thread_id, ttl_sec=15,
+                    key=f"panel-noperm:{username}:{thread_id}",
                     )
                     return
                 self._set_current_action(args, username, thread_id)
@@ -245,6 +245,7 @@ class DeployControlPanel:
         keyboard.append([
             self._create_set_action_button("⏹️ Stop", "stop"),
             self._create_set_action_button("♻️ Restart", "restart"),
+            self._create_set_action_button("▶️ Start", "start"),
             self._create_exec_action_button("🔄 Refresh", "refresh_menu", category=category),
         ])
         keyboard.append([
@@ -267,7 +268,7 @@ class DeployControlPanel:
             return await self._exec_action_common_info(thread_id, **args)
         if action in _MUTATING_ACTIONS and not self._can_operate(who):
             await self.tg.send_msg(
-                "No permission for Stop/Restart (need service_actions or operate_deploys).",
+                "No permission for Stop/Restart/Start (need service_actions or operate_deploys).",
                 thread=thread_id, ttl_sec=15,
                 key=f"panel-noperm-exec:{actor_username}:{thread_id}",
             )
@@ -382,7 +383,9 @@ class DeployControlPanel:
         await self.tg.send_msg(f"{actor_username} started action {action.upper()} for {args}",
                                thread=thread_id, key=f"_execute_deploy_action:{actor_username}:{action}:{args}",
                                ttl_sec=10)
-        return self.paas.execute_deploy_action(action=action, machine=args["machine"], deploy_name=args["systemd_name"])
+        return self.paas.execute_deploy_action(action=action, machine=args["machine"], deploy_name=args["systemd_name"],
+                                               actor=actor_username or "telegram",
+                                               reason=f"Manual {action} from Telegram")
 
     async def _send_machine_health(self, thread_id, m: Machine):
 
