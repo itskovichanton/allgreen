@@ -17,18 +17,25 @@ from src.allgreen.adminapi.backend.apis.alerts_api import AlertsApi
 from src.allgreen.adminapi.backend.apis.service_api import ServiceApi
 from src.allgreen.adminapi.backend.repo.schema import UserM, database
 from src.allgreen.adminapi.backend.usecase.daily_report_content import (
+    FORMAT_LABELS,
+    FORMAT_MIME,
     due_slot,
     email_html,
     email_subject,
     email_text,
     format_send_time,
     iso_z,
+    parse_formats,
     parse_iso,
+    parse_sections,
     parse_send_time,
-    pdf_filename,
+    report_filename,
     slot_key,
+    stored_formats,
+    stored_sections,
     telegram_caption,
 )
+from src.allgreen.adminapi.backend.usecase.daily_report_html import render_html
 from src.allgreen.adminapi.backend.usecase.daily_report_pdf import render_pdf
 from src.allgreen.adminapi.backend.usecase.system_settings import (
     SystemSettingsUseCase,
@@ -42,6 +49,8 @@ from src.allgreen.greeny import GREENY_USERNAME
 _SEND_TIME = "reports.send_time_utc"
 _RECIPIENTS = "reports.recipient_ids"
 _ENABLED = "reports.enabled"
+_FORMATS = "reports.formats"
+_SECTIONS = "reports.sections"
 _LAST_SLOT = "reports.last_sent_slot"
 _LAST_SENT_AT = "reports.last_sent_at"
 _LAST_ERROR = "reports.last_error"
@@ -109,6 +118,8 @@ def _public() -> dict:
         "send_time_utc": format_send_time(_send_clock()),
         "recipient_ids": _recipient_ids(),
         "enabled": _get(_ENABLED) == "true",
+        "formats": stored_formats(_get(_FORMATS)),
+        "sections": stored_sections(_get(_SECTIONS)),
         "last_sent_at": iso_z(last_sent) if last_sent else None,
         "last_error": _get(_LAST_ERROR),
     }
@@ -152,6 +163,8 @@ class DailyReportUseCaseImpl(DailyReportUseCase):
         body = body if isinstance(body, dict) else {}
         clock = parse_send_time(body.get("send_time_utc"))
         ids = self._validated_ids(body.get("recipient_ids"))
+        formats = parse_formats(body["formats"]) if "formats" in body else stored_formats(_get(_FORMATS))
+        sections = parse_sections(body["sections"]) if "sections" in body else stored_sections(_get(_SECTIONS))
         enabled = body.get("enabled") is True or str(body.get("enabled")).lower() == "true"
         if enabled and clock is None:
             raise CoreException(message="Set a UTC send time before turning the daily report on")
@@ -167,6 +180,8 @@ class DailyReportUseCaseImpl(DailyReportUseCase):
         _put(_SEND_TIME, format_send_time(clock))
         _put(_RECIPIENTS, json.dumps(ids))
         _put(_ENABLED, "true" if enabled else "false")
+        _put(_FORMATS, json.dumps(formats))
+        _put(_SECTIONS, json.dumps(sections))
         return _public()
 
     def send_now(self, session: Session) -> dict:
@@ -238,11 +253,15 @@ class DailyReportUseCaseImpl(DailyReportUseCase):
             health = self.service_api.health_window(iso_z(started_at))
             report = {**report, "health": health.get("rows") or []}
             window_end = parse_iso(report.get("window_end")) or started_at
-            pdf = render_pdf(report, generated_at=started_at)
-            filename = pdf_filename(window_end)
+            formats = stored_formats(_get(_FORMATS))
+            sections = stored_sections(_get(_SECTIONS))
             failed = []
-            emailed = self._email(users, report, window_end, pdf, filename, failed)
-            telegram = self._telegram(users, report, pdf, filename, failed)
+            built = self._build(report, started_at, window_end, formats, sections, failed)
+            if not built:
+                raise CoreException(message=f"The report could not be built. {_summary(failed)}")
+            files = list(built.values())
+            emailed = self._email(users, report, window_end, files, sections, list(built), failed)
+            telegram = self._telegram(users, report, files, sections, list(built), failed)
             if emailed or telegram:
                 _put(_LAST_SENT_AT, iso_z(started_at))
             _put(_LAST_ERROR, _summary(failed))
@@ -256,7 +275,21 @@ class DailyReportUseCaseImpl(DailyReportUseCase):
                 "window_end": report.get("window_end"),
             }
 
-    def _email(self, users, report, window_end, pdf, filename, failed: list) -> int:
+    def _build(self, report, started_at, window_end, formats, sections, failed: list) -> dict[str, tuple]:
+        """format → (filename, bytes, mime) for every enabled format that rendered. One failure does not stop the rest."""
+        renderers = {"pdf": render_pdf, "html": render_html}
+        files = {}
+        for fmt in formats:
+            try:
+                data = renderers[fmt](report, generated_at=started_at, sections=sections)
+            except Exception as ex:
+                self._logger.exception("daily report %s render failed", fmt)
+                failed.append({"channel": FORMAT_LABELS[fmt], "error": f"Could not build: {_error_text(ex)}"})
+                continue
+            files[fmt] = (report_filename(window_end, fmt), data, FORMAT_MIME[fmt])
+        return files
+
+    def _email(self, users, report, window_end, files, sections, formats, failed: list) -> int:
         targets = [user for user in users if (user.email or "").strip()]
         if not targets:
             return 0
@@ -264,30 +297,36 @@ class DailyReportUseCaseImpl(DailyReportUseCase):
             failed.append({"channel": "email", "error": "SMTP host and From address are required"})
             return 0
         subject = email_subject(window_end)
-        text = email_text(report)
-        html = email_html(report)
+        text = email_text(report, sections, formats)
+        html = email_html(report, sections, formats)
         sent = 0
         for user in targets:
             try:
-                send_mail_with_attachment(user.email, subject, text, html, [(filename, pdf, "application/pdf")])
+                send_mail_with_attachment(user.email, subject, text, html, list(files))
                 sent += 1
             except (CoreException, Exception) as ex:
                 failed.append({"user_id": user.id, "name": _person(user), "channel": "email",
                                "to": user.email, "error": _error_text(ex)})
         return sent
 
-    def _telegram(self, users, report, pdf, filename, failed: list) -> int:
-        caption = telegram_caption(report)
+    def _telegram(self, users, report, files, sections, formats, failed: list) -> int:
+        """One document per file; the full caption goes on the first. A recipient counts if any file arrived."""
+        caption = telegram_caption(report, sections, formats)
         sent = 0
         for user in users:
             if not user.telegram_chat_id:
                 continue
-            outcome = self.alerts_api.dm_document(int(user.telegram_chat_id), caption, filename, pdf)
-            if outcome.get("ok"):
+            delivered = False
+            for index, (filename, data, _mime) in enumerate(files):
+                outcome = self.alerts_api.dm_document(int(user.telegram_chat_id),
+                                                      caption if index == 0 else filename, filename, data)
+                if outcome.get("ok"):
+                    delivered = True
+                    continue
+                failed.append({"user_id": user.id, "name": _person(user), "channel": "telegram", "file": filename,
+                               "error": outcome.get("error") or "Telegram did not accept the document"})
+            if delivered:
                 sent += 1
-                continue
-            failed.append({"user_id": user.id, "name": _person(user), "channel": "telegram",
-                           "error": outcome.get("error") or "Telegram did not accept the document"})
         return sent
 
 

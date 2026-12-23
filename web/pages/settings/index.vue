@@ -96,6 +96,18 @@ const router = useRouter()
 const reportTime = ref('')
 const reportRecipientIds = ref<number[]>([])
 const reportEnabled = ref(false)
+const REPORT_FORMATS = [
+    { id: 'pdf', label: 'PDF' },
+    { id: 'html', label: 'HTML' },
+] as const
+const REPORT_SECTIONS = [
+    { id: 'checklists', label: 'Checklists' },
+    { id: 'checklist_problems', label: 'Checklist problems' },
+    { id: 'by_service', label: 'By service' },
+    { id: 'health', label: 'Health and actions' },
+] as const
+const reportFormats = ref<string[]>(['pdf'])
+const reportSections = ref<string[]>(REPORT_SECTIONS.map((item) => item.id))
 const reportLastSentAt = ref<string | null>(null)
 const reportLastError = ref('')
 const reportsLoading = ref(false)
@@ -713,12 +725,18 @@ function applyReports(row: {
     send_time_utc?: string
     recipient_ids?: number[]
     enabled?: boolean
+    formats?: string[]
+    sections?: string[]
     last_sent_at?: string | null
     last_error?: string
 }) {
     reportTime.value = row.send_time_utc || ''
     reportRecipientIds.value = Array.isArray(row.recipient_ids) ? row.recipient_ids.map(Number) : []
     reportEnabled.value = !!row.enabled
+    reportFormats.value = Array.isArray(row.formats) && row.formats.length ? [...row.formats] : ['pdf']
+    reportSections.value = Array.isArray(row.sections) && row.sections.length
+        ? [...row.sections]
+        : REPORT_SECTIONS.map((item) => item.id)
     reportLastSentAt.value = row.last_sent_at || null
     reportLastError.value = row.last_error || ''
 }
@@ -733,6 +751,12 @@ function formatReportTime(value: string | null) {
 function toggleRecipient(id: number, checked: boolean) {
     if (checked) reportRecipientIds.value = [...new Set([...reportRecipientIds.value, id])]
     else reportRecipientIds.value = reportRecipientIds.value.filter((item) => item !== id)
+}
+
+function toggleReportChoice(kind: 'formats' | 'sections', id: string, checked: boolean) {
+    const list = kind === 'formats' ? reportFormats : reportSections
+    if (checked) list.value = [...new Set([...list.value, id])]
+    else list.value = list.value.filter((item) => item !== id)
 }
 
 async function loadReports() {
@@ -764,6 +788,8 @@ async function saveReports() {
                 send_time_utc: reportTime.value,
                 recipient_ids: reportRecipientIds.value,
                 enabled: reportEnabled.value,
+                formats: reportFormats.value,
+                sections: reportSections.value,
             }),
         })
         const json = await response.json().catch(() => ({}))
@@ -1286,7 +1312,7 @@ onUnmounted(() => {
                     <form v-else class="settings-form" @submit.prevent="saveReports">
                         <h2>Daily report</h2>
                         <p class="settings-note">
-                            The report covers the 24 hours before the send time. It includes checklist color counts and the Problems list,
+                            The report covers the 24 hours before the send time. With every section on, it includes checklist color counts and the Problems list,
                             plus the Health History of every service and Machines and the service restarts, stops, and starts for the same 24 hours.
                             It is emailed to every selected user. Telegram is used when the bot can reach that person.
                         </p>
@@ -1306,6 +1332,29 @@ onUnmounted(() => {
                                     <span>{{ user.username }}<template v-if="user.email"> · {{ user.email }}</template></span>
                                     <span>{{ user.verified ? 'Telegram verified' : 'Telegram not verified' }}</span>
                                 </span>
+                            </label>
+                        </fieldset>
+                        <fieldset>
+                            <legend>Format</legend>
+                            <label v-for="item in REPORT_FORMATS" :key="item.id" class="check">
+                                <input
+                                    type="checkbox"
+                                    :checked="reportFormats.includes(item.id)"
+                                    @change="toggleReportChoice('formats', item.id, ($event.target as HTMLInputElement).checked)"
+                                />
+                                <span>{{ item.label }}</span>
+                            </label>
+                            <p class="settings-note">With both on, every recipient gets both files.</p>
+                        </fieldset>
+                        <fieldset>
+                            <legend>Sections</legend>
+                            <label v-for="item in REPORT_SECTIONS" :key="item.id" class="check">
+                                <input
+                                    type="checkbox"
+                                    :checked="reportSections.includes(item.id)"
+                                    @change="toggleReportChoice('sections', item.id, ($event.target as HTMLInputElement).checked)"
+                                />
+                                <span>{{ item.label }}</span>
                             </label>
                         </fieldset>
                         <label>

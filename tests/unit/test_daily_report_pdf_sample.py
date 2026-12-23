@@ -1,14 +1,16 @@
-"""Write a daily-report PDF with fake checklist data so the layout can be reviewed."""
+"""Write a daily-report PDF and HTML with fake checklist data so the layout can be reviewed."""
 
 import datetime
 from pathlib import Path
 
 import pytest
 
+from src.allgreen.adminapi.backend.usecase.daily_report_html import render_html
 from src.allgreen.adminapi.backend.usecase.daily_report_pdf import render_pdf
 
 ROOT = Path(__file__).resolve().parents[2]
 SAMPLE_PDF = ROOT / "tmp" / "allgreen-daily-report-sample.pdf"
+SAMPLE_HTML = ROOT / "tmp" / "allgreen-daily-report-sample.html"
 GENERATED_AT = datetime.datetime(2026, 12, 22, 6, 0, 0)
 
 
@@ -214,3 +216,14 @@ def test_write_sample_daily_report_pdf():
     print(SAMPLE_PDF)
     assert SAMPLE_PDF.is_file()
     assert SAMPLE_PDF.stat().st_size > 1000
+
+
+@pytest.mark.unit
+def test_write_sample_daily_report_html():
+    data = render_html(fake_report(), generated_at=GENERATED_AT)
+    assert data.startswith(b"<!DOCTYPE html>")
+    SAMPLE_HTML.parent.mkdir(parents=True, exist_ok=True)
+    SAMPLE_HTML.write_bytes(data)
+    print(SAMPLE_HTML)
+    assert SAMPLE_HTML.is_file()
+    assert SAMPLE_HTML.stat().st_size > 1000

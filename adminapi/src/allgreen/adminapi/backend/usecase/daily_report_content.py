@@ -1,6 +1,7 @@
 """Formatting for the daily report: dates, mail subject and bodies, schedule slots. No I/O here."""
 
 import datetime
+import json
 import re
 from html import escape
 
@@ -21,6 +22,89 @@ TONE_BACKGROUNDS = {"success": "#e3f6e6", "overdue": "#fdf1d6", "error": "#fbe2e
 
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 _CLOCK = re.compile(r"^(\d{1,2}):(\d{2})(?::\d{2})?$")
+
+FORMATS = ("pdf", "html")
+FORMAT_LABELS = {"pdf": "PDF", "html": "HTML"}
+FORMAT_MIME = {"pdf": "application/pdf", "html": "text/html"}
+DEFAULT_FORMATS = ("pdf",)
+SECTIONS = ("checklists", "checklist_problems", "by_service", "health")
+SECTION_LABELS = {
+    "checklists": "Checklists",
+    "checklist_problems": "Checklist problems",
+    "by_service": "By service",
+    "health": "Health and actions",
+}
+
+
+def _choices(raw, allowed: tuple, name: str) -> list[str]:
+    if not isinstance(raw, list):
+        raise CoreException(message=f"{name} must be a list of: {', '.join(allowed)}")
+    picked = {str(item).strip().lower() for item in raw}
+    unknown = sorted(picked - set(allowed))
+    if unknown:
+        raise CoreException(message=f"Unknown {name}: {', '.join(unknown)}")
+    return [item for item in allowed if item in picked]
+
+
+def parse_formats(raw) -> list[str]:
+    """Save body → canonical list. At least one format."""
+    formats = _choices(raw, FORMATS, "formats")
+    if not formats:
+        raise CoreException(message="Choose at least one report format")
+    return formats
+
+
+def parse_sections(raw) -> list[str]:
+    """Save body → canonical list. At least one section."""
+    sections = _choices(raw, SECTIONS, "sections")
+    if not sections:
+        raise CoreException(message="Choose at least one report section")
+    return sections
+
+
+def _stored(text, allowed: tuple, default: tuple) -> list[str]:
+    try:
+        loaded = json.loads(text or "[]")
+    except (TypeError, json.JSONDecodeError):
+        loaded = []
+    picked = {str(item).strip().lower() for item in loaded} if isinstance(loaded, list) else set()
+    chosen = [item for item in allowed if item in picked]
+    return chosen or list(default)
+
+
+def stored_formats(text) -> list[str]:
+    """system_setting value → formats. Missing, empty or broken means PDF only."""
+    return _stored(text, FORMATS, DEFAULT_FORMATS)
+
+
+def stored_sections(text) -> list[str]:
+    """system_setting value → sections. Missing, empty or broken means all of them."""
+    return _stored(text, SECTIONS, SECTIONS)
+
+
+def section_set(sections) -> set[str]:
+    return set(SECTIONS) if sections is None else {item for item in sections if item in SECTIONS}
+
+
+def section_heading(section: str, sections) -> str:
+    """Problems and By service sit under the Checklists heading; without it they name the checklists themselves."""
+    under_checklists = "checklists" in section_set(sections)
+    if section == "checklist_problems":
+        return "Problems" if under_checklists else "Checklist problems"
+    if section == "by_service":
+        return "By service" if under_checklists else "Checklists by service"
+    return SECTION_LABELS[section]
+
+
+def format_labels(formats) -> list[str]:
+    return [FORMAT_LABELS[item] for item in FORMATS if item in (formats or DEFAULT_FORMATS)]
+
+
+def attachment_line(formats) -> str:
+    labels = format_labels(formats)
+    if len(labels) > 1:
+        return f"The full report is attached as {' and '.join(labels)} files."
+    return f"The full report is attached as {'an' if labels == ['HTML'] else 'a'} {labels[0]} file."
 
 
 def parse_iso(value) -> datetime.datetime | None:
@@ -172,34 +256,46 @@ def action_details(action: dict) -> list[tuple[str, str]]:
     return [(label, str(value).strip()) for label, value in fields if str(value or "").strip()]
 
 
-def email_text(report: dict) -> str:
+def email_text(report: dict, sections=None, formats=None) -> str:
+    chosen = section_set(sections)
     counts = totals(report)
-    lines = [
-        "Allgreen daily report",
-        f"Window: {window_label(report)}",
-        "",
-        "Checklists",
-        *(f"  {TONE_LABELS[tone]}: {counts[tone]}" for tone in TONES),
-        f"  Problems: {problem_count(report)}",
-        "",
-        f"Health and actions: {health_summary(report)}",
-        "",
-        "The full report is attached as a PDF.",
-    ]
+    lines = ["Allgreen daily report", f"Window: {window_label(report)}"]
+    if chosen & {"checklists", "checklist_problems"}:
+        lines += ["", "Checklists"]
+        if "checklists" in chosen:
+            lines += [f"  {TONE_LABELS[tone]}: {counts[tone]}" for tone in TONES]
+        if "checklist_problems" in chosen:
+            lines.append(f"  Problems: {problem_count(report)}")
+    if "health" in chosen:
+        lines += ["", f"Health and actions: {health_summary(report)}"]
+    lines += ["", attachment_line(formats)]
     return "\n".join(lines)
 
 
-def telegram_caption(report: dict) -> str:
-    counts = totals(report)
-    parts = ", ".join(f"{TONE_LABELS[tone].lower()} {counts[tone]}" for tone in TONES)
-    return (
-        f"Allgreen daily report\n{window_label(report)}\n"
-        f"Checklists: {parts}.\nProblems: {problem_count(report)}.\n"
-        f"Health and actions: {health_summary(report)}. Details are in the PDF."
-    )
+def _details_line(formats) -> str:
+    labels = format_labels(formats)
+    if len(labels) > 1:
+        return f"Details are in the {' and '.join(labels)} files."
+    return f"Details are in the {labels[0]} file."
 
 
-def email_html(report: dict) -> str:
+def telegram_caption(report: dict, sections=None, formats=None) -> str:
+    chosen = section_set(sections)
+    lines = ["Allgreen daily report", window_label(report)]
+    if "checklists" in chosen:
+        counts = totals(report)
+        parts = ", ".join(f"{TONE_LABELS[tone].lower()} {counts[tone]}" for tone in TONES)
+        lines.append(f"Checklists: {parts}.")
+    if "checklist_problems" in chosen:
+        lines.append(f"Problems: {problem_count(report)}.")
+    if "health" in chosen:
+        lines.append(f"Health and actions: {health_summary(report)}.")
+    lines.append(_details_line(formats))
+    return "\n".join(lines)
+
+
+def email_html(report: dict, sections=None, formats=None) -> str:
+    chosen = section_set(sections)
     counts = totals(report)
     cards = "".join(
         f'<td style="padding:0 6px;" width="25%">'
@@ -216,6 +312,17 @@ def email_html(report: dict) -> str:
         if problems else "No checklist problems in this window."
     )
     health_line = f"<b>Health and actions:</b> {escape(health_summary(report))}."
+    blocks = ""
+    if "checklists" in chosen:
+        blocks += f"""<tr><td style="padding:22px 22px 6px;">
+<div style="font-size:16px;font-weight:700;color:{GREEN_DARK};margin:0 6px 12px;">Checklists</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>{cards}</tr></table>
+</td></tr>
+"""
+    if "checklist_problems" in chosen:
+        blocks += f'<tr><td style="padding:16px 28px 4px;font-size:14px;">{problem_line}</td></tr>\n'
+    if "health" in chosen:
+        blocks += f'<tr><td style="padding:8px 28px 4px;font-size:14px;">{health_line}</td></tr>\n'
     return f"""<!doctype html>
 <html><body style="margin:0;padding:0;background:{GREEN_WASH};font-family:Helvetica,Arial,sans-serif;color:{INK};">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:{GREEN_WASH};">
@@ -226,14 +333,8 @@ def email_html(report: dict) -> str:
 <div style="font-size:22px;font-weight:700;color:#ffffff;">&#127807; Allgreen daily report</div>
 <div style="font-size:13px;color:{GREEN_PALE};margin-top:4px;">{escape(window_label(report))}</div>
 </td></tr>
-<tr><td style="padding:22px 22px 6px;">
-<div style="font-size:16px;font-weight:700;color:{GREEN_DARK};margin:0 6px 12px;">Checklists</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>{cards}</tr></table>
-</td></tr>
-<tr><td style="padding:16px 28px 4px;font-size:14px;">{problem_line}</td></tr>
-<tr><td style="padding:8px 28px 4px;font-size:14px;">{health_line}</td></tr>
-<tr><td style="padding:4px 28px 22px;font-size:14px;color:{MUTED};">
-The full report is attached as a PDF.</td></tr>
+{blocks}<tr><td style="padding:16px 28px 22px;font-size:14px;color:{MUTED};">
+{escape(attachment_line(formats))}</td></tr>
 <tr><td style="background:{GREEN_PALE};height:10px;border-top:3px solid {GREEN_BRIGHT};"></td></tr>
 </table>
 </td></tr></table>
@@ -242,6 +343,14 @@ The full report is attached as a PDF.</td></tr>
 
 def pdf_filename(window_end: datetime.datetime) -> str:
     return f"allgreen-daily-report-{window_end.strftime('%Y-%m-%d')}.pdf"
+
+
+def html_filename(window_end: datetime.datetime) -> str:
+    return f"allgreen-daily-report-{window_end.strftime('%Y-%m-%d')}.html"
+
+
+def report_filename(window_end: datetime.datetime, fmt: str) -> str:
+    return html_filename(window_end) if fmt == "html" else pdf_filename(window_end)
 
 
 def parse_send_time(value) -> tuple[int, int] | None:

@@ -29,6 +29,8 @@ from src.allgreen.adminapi.backend.usecase.daily_report_content import (
     health_heading,
     health_rows,
     parse_iso,
+    section_heading,
+    section_set,
     span_seconds,
     totals,
     window_label,
@@ -559,8 +561,11 @@ def _health_section(report: dict, styles: dict, width: float) -> list:
     return story
 
 
-def render_pdf(report: dict, generated_at=None) -> bytes:
-    """report is the serviceapi checklist window JSON plus the health-window rows under ``health``."""
+def render_pdf(report: dict, generated_at=None, sections=None) -> bytes:
+    """report is the serviceapi checklist window JSON plus the health-window rows under ``health``.
+
+    sections is a list of SECTIONS ids; None means all of them. Sections left out are not drawn at all.
+    """
     styles = _styles()
     window = window_label(report)
     buffer = io.BytesIO()
@@ -576,28 +581,37 @@ def render_pdf(report: dict, generated_at=None) -> bytes:
         subject=f"Checklists and health, {window}",
     )
     width = doc.width
+    chosen = section_set(sections)
     counts = totals(report)
     problems = report.get("problems") or []
     story = [
         Paragraph(f"Window: <b>{escape(window)}</b>", styles["body"]),
         Spacer(1, 10),
-        Paragraph("Checklists", styles["section"]),
-        HRFlowable(width="100%", thickness=1, color=_c(GREEN_SOFT), spaceBefore=3, spaceAfter=10),
-        _total_cards(report, styles, width),
-        Spacer(1, 6),
-        Paragraph(f"{sum(counts.values())} checklist steps in this window.", styles["muted"]),
-        Spacer(1, 14),
-        Paragraph(f"Problems ({len(problems)})", styles["sub"]),
-        Spacer(1, 6),
-        _problem_table(report, styles, width),
-        Spacer(1, 16),
-        KeepTogether([
-            Paragraph("By service", styles["sub"]),
+    ]
+    if "checklists" in chosen:
+        story += [
+            Paragraph(section_heading("checklists", chosen), styles["section"]),
+            HRFlowable(width="100%", thickness=1, color=_c(GREEN_SOFT), spaceBefore=3, spaceAfter=10),
+            _total_cards(report, styles, width),
+            Spacer(1, 6),
+            Paragraph(f"{sum(counts.values())} checklist steps in this window.", styles["muted"]),
+            Spacer(1, 14),
+        ]
+    if "checklist_problems" in chosen:
+        story += [
+            Paragraph(f"{section_heading('checklist_problems', chosen)} ({len(problems)})", styles["sub"]),
+            Spacer(1, 6),
+            _problem_table(report, styles, width),
+            Spacer(1, 16),
+        ]
+    if "by_service" in chosen:
+        story.append(KeepTogether([
+            Paragraph(section_heading("by_service", chosen), styles["sub"]),
             Spacer(1, 6),
             _service_table(report, styles, width),
-        ]),
-        *_health_section(report, styles, width),
-    ]
+        ]))
+    if "health" in chosen:
+        story += _health_section(report, styles, width)
     if generated_at is not None:
         story += [Spacer(1, 14), Paragraph(f"Generated {fmt_stamp(generated_at)} UTC.", styles["muted"])]
     draw = _decorate(window)
