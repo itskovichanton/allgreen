@@ -13,6 +13,7 @@ import {
     toneOfStep,
     type StepTone,
 } from '~/utils/checklistSchedule'
+import { matchesNeedle, searchNeedle } from '~/utils/checklistSearch'
 import { clockInZone, parseApiDate, ymdInZone } from '~/utils/zonedTime'
 
 useHead({ title: 'Checklists' })
@@ -131,16 +132,66 @@ const source = computed(() => {
     return historyGroups.value
 })
 
+const boardServices = computed(() => source.value.filter((group) => {
+    const env = envFromUnit(group.service_name) || envFromUnit(group.service)
+    return allowsEnvironment(env)
+}))
+
+function serviceTextMatches(group: ServiceChecklists, needle: string): boolean {
+    return matchesNeedle(needle, group.service, group.service_name, group.description)
+}
+
+function stepTextMatches(
+    group: ServiceChecklists,
+    step: ChecklistStep,
+    needle: string,
+    dayIso: string,
+    zone: string,
+): boolean {
+    const closed = dayIso < today()
+    const tone = closed
+        ? storedTone(step)
+        : toneOfStep(step, dayIso, zone, toneNow.value, lateToleranceMs(group, step))
+    const actual = parseApiDate(step.actual_at)
+    return matchesNeedle(
+        needle,
+        step.name,
+        step.action,
+        step.result,
+        step.status,
+        step.kind,
+        step.schedule,
+        step.cron,
+        step.expected_at,
+        step.actual_at,
+        formatExpectedLabel(step, dayIso, zone, timeZone.value),
+        actual ? clockInZone(actual, timeZone.value) : '',
+        tone,
+        tone === 'success' ? 'Success' : tone === 'error' ? 'Error' : tone === 'overdue' ? 'Overdue' : 'Waiting',
+    )
+}
+
+function cardTextMatches(
+    group: ServiceChecklists,
+    card: ChecklistCard,
+    needle: string,
+    dayIso: string,
+    zone: string,
+): boolean {
+    if (matchesNeedle(needle, card.id, card.title, card.status, card.started_at)) return true
+    return (card.steps || []).some((step) => stepTextMatches(group, step, needle, dayIso, zone))
+}
+
+function groupTextMatches(group: ServiceChecklists, needle: string, dayIso: string): boolean {
+    if (!needle || serviceTextMatches(group, needle)) return true
+    const zone = standZone(group)
+    return (group.checklists || []).some((card) => cardTextMatches(group, card, needle, dayIso, zone))
+}
+
 const rankedServices = computed(() => {
-    const words = query.value.trim().toLowerCase().split(/\s+/).filter(Boolean)
+    const needle = searchNeedle(query.value)
     const dayIso = day.value || today()
-    const rows = source.value.filter((group) => {
-        const env = envFromUnit(group.service_name) || envFromUnit(group.service)
-        if (!allowsEnvironment(env)) return false
-        const name = (group.service || '').toLowerCase()
-        const description = (group.description || '').toLowerCase()
-        return words.every((word) => name.includes(word) || description.includes(word))
-    })
+    const rows = boardServices.value.filter((group) => groupTextMatches(group, needle, dayIso))
     return rows
         .map((group) => {
             const zone = standZone(group)
@@ -174,10 +225,15 @@ const selected = computed(() => services.value.find((row) => row.service_name ==
 
 const selectedCards = computed(() => {
     const zone = standZone(selected.value)
-    const views = (selected.value?.checklists || []).map((card) => {
+    const group = selected.value
+    const needle = searchNeedle(query.value)
+    const dayIso = day.value || today()
+    const serviceHit = !group || !needle || serviceTextMatches(group, needle)
+    const views = (group?.checklists || []).flatMap((card) => {
+        if (group && !serviceHit && !cardTextMatches(group, card, needle, dayIso, zone)) return []
         const tones = stepTones(card, zone)
         const tone = worstTone(tones)
-        return {
+        return [{
             card,
             tone,
             tones: presentTones(tones),
@@ -185,7 +241,7 @@ const selectedCards = computed(() => {
             idle: tones.length > 0 && tones.every((item) => item === 'waiting'),
             complete: tones.length > 0 && tones.every((item) => item === 'success' || item === 'error'),
             runs: stepRuns(card, tones),
-        }
+        }]
     })
     const rank = (tone: StepTone) => (tone === 'error' || tone === 'overdue' ? 0 : 1)
     return views.sort((a, b) => {
@@ -235,7 +291,7 @@ function onTvActivity() {
 
 function enterTv(requestFullscreen: boolean) {
     if (!import.meta.client) return
-    if (view.value !== 'timeline' || !wideScreen.value) return
+    if (view.value !== 'timeline') return
     clearIdle()
     tvBoard.active = true
     if (route.query.view !== 'timeline' || route.query.tv !== '1') {
@@ -285,8 +341,7 @@ onMounted(() => {
     wideScreen.value = media.matches
     const onWide = () => {
         wideScreen.value = media.matches
-        if (!media.matches && tvBoard.active) exitTv()
-        else armIdle()
+        armIdle()
     }
     media.addEventListener('change', onWide)
     window.addEventListener('pointerdown', onTvActivity)
@@ -627,18 +682,19 @@ function stepLabel(step: ChecklistStep): string {
             </button>
         </div>
         <div class="detail-tools">
-            <DayPicker v-model="day" :max="maxDay" aria-label="Checklist day" />
+            <DayPicker v-if="view !== 'timeline'" v-model="day" :max="maxDay" aria-label="Checklist day" />
             <button
+                v-if="view !== 'timeline'"
                 type="button"
-                class="refresh"
+                class="refresh refresh--icon"
                 :class="{ 'refresh--busy': refreshing || historyLoading }"
                 :disabled="refreshing || historyLoading"
                 :aria-busy="refreshing || historyLoading"
+                title="Refresh"
                 aria-label="Refresh"
                 @click="refresh"
             >
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.2-5.8"/><path d="M21 4v5h-5"/></svg>
-                <span>Refresh</span>
             </button>
         </div>
     </div>
@@ -651,17 +707,21 @@ function stepLabel(step: ChecklistStep): string {
         aria-labelledby="checklists-tab-timeline"
     >
         <p v-if="historyError" class="note">{{ historyError }}</p>
-        <p v-else-if="historyLoading && !services.length" class="note">Loading this day…</p>
+        <p v-else-if="historyLoading && !boardServices.length" class="note">Loading this day…</p>
         <p v-else-if="!day" class="note">Loading…</p>
         <ChecklistTimeline
             v-else
-            :services="services"
+            :services="boardServices"
             :day="day"
+            :max-day="maxDay"
             :time-zone="timeZone"
             :now="nowTick"
             :is-today="isToday"
+            :refreshing="refreshing || historyLoading"
             :tv="tvBoard.active"
             v-model:query="query"
+            @update:day="day = $event"
+            @refresh="refresh"
             @open-service="openService"
             @fullscreen="enterTv(true)"
             @exit-tv="exitTv"
@@ -686,7 +746,7 @@ function stepLabel(step: ChecklistStep): string {
                 <span class="search-icon" aria-hidden="true">
                     <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
                 </span>
-                <input v-model="query" type="search" placeholder="Search services..." aria-label="Search services">
+                <input v-model="query" type="search" placeholder="Search..." aria-label="Search checklists">
             </label>
             <p v-if="!day" class="services-empty">Loading…</p>
             <p v-else-if="!source.length" class="services-empty">No checklists for this day.</p>
@@ -753,7 +813,8 @@ function stepLabel(step: ChecklistStep): string {
                     </button>
                 </header>
 
-                <div class="card-list">
+                <p v-if="!selectedCards.length" class="note">No cards match.</p>
+                <div v-else class="card-list">
                     <article
                         v-for="view in selectedCards"
                         :key="view.card.id"
@@ -1156,6 +1217,12 @@ function stepLabel(step: ChecklistStep): string {
     cursor: pointer;
     color: var(--dark);
     font-size: 0.8125rem;
+}
+
+.refresh--icon {
+    width: 2.25rem;
+    padding: 0;
+    justify-content: center;
 }
 
 .refresh--busy svg {

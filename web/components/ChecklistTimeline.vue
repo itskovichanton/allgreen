@@ -14,14 +14,17 @@ import {
     toneOfStep,
     type StepTone,
 } from '~/utils/checklistSchedule'
+import { matchesNeedle, searchNeedle } from '~/utils/checklistSearch'
 import { formatInZone, parseApiDate, ymdInZone } from '~/utils/zonedTime'
 
 const props = defineProps<{
     services: ServiceChecklists[]
     day: string
+    maxDay: string
     timeZone: string
     now: number
     isToday: boolean
+    refreshing?: boolean
     tv?: boolean
 }>()
 
@@ -29,6 +32,8 @@ const emit = defineEmits<{
     'open-service': [name: string]
     'fullscreen': []
     'exit-tv': []
+    'update:day': [value: string]
+    refresh: []
 }>()
 
 const query = defineModel<string>('query', { default: '' })
@@ -199,6 +204,9 @@ watch(followSlot, (on) => {
 watch(scale, () => {
     manualOpen.value = {}
 })
+watch(() => props.day, () => {
+    manualOpen.value = {}
+})
 
 function showHourLabel(hour: number): boolean {
     if (scale.value === 120) return hour % 2 === 0
@@ -228,7 +236,32 @@ const toneNow = computed(() => Math.floor(props.now / 60_000) * 60_000)
 
 const closedDay = computed(() => props.day < ymdInZone(new Date(props.now), props.timeZone))
 
-function buildColumn(group: ServiceChecklists): TimelineColumn {
+function itemMatches(group: ServiceChecklists, cardTitle: string, item: TimelineItem, needle: string): boolean {
+    if (!needle) return true
+    if (matchesNeedle(needle, group.service, group.service_name, group.description, cardTitle)) return true
+    const step = item.step
+    return matchesNeedle(
+        needle,
+        item.service,
+        item.checklistTitle,
+        item.expected,
+        item.actual,
+        item.clock,
+        item.tone,
+        TONE_LABELS[item.tone],
+        step.name,
+        step.action,
+        step.result,
+        step.status,
+        step.kind,
+        step.schedule,
+        step.cron,
+        step.expected_at,
+        step.actual_at,
+    )
+}
+
+function buildColumn(group: ServiceChecklists, needle: string): TimelineColumn {
     const zone = standZone(group)
     const cards = group.checklists || []
     const bands: TimelineItem[][] = HOURS.map(() => [])
@@ -264,6 +297,7 @@ function buildColumn(group: ServiceChecklists): TimelineColumn {
                 actual: actual ? formatActualLabel(actual, zone, props.timeZone, props.day) : '—',
                 sortMs: instant ? instant.getTime() : Number.POSITIVE_INFINITY,
             }
+            if (!itemMatches(group, card.title || card.id, item, needle)) return
             if (tone !== 'waiting') happened++
             items.push(item)
             if (parts) bands[parts.hour].push(item)
@@ -283,9 +317,13 @@ function buildColumn(group: ServiceChecklists): TimelineColumn {
     }
 }
 
-const columns = computed(() => [...props.services]
-    .sort((a, b) => (a.service || '').localeCompare(b.service || '', undefined, { sensitivity: 'base' }))
-    .map(buildColumn))
+const columns = computed(() => {
+    const needle = searchNeedle(query.value)
+    return [...props.services]
+        .sort((a, b) => (a.service || '').localeCompare(b.service || '', undefined, { sensitivity: 'base' }))
+        .map((group) => buildColumn(group, needle))
+        .filter((column) => !needle || column.items.length > 0)
+})
 
 function byName(a: TimelineColumn, b: TimelineColumn): number {
     return a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })
@@ -468,12 +506,20 @@ function currentOrigin(): number | null {
 
 function groupOpen(origin: number): boolean {
     if (Object.prototype.hasOwnProperty.call(manualOpen.value, origin)) return !!manualOpen.value[origin]
+    // A past or future day has no current slot, so every scale slot starts folded.
+    if (!props.isToday) return false
     if (!followSlot.value || currentOrigin() === null) return true
     return origin === currentOrigin()
 }
 
 function toggleGroup(origin: number) {
     manualOpen.value = { ...manualOpen.value, [origin]: !groupOpen(origin) }
+}
+
+function collapseAllSlots() {
+    const next: Record<number, boolean> = {}
+    for (let origin = 0; origin < 24 * 60; origin += scale.value) next[origin] = false
+    manualOpen.value = next
 }
 
 function setFollow(next: boolean) {
@@ -586,10 +632,12 @@ const tvClock = computed(() => formatInZone(new Date(props.now), props.timeZone,
     hourCycle: 'h23',
 }))
 
-const tvDate = computed(() => formatInZone(new Date(props.now), props.timeZone, {
-    day: 'numeric',
-    month: 'short',
-}))
+const tvDate = computed(() => {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(props.day)
+    if (!match) return ''
+    const instant = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12))
+    return formatInZone(instant, 'UTC', { day: 'numeric', month: 'short' })
+})
 
 const sheetColumns = computed(() => props.tv
     ? `4.2rem repeat(${visibleColumns.value.length}, minmax(16rem, 1fr))`
@@ -793,11 +841,29 @@ watch(() => props.tv, async (on) => {
 <template>
     <div ref="root" class="timeline" :class="{ 'timeline--tv': tv }">
         <div class="tl-toolbar">
+            <time v-if="tv" class="tl-tv-clock">{{ tvDate }} {{ tvClock }}</time>
             <div class="tl-chrome">
+                <DayPicker
+                    :model-value="day"
+                    :max="maxDay"
+                    aria-label="Checklist day"
+                    @update:model-value="emit('update:day', $event)"
+                />
+                <button
+                    type="button"
+                    class="tl-btn tl-btn--icon"
+                    :class="{ 'tl-btn--busy': refreshing }"
+                    :disabled="refreshing"
+                    title="Refresh"
+                    aria-label="Refresh"
+                    @click="emit('refresh')"
+                >
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.2-5.8"/><path d="M21 4v5h-5"/></svg>
+                </button>
                 <EnvFilter />
                 <label class="tl-search">
-                    <span class="tl-sr">Search services</span>
-                    <input v-model="query" type="search" placeholder="Search services..." aria-label="Search services">
+                    <span class="tl-sr">Search checklists</span>
+                    <input v-model="query" type="search" placeholder="Search..." aria-label="Search checklists">
                 </label>
                 <label class="tl-scale">
                     <span>Scale</span>
@@ -813,14 +879,24 @@ watch(() => props.tv, async (on) => {
                 </label>
                 <button
                     type="button"
-                    class="tl-btn"
+                    class="tl-btn tl-btn--icon"
                     :class="{ 'tl-btn--on': followSlot }"
                     :aria-pressed="followSlot"
                     :disabled="!isToday"
+                    title="Current slot only"
+                    aria-label="Current slot only"
                     @click="setFollow(!followSlot)"
                 >
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v5l3 2"/></svg>
-                    Current slot only
+                </button>
+                <button
+                    type="button"
+                    class="tl-btn tl-btn--icon"
+                    title="Collapse slots"
+                    aria-label="Collapse slots"
+                    @click="collapseAllSlots"
+                >
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 11 5-5 5 5"/><path d="m7 17 5-5 5 5"/></svg>
                 </button>
                 <label class="tl-scale">
                     <span>Sort</span>
@@ -832,24 +908,36 @@ watch(() => props.tv, async (on) => {
                 </label>
                 <button
                     type="button"
-                    class="tl-btn"
+                    class="tl-btn tl-btn--icon"
                     :class="{ 'tl-btn--on': columnsOpen }"
                     :aria-expanded="columnsOpen"
                     aria-controls="timeline-columns"
+                    title="Columns"
+                    aria-label="Columns"
                     @click="columnsOpen = !columnsOpen"
                 >
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="4" height="16" rx="1"/><rect x="10" y="4" width="4" height="16" rx="1"/><rect x="16" y="4" width="4" height="16" rx="1"/></svg>
-                    Columns
                 </button>
-                <button type="button" class="tl-btn tl-fullscreen" @click="emit('fullscreen')">
+                <button
+                    v-if="!tv"
+                    type="button"
+                    class="tl-btn tl-btn--icon tl-fullscreen"
+                    title="Fullscreen"
+                    aria-label="Fullscreen"
+                    @click="emit('fullscreen')"
+                >
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/></svg>
-                    Fullscreen
                 </button>
             </div>
-            <time v-if="tv" class="tl-tv-clock">{{ tvDate }} {{ tvClock }}</time>
-            <button v-if="tv" type="button" class="tl-btn" @click="emit('exit-tv')">
+            <button
+                v-if="tv"
+                type="button"
+                class="tl-btn tl-btn--icon"
+                title="Exit fullscreen"
+                aria-label="Exit fullscreen"
+                @click="emit('exit-tv')"
+            >
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5"/><path d="M15 4h5v5"/><path d="M9 20H4v-5"/><path d="M15 20h5v-5"/></svg>
-                Exit
             </button>
             <ul class="tl-stats" aria-label="Day summary">
                 <li class="pill pill--plain">{{ visibleColumns.length }} services</li>
@@ -863,13 +951,11 @@ watch(() => props.tv, async (on) => {
         <fieldset v-if="columnsOpen" id="timeline-columns" class="tl-columns">
             <legend>Columns</legend>
             <div class="tl-columns-actions">
-                <button type="button" class="tl-btn" @click="showAll">
+                <button type="button" class="tl-btn tl-btn--icon" title="Show all" aria-label="Show all" @click="showAll">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
-                    Show all
                 </button>
-                <button type="button" class="tl-btn" @click="hideAll">
+                <button type="button" class="tl-btn tl-btn--icon" title="Hide all" aria-label="Hide all" @click="hideAll">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 6.1A10 10 0 0 1 12 6c6 0 10 6 10 6a18 18 0 0 1-3.7 4.4"/><path d="M6.7 6.7C4 8.6 2 12 2 12s4 7 10 7a10 10 0 0 0 4.4-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
-                    Hide all
                 </button>
             </div>
             <p v-if="!columns.length" class="tl-note">No services in this list.</p>
@@ -888,6 +974,7 @@ watch(() => props.tv, async (on) => {
         </fieldset>
 
         <p v-if="!services.length" class="tl-note">No checklists for this day.</p>
+        <p v-else-if="!columns.length" class="tl-note">No cards match.</p>
         <p v-else-if="!visibleColumns.length" class="tl-note">Turn on a service to see its day.</p>
 
         <div v-else class="tl-scroll">
@@ -1164,9 +1251,8 @@ watch(() => props.tv, async (on) => {
                             <td class="tl-problem-time">{{ item.clock || item.expected }}</td>
                             <td class="tl-problem-result">{{ item.step.result || '—' }}</td>
                             <td class="tl-problem-open">
-                                <button type="button" class="tl-btn" @click="openProblem(item)">
+                                <button type="button" class="tl-btn tl-btn--icon" title="Open" aria-label="Open" @click="openProblem(item)">
                                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7"/><path d="M9 7h8v8"/></svg>
-                                    Open
                                 </button>
                             </td>
                         </tr>
@@ -1201,6 +1287,19 @@ watch(() => props.tv, async (on) => {
     flex-wrap: wrap;
     gap: 0.6rem 0.9rem;
     min-width: 0;
+}
+
+.tl-chrome :deep(.day-trigger) {
+    height: 2rem;
+    padding: 0 0.65rem;
+    border-radius: 10px;
+    font-size: 0.8125rem;
+}
+
+.tl-chrome :deep(.day-panel) {
+    left: 0;
+    right: auto;
+    z-index: 50;
 }
 
 .tl-tv-clock {
@@ -1251,6 +1350,21 @@ watch(() => props.tv, async (on) => {
     cursor: pointer;
 }
 
+.tl-btn--icon {
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    justify-content: center;
+}
+
+.tl-btn--busy svg {
+    animation: tl-refresh-spin 0.7s linear infinite;
+}
+
+@keyframes tl-refresh-spin {
+    to { transform: rotate(360deg); }
+}
+
 .tl-btn svg {
     width: 0.95rem;
     height: 0.95rem;
@@ -1262,10 +1376,15 @@ watch(() => props.tv, async (on) => {
     stroke-linejoin: round;
 }
 
-.tl-btn:hover,
+.tl-btn:hover:not(:disabled),
 .tl-btn--on {
     background: #f4fbf3;
     border-color: #b7dfb4;
+}
+
+.tl-btn:disabled {
+    opacity: 0.45;
+    cursor: default;
 }
 
 .tl-stats {
@@ -2097,11 +2216,6 @@ watch(() => props.tv, async (on) => {
     text-align: right;
 }
 
-.timeline--tv .tl-chrome,
-.timeline--tv .tl-columns {
-    display: none;
-}
-
 .timeline--tv .tl-toolbar {
     position: sticky;
     top: 0;
@@ -2144,10 +2258,6 @@ watch(() => props.tv, async (on) => {
 }
 
 @media (max-width: 720px) {
-    .tl-fullscreen {
-        display: none;
-    }
-
     .tl-stats {
         margin-left: 0;
     }
