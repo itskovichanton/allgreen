@@ -505,8 +505,11 @@ class Alerts:
     logger_service: LoggerService
 
     def send_to_machine_team(self, subject, ip, message, thread=None, level=0):
+        # One Telegram message per machine. Later poor-health and recovery reports
+        # edit that message. A short ttl used to delete it, and a failed delete
+        # left the old copy while the next report posted a new one.
         self.alerts.send(Alert(subject=subject,
-                               ttl_sec=60,
+                               ttl_sec=30 * 24 * 3600,
                                key=f"machine-healthcheck:{ip}",
                                thread=thread,
                                level=level,
@@ -687,7 +690,14 @@ class Alerts:
     def _on_deploy_healthcheck_warning(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
         if not self.enabled:
             return
-        warnings = healthcheck_result.get_warnings()
+        warnings = healthcheck_result.get_warnings() or []
+        if not self.healthcheck_settings.logger_idle_enabled():
+            warnings = [
+                item for item in warnings
+                if not is_logger_idle_checker(str(item.get("checker") or ""))
+            ]
+        if not warnings:
+            return
         self.send_to_deploy_team(
             subject=f"Deploy '{deploy.get_name()}' reported a warning",
             message=_check_lines(warnings),

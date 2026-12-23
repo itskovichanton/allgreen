@@ -11,18 +11,9 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import Flowable, HRFlowable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Flowable, HRFlowable, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from src.allgreen.adminapi.backend.usecase.daily_report_content import (
-    GREEN,
-    GREEN_BRIGHT,
-    GREEN_DARK,
-    GREEN_PALE,
-    GREEN_WASH,
-    INK,
-    MUTED,
-    TONE_BACKGROUNDS,
-    TONE_COLORS,
     TONE_LABELS,
     TONES,
     fmt_short,
@@ -31,6 +22,30 @@ from src.allgreen.adminapi.backend.usecase.daily_report_content import (
     totals,
     window_label,
 )
+
+# Paper-and-sage palette. The email keeps the brighter UI greens.
+GREEN = "#5d7364"
+GREEN_DARK = "#3f5246"
+GREEN_SOFT = "#8a9a90"
+GREEN_PALE = "#eef1ee"
+GREEN_WASH = "#f6f7f5"
+GREEN_LINE = "#d5dbd6"
+INK = "#2c312e"
+MUTED = "#6d746f"
+WHITE = "#ffffff"
+
+TONE_COLORS = {
+    "success": "#4f6f58",
+    "overdue": "#8a7048",
+    "error": "#8a5854",
+    "waiting": "#6f7572",
+}
+TONE_BACKGROUNDS = {
+    "success": "#f1f4f1",
+    "overdue": "#f5f2ec",
+    "error": "#f5f0ef",
+    "waiting": "#f2f3f3",
+}
 
 _PAGE_W, _PAGE_H = A4
 _HEADER_H = 78
@@ -129,8 +144,8 @@ def _decorate(window: str):
         canvas.setFillColor(_c(GREEN))
         canvas.rect(0, top, _PAGE_W, _HEADER_H, fill=1, stroke=0)
         canvas.setFillColor(_c(GREEN_DARK))
-        canvas.rect(0, top, _PAGE_W, 5, fill=1, stroke=0)
-        _leaf(canvas, _MARGIN_X, top + 22, 30, _c(GREEN_BRIGHT), _c(GREEN_DARK))
+        canvas.rect(0, top, _PAGE_W, 4, fill=1, stroke=0)
+        _leaf(canvas, _MARGIN_X, top + 22, 30, _c(GREEN_SOFT), _c(GREEN_DARK))
         canvas.setFillColor(colors.white)
         canvas.setFont(bold, 20)
         canvas.drawString(_MARGIN_X + 42, top + 42, "Allgreen daily report")
@@ -138,11 +153,11 @@ def _decorate(window: str):
         canvas.setFont(regular, 10)
         canvas.drawString(_MARGIN_X + 42, top + 24, window)
         _gear(canvas, _PAGE_W - _MARGIN_X - 22, top + 40, 20, _c(GREEN_DARK), _c(GREEN))
-        _gear(canvas, _PAGE_W - _MARGIN_X - 52, top + 22, 11, _c(GREEN_BRIGHT), _c(GREEN))
-        _leaf(canvas, _PAGE_W - _MARGIN_X - 86, top + 34, 16, _c(GREEN_PALE), _c(GREEN))
+        _gear(canvas, _PAGE_W - _MARGIN_X - 52, top + 22, 11, _c(GREEN_SOFT), _c(GREEN))
+        _leaf(canvas, _PAGE_W - _MARGIN_X - 86, top + 34, 16, _c(GREEN_PALE), _c(GREEN_SOFT))
 
-        _wave(canvas, 30, 9, _c(GREEN_BRIGHT))
-        _wave(canvas, 20, -7, _c(GREEN))
+        _wave(canvas, 28, 7, _c(GREEN_SOFT))
+        _wave(canvas, 18, -6, _c(GREEN))
         canvas.setFillColor(colors.white)
         canvas.setFont(regular, 8)
         canvas.drawString(_MARGIN_X, 8, "Allgreen")
@@ -204,7 +219,8 @@ def _total_cards(report: dict, styles: dict, width: float) -> Table:
         )
         card.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, -1), _c(TONE_BACKGROUNDS[tone])),
-            ("LINEABOVE", (0, 0), (-1, 0), 3, _c(TONE_COLORS[tone])),
+            ("BOX", (0, 0), (-1, -1), 0.6, _c(GREEN_LINE)),
+            ("LINEABOVE", (0, 0), (-1, 0), 2, _c(TONE_COLORS[tone])),
             ("ROUNDEDCORNERS", [8, 8, 8, 8]),
             ("TOPPADDING", (0, 0), (-1, 0), 10),
             ("BOTTOMPADDING", (0, -1), (-1, -1), 10),
@@ -229,13 +245,15 @@ def _total_cards(report: dict, styles: dict, width: float) -> Table:
 
 
 def _zebra(rows: int) -> list:
-    return [("BACKGROUND", (0, index), (-1, index), colors.white if index % 2 else _c(GREEN_PALE))
+    return [("BACKGROUND", (0, index), (-1, index), _c(WHITE) if index % 2 else _c(GREEN_PALE))
             for index in range(1, rows)]
 
 
 def _count_cell(value: int, tone: str, styles: dict) -> Paragraph:
-    color = TONE_COLORS[tone] if value else "#b5bcb6"
-    return Paragraph(f'<font color="{color}"><b>{value}</b></font>', styles["cell"])
+    color = TONE_COLORS[tone] if value else "#b0b6b2"
+    if value:
+        return Paragraph(f'<font color="{color}"><b>{value}</b></font>', styles["cell"])
+    return Paragraph(f'<font color="{color}">{value}</font>', styles["cell"])
 
 
 def _service_table(report: dict, styles: dict, width: float) -> Table | Paragraph:
@@ -261,11 +279,11 @@ def _service_table(report: dict, styles: dict, width: float) -> Table | Paragrap
     table = Table(rows, colWidths=[width - number_w * 5] + [number_w] * 5, repeatRows=1)
     table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), _c(GREEN)),
-        ("LINEBELOW", (0, 0), (-1, 0), 2, _c(GREEN_DARK)),
+        ("LINEBELOW", (0, 0), (-1, 0), 1, _c(GREEN_DARK)),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("TOPPADDING", (0, 0), (-1, -1), 5),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-        ("LINEBELOW", (0, 1), (-1, -1), 0.4, _c("#cfe8cb")),
+        ("LINEBELOW", (0, 1), (-1, -1), 0.4, _c(GREEN_LINE)),
         *_zebra(len(rows)),
     ]))
     return table
@@ -306,11 +324,11 @@ def _problem_table(report: dict, styles: dict, width: float) -> Table | Paragrap
     table = Table(rows, colWidths=widths, repeatRows=1)
     table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), _c(GREEN)),
-        ("LINEBELOW", (0, 0), (-1, 0), 2, _c(GREEN_DARK)),
+        ("LINEBELOW", (0, 0), (-1, 0), 1, _c(GREEN_DARK)),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("TOPPADDING", (0, 0), (-1, -1), 5),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-        ("LINEBELOW", (0, 1), (-1, -1), 0.4, _c("#cfe8cb")),
+        ("LINEBELOW", (0, 1), (-1, -1), 0.4, _c(GREEN_LINE)),
         *_zebra(len(rows)),
     ]))
     return table
@@ -339,18 +357,20 @@ def render_pdf(report: dict, generated_at=None) -> bytes:
         Paragraph(f"Window: <b>{escape(window)}</b>", styles["body"]),
         Spacer(1, 10),
         Paragraph("Checklists", styles["section"]),
-        HRFlowable(width="100%", thickness=2, color=_c(GREEN_BRIGHT), spaceBefore=3, spaceAfter=10),
+        HRFlowable(width="100%", thickness=1, color=_c(GREEN_SOFT), spaceBefore=3, spaceAfter=10),
         _total_cards(report, styles, width),
         Spacer(1, 6),
         Paragraph(f"{sum(counts.values())} checklist steps in this window.", styles["muted"]),
         Spacer(1, 14),
-        Paragraph("By service", styles["sub"]),
-        Spacer(1, 6),
-        _service_table(report, styles, width),
-        Spacer(1, 16),
         Paragraph(f"Problems ({len(problems)})", styles["sub"]),
         Spacer(1, 6),
         _problem_table(report, styles, width),
+        Spacer(1, 16),
+        KeepTogether([
+            Paragraph("By service", styles["sub"]),
+            Spacer(1, 6),
+            _service_table(report, styles, width),
+        ]),
     ]
     if generated_at is not None:
         story += [Spacer(1, 14), Paragraph(f"Generated {fmt_stamp(generated_at)} UTC.", styles["muted"])]

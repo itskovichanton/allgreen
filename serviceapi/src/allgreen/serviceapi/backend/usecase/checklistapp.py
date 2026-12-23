@@ -425,6 +425,8 @@ class CheckListAppBackendUseCase:
         paused = _paused_services(self.healthcheck_repo.get_disabled_deploys())
         if paused:
             items = [item for item in items if not _service_paused(item, paused)]
+        if not self.healthcheck_settings.logger_idle_enabled():
+            items = [item for item in items if not is_logger_idle_checker(getattr(item, "checker", "") or "")]
         if errors_only:
             items = [item for item in items if item.hasError or item.hasWarning]
         checklists = self._with_late_tolerance(self._with_service_descriptions(self.checklist_history.current()))
@@ -643,10 +645,13 @@ class CheckListAppBackendUseCase:
 
     def _drop_stale_logger_cards(self, deploy: Deploy, healthcheck_result: HealthcheckResult):
         """Remove logger cards that this check no longer reports, including the old combined card."""
-        live = live_logger_checkers(
-            (healthcheck_result.result or {}).get("results")
-            if isinstance(getattr(healthcheck_result, "result", None), dict) else []
-        )
+        if self.healthcheck_settings.logger_idle_enabled():
+            live = live_logger_checkers(
+                (healthcheck_result.result or {}).get("results")
+                if isinstance(getattr(healthcheck_result, "result", None), dict) else []
+            )
+        else:
+            live = set()
         unit = (deploy.systemd_name or "").strip()
         self._items.pop(hash(f"deploy-healthcheck:{unit}-_logger_idle"), None)
         service = (deploy.name or "").strip().lower()
@@ -707,6 +712,8 @@ class CheckListAppBackendUseCase:
 
     def _push_logger_problems(self, deploy: Deploy, message, checker: str):
         """One card per logger that stopped writing. Loggers still inside the limit are skipped."""
+        if not self.healthcheck_settings.logger_idle_enabled():
+            return
         problems = logger_idle_problems(message)
         source = (checker or "").strip()
         split = source.lower() in ("", "_logger_idle")
@@ -741,6 +748,8 @@ class CheckListAppBackendUseCase:
         for w in healthcheck_result.get_warnings():
             checker: str = w['checker']
             if checker == "_important_moments":
+                continue
+            if is_logger_idle_checker(checker) and not self.healthcheck_settings.logger_idle_enabled():
                 continue
             output = w['output']
             output = output[output.index("warning:") + 8:].strip()

@@ -29,6 +29,7 @@ class IntegrationSync:
         chat_id = settings.get("telegram_chat_id") or ""
         topics = settings.get("telegram_topics") or {}
         panels = settings.get("telegram_panels") or {}
+        keyed = settings.get("telegram_keyed_messages") or {}
         if not token:
             return
         try:
@@ -38,5 +39,6 @@ class IntegrationSync:
                 topics if isinstance(topics, dict) else {},
                 panels if isinstance(panels, dict) else {},
             )
+            self.tg.restore_keyed_messages(keyed if isinstance(keyed, dict) else {})
         except BaseException:
             self._logger.exception("telegram settings were not applied")

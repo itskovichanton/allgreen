@@ -424,6 +424,11 @@ class Server:
             return self.presenter.present(
                 await self.controller.save_telegram_panel_message(self.caller(request), body))
 
+        @self.fast_api.post("/telegram/keyed-message")
+        async def save_telegram_keyed_message(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.save_telegram_keyed_message(self.caller(request), body))
+
         @self.fast_api.post("/telegram/officer")
         async def officer_snapshot(request: Request, body: dict = Body(...)):
             return self.presenter.present(

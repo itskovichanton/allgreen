@@ -32,6 +32,8 @@ _TELEGRAM_GROUP_TITLE = "telegram.group_title"
 _TELEGRAM_PAIR_HASH = "telegram.pairing_hash"
 _TELEGRAM_PAIR_EXPIRES = "telegram.pairing_expires"
 _TELEGRAM_TOPICS = "telegram.topics"
+_TELEGRAM_KEYED_MESSAGES = "telegram.keyed_messages"
+_STICKY_KEY_PREFIX = "machine-healthcheck:"
 _PAIRING_TTL = timedelta(minutes=10)
 _SMTP_HOST = "smtp.host"
 _SMTP_PORT = "smtp.port"
@@ -64,6 +66,10 @@ class SystemSettingsUseCase(Protocol):
 
     def save_telegram_panel_message(self, session: Session, chat_id: int, category: str,
                                     thread_id: int, message_id: int) -> dict:
+        ...
+
+    def save_telegram_keyed_message(self, session: Session, chat_id: int, key: str,
+                                    thread_id, message_id) -> dict:
         ...
 
     def telegram_actor(self, session: Session, telegram_username: str) -> dict:
@@ -327,6 +333,43 @@ def _topics() -> dict:
     return loaded if isinstance(loaded, dict) else {}
 
 
+def _sticky_key(key: str) -> str:
+    text = _clean(key)
+    if not text.startswith(_STICKY_KEY_PREFIX) or len(text) > 200:
+        return ""
+    return text
+
+
+def _keyed_messages() -> dict:
+    raw = _get(_TELEGRAM_KEYED_MESSAGES)
+    if not raw:
+        return {}
+    try:
+        loaded = json.loads(raw)
+    except json.JSONDecodeError:
+        return {}
+    if not isinstance(loaded, dict):
+        return {}
+    cleaned = {}
+    for key, item in loaded.items():
+        sticky = _sticky_key(str(key))
+        if not sticky or not isinstance(item, dict):
+            continue
+        try:
+            chat_id = int(item.get("chat_id"))
+            msg_id = int(item.get("msg_id"))
+        except (TypeError, ValueError):
+            continue
+        thread_id = item.get("thread_id")
+        if thread_id is not None:
+            try:
+                thread_id = int(thread_id)
+            except (TypeError, ValueError):
+                continue
+        cleaned[sticky] = {"chat_id": chat_id, "thread_id": thread_id, "msg_id": msg_id}
+    return cleaned
+
+
 def _thread_map(topics: dict) -> dict:
     mapped = {}
     for key, item in topics.items():
@@ -366,6 +409,7 @@ def _clear_group():
     _drop(_TELEGRAM_GROUP)
     _drop(_TELEGRAM_GROUP_TITLE)
     _drop(_TELEGRAM_TOPICS)
+    _drop(_TELEGRAM_KEYED_MESSAGES)
     _drop(_TELEGRAM_PAIR_HASH)
     _drop(_TELEGRAM_PAIR_EXPIRES)
     _drop(_TELEGRAM_CHAT)
@@ -579,6 +623,38 @@ class SystemSettingsUseCaseImpl(SystemSettingsUseCase):
         _put(_TELEGRAM_TOPICS, json.dumps(topics, ensure_ascii=False))
         return {"ok": True, "panels": _panel_map(topics)}
 
+    def save_telegram_keyed_message(self, session: Session, chat_id: int, key: str,
+                                    thread_id, message_id) -> dict:
+        self._service_only(session)
+        sticky = _sticky_key(key)
+        try:
+            parsed_chat = int(chat_id)
+        except (TypeError, ValueError):
+            return {"ok": False}
+        if not sticky or str(parsed_chat) != _get(_TELEGRAM_GROUP):
+            return {"ok": False}
+        stored = _keyed_messages()
+        if message_id in (None, "", 0, "0"):
+            stored.pop(sticky, None)
+        else:
+            try:
+                parsed_msg = int(message_id)
+            except (TypeError, ValueError):
+                return {"ok": False}
+            parsed_thread = None
+            if thread_id not in (None, ""):
+                try:
+                    parsed_thread = int(thread_id)
+                except (TypeError, ValueError):
+                    return {"ok": False}
+            stored[sticky] = {
+                "chat_id": parsed_chat,
+                "thread_id": parsed_thread,
+                "msg_id": parsed_msg,
+            }
+        _put(_TELEGRAM_KEYED_MESSAGES, json.dumps(stored, ensure_ascii=False))
+        return {"ok": True, "messages": stored}
+
     def telegram_actor(self, session: Session, telegram_username: str) -> dict:
         self._service_only(session)
         row = _verified_user(telegram_username)
@@ -629,6 +705,7 @@ class SystemSettingsUseCaseImpl(SystemSettingsUseCase):
             "telegram_chat_id": _get(_TELEGRAM_GROUP),
             "telegram_topics": _thread_map(topics),
             "telegram_panels": _panel_map(topics),
+            "telegram_keyed_messages": _keyed_messages(),
             "smtp": mail,
             "glitchtip_email_url": glitchtip_email_url(mail),
         }

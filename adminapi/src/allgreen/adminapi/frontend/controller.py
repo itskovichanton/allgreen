@@ -362,6 +362,19 @@ class Controller:
             unbox_call=True,
         )
 
+    async def save_telegram_keyed_message(self, caller: Caller, body: dict):
+        return await self.action_runner.run(
+            self.system_settings_uc.save_telegram_keyed_message,
+            call={
+                "session": caller.session,
+                "chat_id": body.get("chat_id"),
+                "key": body.get("key"),
+                "thread_id": body.get("thread_id"),
+                "message_id": body.get("message_id"),
+            },
+            unbox_call=True,
+        )
+
     async def officer_snapshot(self, caller: Caller, telegram_username: str):
         return await self.action_runner.run(
             self.officer_bot_uc.snapshot,

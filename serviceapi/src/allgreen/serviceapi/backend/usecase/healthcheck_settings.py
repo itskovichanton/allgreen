@@ -8,6 +8,7 @@ from src.mybootstrap_mvc_itskovichanton.exceptions import CoreException
 from src.allgreen.serviceapi.backend.repo.db import DB
 from src.allgreen.serviceapi.backend.repo.healthcheck import HealthcheckRepo
 from src.allgreen.serviceapi.backend.repo.schema import RuntimeSettingM
+from src.allgreen.serviceapi.backend.usecase.logger_cards import is_logger_idle_checker
 
 _KEY = "healthcheck"
 
@@ -24,6 +25,7 @@ _DEFAULTS = {
     "cpu_used_percent": 98.0,
     "disk_used_percent": 80.0,
     "ram_used_percent": 90.0,
+    "logger_idle_checks": True,
 }
 
 # Limits a single service may replace. Machine load and schedules stay global.
@@ -74,6 +76,7 @@ def public_view(values: dict) -> dict:
         "cpu_used_percent": values["cpu_used_percent"],
         "disk_used_percent": values["disk_used_percent"],
         "ram_used_percent": values["ram_used_percent"],
+        "logger_idle_checks": bool(values["logger_idle_checks"]),
     }
 
 
@@ -105,6 +108,7 @@ def normalize(body: dict, fallback: dict) -> dict:
                                      fallback["disk_used_percent"], 1, 100, "Disk limit"),
         "ram_used_percent": _number(body.get("ram_used_percent", fallback["ram_used_percent"]),
                                     fallback["ram_used_percent"], 1, 100, "Memory limit"),
+        "logger_idle_checks": _bool(body.get("logger_idle_checks"), fallback["logger_idle_checks"]),
     }
 
 
@@ -273,7 +277,12 @@ class HealthcheckSettings:
         with self._lock:
             return [dict(row) for row in self.muted]
 
+    def logger_idle_enabled(self) -> bool:
+        return bool(self.snapshot().get("logger_idle_checks", True))
+
     def checker_muted(self, unit: str, service: str, category: str, checker: str) -> bool:
+        if is_logger_idle_checker(checker) and not self.logger_idle_enabled():
+            return True
         with self._lock:
             rows = list(self.muted)
         return any(row_mutes(row, unit, service, category, checker) for row in rows)

@@ -85,6 +85,7 @@ const lateToleranceMin = ref(10)
 const cpuUsedPercent = ref(98)
 const diskUsedPercent = ref(80)
 const ramUsedPercent = ref(90)
+const loggerIdleChecks = ref(true)
 const serviceApplying = ref(false)
 const serviceNote = ref('')
 const serviceError = ref('')
@@ -669,6 +670,7 @@ async function loadServiceSettings() {
     cpuUsedPercent.value = Number(row.cpu_used_percent ?? 98)
     diskUsedPercent.value = Number(row.disk_used_percent ?? 80)
     ramUsedPercent.value = Number(row.ram_used_percent ?? 90)
+    loggerIdleChecks.value = row.logger_idle_checks !== false
 }
 
 async function applyServiceSettings() {
@@ -691,6 +693,7 @@ async function applyServiceSettings() {
                 cpu_used_percent: Number(cpuUsedPercent.value),
                 disk_used_percent: Number(diskUsedPercent.value),
                 ram_used_percent: Number(ramUsedPercent.value),
+                logger_idle_checks: loggerIdleChecks.value,
             }),
         })
         const json = await response.json().catch(() => ({}))
@@ -1258,6 +1261,12 @@ onUnmounted(() => {
                             A port answers slowly after (seconds)
                             <input v-model.number="portLimitSec" type="number" min="0.1" max="600" step="0.1" required>
                         </label>
+                        <h3>Loggers</h3>
+                        <label class="check">
+                            <input v-model="loggerIdleChecks" type="checkbox">
+                            Check loggers that stopped writing
+                        </label>
+                        <p class="settings-note">When this is off, a logger that stopped writing is ignored on Health, in alerts, and in duty messages.</p>
                         <h3>Checklists</h3>
                         <label>
                             A step is late after (minutes)

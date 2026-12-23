@@ -23,6 +23,8 @@ from telegram.ext import ContextTypes, Application, CallbackQueryHandler, Comman
 from telegram.helpers import escape_markdown
 from telegram.request import HTTPXRequest
 
+from src.allgreen.alerts.backend.apis.adminapi import AdminApi
+
 _SEND_INTERVAL_SEC = 2
 _DUP_SUPPRESS_SEC = 5 * 60
 _RETRY_AFTER_RE = re.compile(r"retry in (\d+(?:\.\d+)?) second", re.IGNORECASE)
@@ -58,9 +60,18 @@ def _message_gone(ex: BaseException) -> bool:
     ))
 
 
+_STICKY_TTL_SEC = 24 * 3600
+
+
+def _sticky_alert_key(key) -> bool:
+    return str(key or "").startswith("machine-healthcheck:")
+
+
 def _prepare_text(text: str, ttl_sec=None) -> str:
     text = text.strip()
-    if ttl_sec:
+    # Sticky status messages stay in the topic and are edited in place.
+    # A countdown footer would change on every refresh and is misleading.
+    if ttl_sec and float(ttl_sec) < _STICKY_TTL_SEC:
         text += f"\n\n~disappears in {ttl_sec} sec~"
     return _tg_escape(trim_string(text, limit=4000))
 
@@ -123,6 +134,9 @@ class TelegramBotClient(Protocol):
                      ttl_sec: float = 30e6):
         ...
 
+    def restore_keyed_messages(self, messages: dict | None):
+        ...
+
     def category_of(self, thread_id) -> str | None:
         ...
 
@@ -179,6 +193,7 @@ _ignored_messages = [
 class TelegramBotClientImpl(TelegramBotClient):
     redis_service: RedisService
     logger_service: LoggerService
+    admin: AdminApi
 
     def init(self, **kwargs):
         self._bot = None
@@ -193,6 +208,7 @@ class TelegramBotClientImpl(TelegramBotClient):
         self._recent_texts: dict[str, datetime.datetime] = {}
         self._recent_lock = threading.Lock()
         self._panel_ids: dict[str, int] = {}
+        self._keyed_messages: dict[str, dict] = {}
         self._button_callbacks = self.redis_service.make_map(value_class=dict, hname="tg_button_callbacks",
                                                              deserializer=None)
         self._msgs = self.redis_service.make_map(value_class=_Msg, hname="tg_msgs")
@@ -260,6 +276,63 @@ class TelegramBotClientImpl(TelegramBotClient):
             text="",
             chat_id=target_chat,
         ))
+
+    def restore_keyed_messages(self, messages: dict | None):
+        """Remember machine-health message ids saved in Postgres, and refill Redis when it is empty."""
+        parsed = {}
+        for key, item in (messages or {}).items():
+            if not _sticky_alert_key(key) or not isinstance(item, dict):
+                continue
+            try:
+                parsed[str(key)] = {
+                    "chat_id": int(item.get("chat_id")),
+                    "thread_id": None if item.get("thread_id") in (None, "") else int(item.get("thread_id")),
+                    "msg_id": int(item.get("msg_id")),
+                }
+            except (TypeError, ValueError):
+                continue
+        self._keyed_messages = parsed
+        chat_id = self.cfg.work_group_chat_id
+        if not chat_id:
+            return
+        for key, item in parsed.items():
+            if int(item["chat_id"]) != int(chat_id):
+                continue
+            if self._msgs.get(key) is not None:
+                continue
+            self._msgs.set(key, _Msg(
+                thread_id=item["thread_id"],
+                msg_id=item["msg_id"],
+                ttl_sec=30 * 24 * 3600,
+                updated_at=datetime.datetime.now(),
+                text="",
+                chat_id=chat_id,
+            ))
+
+    def _remember_sticky(self, key: str, chat_id: int, thread_id, msg_id: int):
+        if not _sticky_alert_key(key) or not msg_id:
+            return
+        self._keyed_messages[str(key)] = {
+            "chat_id": int(chat_id),
+            "thread_id": None if thread_id in (None, "") else int(thread_id),
+            "msg_id": int(msg_id),
+        }
+        try:
+            self.admin.save_keyed_message(chat_id, key, thread_id, msg_id)
+        except BaseException:
+            self._logger.exception("could not persist telegram message %s", key)
+
+    def _forget_sticky(self, key: str):
+        if not _sticky_alert_key(key):
+            return
+        saved = self._keyed_messages.pop(str(key), None)
+        chat_id = (saved or {}).get("chat_id") or self.cfg.work_group_chat_id
+        if not chat_id:
+            return
+        try:
+            self.admin.save_keyed_message(chat_id, key, None, None)
+        except BaseException:
+            self._logger.exception("could not forget telegram message %s", key)
 
     def category_of(self, thread_id) -> str | None:
         if thread_id is None:
@@ -596,6 +669,10 @@ class TelegramBotClientImpl(TelegramBotClient):
 
         if key:
             key = str(key)
+        if _sticky_alert_key(key):
+            dedupe = False
+            if self._msgs.get(key) is None:
+                self.restore_keyed_messages(self._keyed_messages)
 
         text = _prepare_text(text, ttl_sec=ttl_sec)
         if dedupe and self._drop_duplicate(text):
@@ -646,7 +723,9 @@ class TelegramBotClientImpl(TelegramBotClient):
             msg_entry = _Msg(ttl_sec=ttl_sec, msg_id=m.message_id,
                              thread_id=m.message_thread_id or thread, updated_at=datetime.datetime.now(),
                              text=text[:50], chat_id=chat_id)
-            self._msgs.set(key, value=msg_entry)
+            if key:
+                self._msgs.set(key, value=msg_entry)
+                self._remember_sticky(key, chat_id, msg_entry.thread_id, m.message_id)
             return m
         except BaseException as ex:
             self._forget_text(text)
@@ -684,18 +763,27 @@ class TelegramBotClientImpl(TelegramBotClient):
         target = chat_id or self.cfg.work_group_chat_id
         if not target:
             return False
+        gone = False
         try:
-            return await self._telegram(lambda: self._bot.delete_message(
+            deleted = await self._telegram(lambda: self._bot.delete_message(
                 chat_id=int(target), message_id=msg_id,
             ))
+            gone = True
+            return deleted
         except BaseException as ex:
             ex_msg = str(ex)
-            if any(word in ex_msg for word in _ignored_messages):
+            if _message_gone(ex) or any(word in ex_msg for word in _ignored_messages):
+                # "Flood" and similar failures leave the Telegram message in place.
+                # Dropping the Redis handle then makes the next alert post a second copy.
+                gone = _message_gone(ex) or "not found" in ex_msg.lower() or "be deleted" in ex_msg
                 return False
             await self.send_error(ex, thread)
+            return False
         finally:
-            self._msgs.delete(key)
-            print(f"delete msg with={key}")
+            if gone and key:
+                self._msgs.delete(key)
+                self._forget_sticky(key)
+                print(f"delete msg with={key}")
 
     async def pin_message(self, message_id: int, chat_id=None) -> bool:
         target = chat_id or self.cfg.work_group_chat_id

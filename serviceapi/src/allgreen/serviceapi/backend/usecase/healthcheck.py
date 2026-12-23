@@ -24,6 +24,7 @@ from src.allgreen.serviceapi.backend.repo.machine_healthcheck import MachineHeal
 from src.allgreen.serviceapi.backend.repo.schema import database
 from src.allgreen.serviceapi.backend.usecase.deploy_reanimator import DeployReanimatorUseCase
 from src.allgreen.serviceapi.backend.usecase.healthcheck_settings import HealthcheckSettings
+from src.allgreen.serviceapi.backend.usecase.logger_cards import is_logger_idle_checker
 from src.allgreen.serviceapi.backend.usecase.list_deploys import ListDeploysUseCase
 from src.allgreen.serviceapi.backend.usecase.list_machines import ListMachinesUseCase
 from src.allgreen.greeny import DEFAULT_GREENY_PASSWORD, GREENY_USERNAME
@@ -305,6 +306,11 @@ class HealthcheckUseCase:
         self._process_specific_health_checks(deploy, results)
 
         warnings = [x for x in results if is_warning(x)]
+        if not self.settings.logger_idle_enabled():
+            warnings = [
+                row for row in warnings
+                if not is_logger_idle_checker(str(row.get("checker") or ""))
+            ]
         if warnings:
             event_bus.emit(EVENT_DEPLOY_HEALTHCHECK_WARNING, deploy, healthcheck_result)
 

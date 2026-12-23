@@ -25,6 +25,7 @@ FALLBACK = {
     "cpu_used_percent": 98.0,
     "disk_used_percent": 80.0,
     "ram_used_percent": 90.0,
+    "logger_idle_checks": True,
 }
 
 
@@ -47,6 +48,7 @@ def test_normalize_turns_minutes_into_seconds_and_keeps_limits():
     assert applied["server_response_max_time_sec"] == 12.5
     assert applied["ignore_dev_deploys"] is False
     assert applied["ignore_dev_machines"] is True
+    assert applied["logger_idle_checks"] is True
     assert "db_response_max_time_sec" not in applied
 
 
@@ -57,6 +59,13 @@ def test_public_view_hides_worker_seconds_and_database_limit():
     assert view["checklist_late_tolerance_min"] == 10.0
     assert "check_interval_sec" not in view
     assert "db_response_max_time_sec" not in view
+
+
+@pytest.mark.unit
+def test_logger_idle_checks_can_be_turned_off():
+    applied = normalize({"logger_idle_checks": False}, FALLBACK)
+    assert applied["logger_idle_checks"] is False
+    assert public_view(applied)["logger_idle_checks"] is False
 
 
 @pytest.mark.unit
