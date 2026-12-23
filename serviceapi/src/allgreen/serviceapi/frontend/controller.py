@@ -9,6 +9,7 @@ from src.allgreen.serviceapi.backend.usecase.checklist_window import ChecklistWi
 from src.allgreen.serviceapi.backend.usecase.deploy_actions import DeployControllerUseCase
 from src.allgreen.serviceapi.backend.usecase.get_deploy_url import GetDeployUrlUseCase
 from src.allgreen.serviceapi.backend.usecase.health_snapshot_uc import HealthSnapshotUseCase
+from src.allgreen.serviceapi.backend.usecase.health_window import HealthWindowUseCase
 from src.allgreen.serviceapi.backend.usecase.healthcheck import HealthcheckUseCase
 from src.allgreen.serviceapi.backend.usecase.healthcheck_settings import HealthcheckSettings, ServiceHealthcheckSwitch
 from src.allgreen.serviceapi.backend.usecase.list_deploys import ListDeploysUseCase, DeployListing
@@ -27,6 +28,7 @@ class Controller:
     sentry: SentryProcessorUseCase
     checklist_app_uc: CheckListAppBackendUseCase
     checklist_window_uc: ChecklistWindowUseCase
+    health_window_uc: HealthWindowUseCase
     health_snapshot_uc: HealthSnapshotUseCase
     service_links_uc: ServiceLinksUseCase
     healthcheck_settings: HealthcheckSettings
@@ -88,6 +90,13 @@ class Controller:
     async def checklist_window(self, started_at: str, authorization: str | None):
         return await self.action_runner.run(
             self.checklist_window_uc.window,
+            call={"started_at": started_at, "authorization": authorization},
+            unbox_call=True,
+        )
+
+    async def health_window(self, started_at: str, authorization: str | None):
+        return await self.action_runner.run(
+            self.health_window_uc.window,
             call={"started_at": started_at, "authorization": authorization},
             unbox_call=True,
         )

@@ -1286,7 +1286,8 @@ onUnmounted(() => {
                     <form v-else class="settings-form" @submit.prevent="saveReports">
                         <h2>Daily report</h2>
                         <p class="settings-note">
-                            The report covers the 24 hours before the send time. It includes checklist color counts and the Problems list.
+                            The report covers the 24 hours before the send time. It includes checklist color counts and the Problems list,
+                            plus the Health History of every service and Machines and the service restarts, stops, and starts for the same 24 hours.
                             It is emailed to every selected user. Telegram is used when the bot can reach that person.
                         </p>
                         <p v-if="reportsLoading" class="settings-note">Loading report settings...</p>

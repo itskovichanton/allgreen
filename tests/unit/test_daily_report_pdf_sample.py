@@ -113,7 +113,96 @@ def fake_report() -> dict:
         "totals": totals,
         "services": services,
         "problems": problems,
+        "health": fake_health(),
     }
+
+
+WINDOW_START = datetime.datetime(2026, 12, 21, 6, 0, 0)
+
+
+def _at(hours: float) -> str:
+    return (WINDOW_START + datetime.timedelta(hours=hours)).isoformat() + "Z"
+
+
+def _health(kind, service, category, spans, problems=(), actions=()):
+    """spans are (status, from_hour, to_hour) covering 0..24 of the window."""
+    seconds = {"ok": 0, "warning": 0, "error": 0, "unknown": 0}
+    for status, start, end in spans:
+        seconds[status] += int((end - start) * 3600)
+    machines = kind == "machines"
+    return {
+        "kind": kind,
+        "service": "" if machines else service,
+        "category": "" if machines else category,
+        "title": "Machines" if machines else service,
+        **{f"{status}_seconds": value for status, value in seconds.items()},
+        "segments": [{"status": status, "start": _at(start), "end": _at(end)} for status, start, end in spans],
+        "problems": list(problems),
+        "actions": list(actions),
+    }
+
+
+def _health_problem(name, status, start, end, message):
+    return {"card_key": name.lower(), "name": name, "status": status,
+            "start": _at(start), "end": _at(end), "message": message}
+
+
+def _action(id, action, status, name, start, end, actor, reason="", machine_ip="", env="", error="", details=""):
+    return {"id": id, "action": action, "status": status, "name": name, "start": _at(start), "end": _at(end),
+            "actor": actor, "reason": reason, "machine_ip": machine_ip, "systemd_name": name, "env": env,
+            "error": error, "details": details}
+
+
+def fake_health() -> list[dict]:
+    """Health History rows as serviceapi /internal/health-window returns them, Machines last."""
+    return [
+        _health(
+            "service", "billing", "ru",
+            [("ok", 0, 2.2), ("error", 2.2, 2.87), ("ok", 2.87, 16.5), ("warning", 16.5, 17.7), ("ok", 17.7, 24)],
+            problems=[
+                _health_problem("⚙️ Payment gateway ping", "error", 2.2, 2.87,
+                                "HTTP 502 from gateway.billing.local after 3 retries."),
+                _health_problem("⚙️ Queue depth", "warning", 16.5, 17.7, "Queue depth 1 840, limit 1 000."),
+            ],
+            actions=[
+                _action(41, "restart", "failed", "billing-api", 2.3, 2.32, "anna",
+                        reason="Gateway ping is red", machine_ip="10.0.4.12", env="prod",
+                        error="Agent did not answer within 30s"),
+                _action(42, "restart", "done", "billing-api", 2.6, 2.65, "Greeny",
+                        reason="Auto restart after a failed manual restart", machine_ip="10.0.4.12", env="prod"),
+            ],
+        ),
+        _health("service", "crm", "ru", [("ok", 0, 24)]),
+        _health(
+            "service", "notifications", "kz", [("unknown", 0, 24)],
+            actions=[
+                _action(43, "start", "done", "notifications-worker", 9.0, 9.02, "pavel",
+                        reason="Planned start after maintenance", machine_ip="10.0.7.3", env="stage"),
+            ],
+        ),
+        _health(
+            "service", "payments", "kz",
+            [("ok", 0, 11), ("warning", 11, 11.5), ("ok", 11.5, 24)],
+            problems=[_health_problem("⚙️ Batch latency", "warning", 11, 11.5, "p95 4.2s, limit 3s.")],
+            actions=[
+                _action(44, "stop", "done", "payments-batch", 10.9, 10.95, "ivan",
+                        reason="Stuck transfers in batch 88421", machine_ip="10.0.5.8", env="prod"),
+                _action(45, "start", "done", "payments-batch", 11.4, 11.45, "ivan",
+                        reason="Batch fixed", machine_ip="10.0.5.8", env="prod"),
+            ],
+        ),
+        _health(
+            "service", "Отчётность", "ru",
+            [("ok", 0, 0.75), ("error", 0.75, 1.5), ("ok", 1.5, 24)],
+            problems=[_health_problem("⚙️ Выгрузка в банк", "error", 0.75, 1.5,
+                                      "Сервер банка не отвечает. Повтор через 5 минут.")],
+        ),
+        _health(
+            "machines", "", "",
+            [("ok", 0, 19.2), ("warning", 19.2, 20), ("ok", 20, 24)],
+            problems=[_health_problem("🖥 10.0.4.12 disk", "warning", 19.2, 20, "Disk /var 91% used.")],
+        ),
+    ]
 
 
 @pytest.mark.unit

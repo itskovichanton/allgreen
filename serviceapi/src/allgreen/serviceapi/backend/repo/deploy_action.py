@@ -43,6 +43,11 @@ class DeployActionRepo(Protocol):
                window_start: datetime.datetime, observed_end: datetime.datetime) -> list[dict]:
         ...
 
+    def list_rows(self, window_start: datetime.datetime,
+                  observed_end: datetime.datetime) -> list[tuple[str, str]]:
+        """Distinct (service, category) of actions overlapping [window_start, observed_end)."""
+        ...
+
 
 def _row(row: DeployActionEventM) -> dict:
     return {
@@ -62,6 +67,13 @@ def _row(row: DeployActionEventM) -> dict:
         "started_at": as_utc_naive(row.started_at),
         "finished_at": as_utc_naive(row.finished_at),
     }
+
+
+def _overlapping(window_start: datetime.datetime, observed_end: datetime.datetime):
+    return (
+        (DeployActionEventM.started_at < observed_end) &
+        (DeployActionEventM.finished_at.is_null() | (DeployActionEventM.finished_at > window_start))
+    )
 
 
 @bean
@@ -145,17 +157,23 @@ class DeployActionRepoImpl(DeployActionRepo):
         category = (category or "").strip().lower()
         if category:
             match = match & (fn.LOWER(DeployActionEventM.category) == category)
-        overlapping = (
-            (DeployActionEventM.started_at < observed_end) &
-            (DeployActionEventM.finished_at.is_null() | (DeployActionEventM.finished_at > window_start))
-        )
         query = (
             DeployActionEventM
             .select()
-            .where(match & overlapping)
+            .where(match & _overlapping(window_start, observed_end))
             .order_by(DeployActionEventM.started_at, DeployActionEventM.id)
         )
         return [_row(row) for row in query]
+
+    def list_rows(self, window_start: datetime.datetime,
+                  observed_end: datetime.datetime) -> list[tuple[str, str]]:
+        query = (
+            DeployActionEventM
+            .select(DeployActionEventM.service, DeployActionEventM.category)
+            .where((DeployActionEventM.service != "") & _overlapping(window_start, observed_end))
+            .distinct()
+        )
+        return [(row.service or "", row.category or "") for row in query]
 
     def _prune(self, now: datetime.datetime):
         with self._prune_lock:

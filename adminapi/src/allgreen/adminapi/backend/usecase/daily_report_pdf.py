@@ -14,11 +14,22 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Flowable, HRFlowable, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from src.allgreen.adminapi.backend.usecase.daily_report_content import (
+    ACTION_LABELS,
+    ACTION_STATUS_LABELS,
+    STATUS_LABELS,
+    STATUS_SUMMARY,
     TONE_LABELS,
     TONES,
+    action_details,
+    card_name,
+    fmt_duration,
     fmt_short,
     fmt_stamp,
+    health_counts,
+    health_heading,
+    health_rows,
     parse_iso,
+    span_seconds,
     totals,
     window_label,
 )
@@ -45,6 +56,18 @@ TONE_BACKGROUNDS = {
     "overdue": "#f5f2ec",
     "error": "#f5f0ef",
     "waiting": "#f2f3f3",
+}
+# Muted counterparts of the Health History bar colors.
+HEALTH_COLORS = {
+    "ok": "#6d8a74",
+    "warning": "#b08958",
+    "error": "#9a6a66",
+    "unknown": "#c5cbc6",
+}
+ACTION_STATUS_COLORS = {
+    "running": GREEN,
+    "done": HEALTH_COLORS["ok"],
+    "failed": HEALTH_COLORS["error"],
 }
 
 _PAGE_W, _PAGE_H = A4
@@ -89,6 +112,14 @@ def _text(value, limit: int = _MAX_CELL_CHARS) -> str:
     if len(text) > limit:
         text = text[:limit] + "…"
     return escape(text).replace("\n", "<br/>")
+
+
+def _compact(value, limit: int) -> str:
+    """One line for a health message or action log. Tracebacks stay readable in a table cell."""
+    text = " ".join(str(value or "").split())
+    if len(text) > limit:
+        text = text[:limit] + "…"
+    return escape(text)
 
 
 def _leaf(canvas, x, y, size, fill, vein):
@@ -168,13 +199,15 @@ def _decorate(window: str):
 
 
 class _Pill(Flowable):
-    """Coloured status label, same tones as the checklist board."""
+    """Coloured status label. Checklist tones by default; health and action rows pass label and color."""
 
-    def __init__(self, tone: str, width: float = 52, height: float = 14):
+    def __init__(self, tone: str, width: float = 52, height: float = 14, label: str = None, color: str = None):
         super().__init__()
         self.tone = tone if tone in TONE_COLORS else "waiting"
         self.width = width
         self.height = height
+        self.label = label if label is not None else TONE_LABELS[self.tone]
+        self.color = color or TONE_COLORS[self.tone]
 
     def wrap(self, available_width, available_height):
         return self.width, self.height
@@ -182,11 +215,67 @@ class _Pill(Flowable):
     def draw(self):
         _regular, bold = _font_names()
         canvas = self.canv
-        canvas.setFillColor(_c(TONE_COLORS[self.tone]))
+        canvas.setFillColor(_c(self.color))
         canvas.roundRect(0, 0, self.width, self.height, self.height / 2, fill=1, stroke=0)
         canvas.setFillColor(colors.white)
         canvas.setFont(bold, 7.5)
-        canvas.drawCentredString(self.width / 2, self.height / 2 - 2.6, TONE_LABELS[self.tone].upper())
+        canvas.drawCentredString(self.width / 2, self.height / 2 - 2.6, self.label.upper())
+
+
+class _StatusBar(Flowable):
+    """Health segments across the report window, with UTC clock marks every 6 hours."""
+
+    _BAR_H = 7
+    _LABEL_H = 10
+
+    def __init__(self, segments: list, start, end, width: float):
+        super().__init__()
+        self.segments = segments or []
+        self.start = start
+        self.end = end
+        self.width = width
+        self.height = self._BAR_H + self._LABEL_H
+
+    def wrap(self, available_width, available_height):
+        return self.width, self.height
+
+    def _x(self, value) -> float:
+        moment = parse_iso(value)
+        span = (self.end - self.start).total_seconds()
+        if moment is None or span <= 0:
+            return 0.0
+        return min(1.0, max(0.0, (moment - self.start).total_seconds() / span)) * self.width
+
+    def draw(self):
+        regular, _bold = _font_names()
+        canvas = self.canv
+        top = self._LABEL_H
+        canvas.setFillColor(_c(HEALTH_COLORS["unknown"]))
+        canvas.rect(0, top, self.width, self._BAR_H, fill=1, stroke=0)
+        for segment in self.segments:
+            left = self._x(segment.get("start"))
+            right = self._x(segment.get("end"))
+            if right <= left:
+                continue
+            status = segment.get("status") if segment.get("status") in HEALTH_COLORS else "unknown"
+            canvas.setFillColor(_c(HEALTH_COLORS[status]))
+            canvas.rect(left, top, right - left, self._BAR_H, fill=1, stroke=0)
+        canvas.setStrokeColor(_c(GREEN_LINE))
+        canvas.setLineWidth(0.5)
+        canvas.rect(0, top, self.width, self._BAR_H, fill=0, stroke=1)
+        canvas.setFillColor(_c(MUTED))
+        canvas.setFont(regular, 6.5)
+        for index in range(5):
+            moment = self.start + (self.end - self.start) * index / 4
+            x = self.width * index / 4
+            canvas.line(x, top, x, top - 2)
+            label = moment.strftime("%H:%M")
+            if index == 0:
+                canvas.drawString(x, 1.5, label)
+            elif index == 4:
+                canvas.drawRightString(x, 1.5, label)
+            else:
+                canvas.drawCentredString(x, 1.5, label)
 
 
 def _styles() -> dict:
@@ -194,6 +283,7 @@ def _styles() -> dict:
     return {
         "section": ParagraphStyle("section", fontName=bold, fontSize=15, leading=19, textColor=_c(GREEN_DARK)),
         "sub": ParagraphStyle("sub", fontName=bold, fontSize=11.5, leading=15, textColor=_c(INK)),
+        "minor": ParagraphStyle("minor", fontName=bold, fontSize=9, leading=12, textColor=_c(GREEN_DARK)),
         "body": ParagraphStyle("body", fontName=regular, fontSize=9.5, leading=13, textColor=_c(INK)),
         "muted": ParagraphStyle("muted", fontName=regular, fontSize=8.5, leading=11, textColor=_c(MUTED)),
         "cell": ParagraphStyle("cell", fontName=regular, fontSize=8.5, leading=11, textColor=_c(INK)),
@@ -334,8 +424,143 @@ def _problem_table(report: dict, styles: dict, width: float) -> Table | Paragrap
     return table
 
 
+def _table_style(rows: int) -> TableStyle:
+    return TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), _c(GREEN)),
+        ("LINEBELOW", (0, 0), (-1, 0), 1, _c(GREEN_DARK)),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ("LINEBELOW", (0, 1), (-1, -1), 0.4, _c(GREEN_LINE)),
+        *_zebra(rows),
+    ])
+
+
+def _span_cell(item: dict, styles: dict, running: bool = False) -> Paragraph:
+    start = parse_iso(item.get("start"))
+    end = parse_iso(item.get("end"))
+    if start is None:
+        return Paragraph("—", styles["cell"])
+    until = "still running" if running else (f"to {fmt_short(end)}" if end is not None else "")
+    return Paragraph(f"{fmt_short(start)}<br/><font size='7' color='{MUTED}'>{until}</font>", styles["cell"])
+
+
+def _health_summary(row: dict, styles: dict) -> Paragraph:
+    parts = []
+    for status, label, key in STATUS_SUMMARY:
+        color = HEALTH_COLORS[status] if status != "unknown" else MUTED
+        parts.append(f'<font color="{color}"><b>{label}</b></font> {fmt_duration(row.get(key))}')
+    return Paragraph("&nbsp;&nbsp;&nbsp;".join(parts), styles["cell"])
+
+
+def _health_problem_table(row: dict, styles: dict, width: float) -> Table | Paragraph:
+    problems = row.get("problems") or []
+    if not problems:
+        return Paragraph("No health problems in this window.", styles["muted"])
+    header = [Paragraph(label, styles["head"]) for label in ("Status", "Check", "Time (UTC)", "Duration", "Message")]
+    rows = [header]
+    for problem in problems:
+        status = problem.get("status") if problem.get("status") in STATUS_LABELS else "unknown"
+        rows.append([
+            _Pill(status, width=50, label=STATUS_LABELS[status], color=HEALTH_COLORS[status]),
+            Paragraph(_text(card_name(problem.get("name") or problem.get("card_key")), 200), styles["cell"]),
+            _span_cell(problem, styles),
+            Paragraph(fmt_duration(span_seconds(problem)), styles["cell"]),
+            Paragraph(_compact(problem.get("message"), 280) or "—", styles["cell"]),
+        ])
+    widths = [58, 122, 78, 50]
+    widths.append(width - sum(widths))
+    table = Table(rows, colWidths=widths, repeatRows=1)
+    table.setStyle(_table_style(len(rows)))
+    return table
+
+
+def _action_table(row: dict, styles: dict, width: float) -> Table | Paragraph:
+    actions = row.get("actions") or []
+    if not actions:
+        return Paragraph("No restarts, stops, or starts in this window.", styles["muted"])
+    header = [Paragraph(label, styles["head"])
+              for label in ("Action", "Status", "Name", "Time (UTC)", "Actor", "Details")]
+    rows = [header]
+    for action in actions:
+        kind = str(action.get("action") or "").strip().lower()
+        status = str(action.get("status") or "").strip().lower()
+        status_label = ACTION_STATUS_LABELS.get(status, status.capitalize() or "Unknown")
+        details = "<br/>".join(
+            f"<b>{escape(label)}:</b> {_compact(value, 160 if label == 'Details' else 220)}"
+            for label, value in action_details(action)
+        )
+        duration = fmt_duration(span_seconds(action))
+        rows.append([
+            Paragraph(f"<b>{escape(ACTION_LABELS.get(kind, kind.capitalize() or 'Action'))}</b>"
+                      f"<br/><font size='7' color='{MUTED}'>{duration}</font>", styles["cell"]),
+            _Pill(status, width=48, label=status_label, color=ACTION_STATUS_COLORS.get(status, GREEN_SOFT)),
+            Paragraph(_text(card_name(action.get("name") or action.get("systemd_name")), 200) or "—", styles["cell"]),
+            _span_cell(action, styles, running=status == "running"),
+            Paragraph(_text(action.get("actor"), 120) or "unknown", styles["cell"]),
+            Paragraph(details or "—", styles["cell"]),
+        ])
+    widths = [52, 56, 96, 78, 66]
+    widths.append(width - sum(widths))
+    table = Table(rows, colWidths=widths, repeatRows=1)
+    table.setStyle(_table_style(len(rows)))
+    return table
+
+
+def _health_section(report: dict, styles: dict, width: float) -> list:
+    rows = health_rows(report)
+    counts = health_counts(report)
+    title = [
+        Spacer(1, 18),
+        Paragraph("Health and actions", styles["section"]),
+        HRFlowable(width="100%", thickness=1, color=_c(GREEN_SOFT), spaceBefore=3, spaceAfter=8),
+    ]
+    start = parse_iso(report.get("window_start"))
+    end = parse_iso(report.get("window_end"))
+    if not rows or start is None or end is None or end <= start:
+        return title + [Paragraph("No health history in this window.", styles["body"])]
+    failed = f" ({counts['failed_actions']} failed)" if counts["failed_actions"] else ""
+    story = []
+    intro = [
+        Paragraph(f"Status journal and restarts, stops and starts for the same window. "
+                  f"{counts['problems']} health problems, {counts['actions']} actions{failed}.",
+                  styles["muted"]),
+        Spacer(1, 4),
+    ]
+    for index, row in enumerate(rows):
+        machines = row.get("kind") == "machines"
+        problems = row.get("problems") or []
+        head = [
+            Spacer(1, 10),
+            Paragraph(_text(health_heading(row), 200), styles["sub"]),
+            Spacer(1, 3),
+            _health_summary(row, styles),
+            Spacer(1, 4),
+            _StatusBar(row.get("segments"), start, end, width),
+            Spacer(1, 6),
+            Paragraph(f"Problems ({len(problems)})", styles["minor"]),
+            Spacer(1, 3),
+            _health_problem_table(row, styles, width),
+        ]
+        if index:
+            head.insert(0, HRFlowable(width="100%", thickness=0.5, color=_c(GREEN_LINE), spaceBefore=6))
+            story.append(KeepTogether(head))
+        else:
+            # Keep the section title with the first service, so it is not left alone at the page bottom.
+            story.append(KeepTogether(title + intro + head))
+        if machines:
+            continue
+        story.append(KeepTogether([
+            Spacer(1, 6),
+            Paragraph(f"Actions ({len(row.get('actions') or [])})", styles["minor"]),
+            Spacer(1, 3),
+            _action_table(row, styles, width),
+        ]))
+    return story
+
+
 def render_pdf(report: dict, generated_at=None) -> bytes:
-    """report is the serviceapi checklist window JSON."""
+    """report is the serviceapi checklist window JSON plus the health-window rows under ``health``."""
     styles = _styles()
     window = window_label(report)
     buffer = io.BytesIO()
@@ -348,7 +573,7 @@ def render_pdf(report: dict, generated_at=None) -> bytes:
         bottomMargin=_FOOTER_H + 14,
         title="Allgreen daily report",
         author="Allgreen",
-        subject=f"Checklists, {window}",
+        subject=f"Checklists and health, {window}",
     )
     width = doc.width
     counts = totals(report)
@@ -371,6 +596,7 @@ def render_pdf(report: dict, generated_at=None) -> bytes:
             Spacer(1, 6),
             _service_table(report, styles, width),
         ]),
+        *_health_section(report, styles, width),
     ]
     if generated_at is not None:
         story += [Spacer(1, 14), Paragraph(f"Generated {fmt_stamp(generated_at)} UTC.", styles["muted"])]

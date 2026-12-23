@@ -80,6 +80,98 @@ def problem_count(report: dict) -> int:
     return len(report.get("problems") or [])
 
 
+def health_rows(report: dict) -> list[dict]:
+    """serviceapi /internal/health-window rows. Missing means an empty section."""
+    rows = report.get("health")
+    return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+
+
+def health_counts(report: dict) -> dict:
+    rows = health_rows(report)
+    actions = [action for row in rows for action in row.get("actions") or []]
+    return {
+        "rows": len(rows),
+        "services": sum(1 for row in rows if row.get("kind") != "machines"),
+        "machines": any(row.get("kind") == "machines" for row in rows),
+        "problems": sum(len(row.get("problems") or []) for row in rows),
+        "actions": len(actions),
+        "failed_actions": sum(1 for action in actions if str(action.get("status") or "").lower() == "failed"),
+    }
+
+
+def _plural(count: int, word: str) -> str:
+    return f"{count} {word}{'' if count == 1 else 's'}"
+
+
+def health_summary(report: dict) -> str:
+    """One line for the letter and Telegram, e.g. '4 services and Machines, 3 health problems, 2 actions (1 failed)'."""
+    counts = health_counts(report)
+    if not counts["rows"]:
+        return "no health history in this window"
+    scope = [_plural(counts["services"], "service")] if counts["services"] else []
+    if counts["machines"]:
+        scope.append("Machines")
+    text = (f"{' and '.join(scope)}, {_plural(counts['problems'], 'health problem')}, "
+            f"{_plural(counts['actions'], 'action')}")
+    if counts["failed_actions"]:
+        text += f" ({counts['failed_actions']} failed)"
+    return text
+
+
+STATUS_SUMMARY = (
+    ("ok", "Without problems", "ok_seconds"),
+    ("warning", "Warning", "warning_seconds"),
+    ("error", "Error", "error_seconds"),
+    ("unknown", "No data", "unknown_seconds"),
+)
+STATUS_LABELS = {"ok": "Ok", "warning": "Warning", "error": "Error", "unknown": "No data"}
+ACTION_LABELS = {"restart": "Restart", "stop": "Stop", "start": "Start"}
+ACTION_STATUS_LABELS = {"running": "Running", "done": "Done", "failed": "Failed"}
+_LEADING_EMOJI = re.compile(r"^(?:🖥|⚙)\uFE0F?\s*")
+
+
+def fmt_duration(total_seconds) -> str:
+    """Same as the Health History UI: 2h 5m, 40s, 0m."""
+    seconds = max(0, round(float(total_seconds or 0)))
+    if seconds == 0:
+        return "0m"
+    if seconds < 60:
+        return f"{seconds}s"
+    minutes = round(seconds / 60)
+    hours, rest = divmod(minutes, 60)
+    return f"{hours}h {rest}m" if hours else f"{rest}m"
+
+
+def span_seconds(item: dict) -> float:
+    start = parse_iso(item.get("start"))
+    end = parse_iso(item.get("end"))
+    return (end - start).total_seconds() if start and end else 0
+
+
+def card_name(value) -> str:
+    """Drop the leading gear/monitor emoji the board stores on card titles."""
+    return _LEADING_EMOJI.sub("", str(value or "")).strip()
+
+
+def health_heading(row: dict) -> str:
+    if row.get("kind") == "machines":
+        return "Machines"
+    title = str(row.get("title") or row.get("service") or "").strip() or "Service"
+    category = str(row.get("category") or "").strip()
+    return f"{title} · {category}" if category else title
+
+
+def action_details(action: dict) -> list[tuple[str, str]]:
+    fields = [
+        ("Reason", action.get("reason")),
+        ("Machine", action.get("machine_ip")),
+        ("Env", action.get("env")),
+        ("Error", action.get("error")),
+        ("Details", action.get("details")),
+    ]
+    return [(label, str(value).strip()) for label, value in fields if str(value or "").strip()]
+
+
 def email_text(report: dict) -> str:
     counts = totals(report)
     lines = [
@@ -89,6 +181,8 @@ def email_text(report: dict) -> str:
         "Checklists",
         *(f"  {TONE_LABELS[tone]}: {counts[tone]}" for tone in TONES),
         f"  Problems: {problem_count(report)}",
+        "",
+        f"Health and actions: {health_summary(report)}",
         "",
         "The full report is attached as a PDF.",
     ]
@@ -100,7 +194,8 @@ def telegram_caption(report: dict) -> str:
     parts = ", ".join(f"{TONE_LABELS[tone].lower()} {counts[tone]}" for tone in TONES)
     return (
         f"Allgreen daily report\n{window_label(report)}\n"
-        f"Checklists: {parts}.\nProblems: {problem_count(report)}. Details are in the PDF."
+        f"Checklists: {parts}.\nProblems: {problem_count(report)}.\n"
+        f"Health and actions: {health_summary(report)}. Details are in the PDF."
     )
 
 
@@ -120,6 +215,7 @@ def email_html(report: dict) -> str:
         f'checklist problem{"" if problems == 1 else "s"} in this window.'
         if problems else "No checklist problems in this window."
     )
+    health_line = f"<b>Health and actions:</b> {escape(health_summary(report))}."
     return f"""<!doctype html>
 <html><body style="margin:0;padding:0;background:{GREEN_WASH};font-family:Helvetica,Arial,sans-serif;color:{INK};">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:{GREEN_WASH};">
@@ -135,6 +231,7 @@ def email_html(report: dict) -> str:
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>{cards}</tr></table>
 </td></tr>
 <tr><td style="padding:16px 28px 4px;font-size:14px;">{problem_line}</td></tr>
+<tr><td style="padding:8px 28px 4px;font-size:14px;">{health_line}</td></tr>
 <tr><td style="padding:4px 28px 22px;font-size:14px;color:{MUTED};">
 The full report is attached as a PDF.</td></tr>
 <tr><td style="background:{GREEN_PALE};height:10px;border-top:3px solid {GREEN_BRIGHT};"></td></tr>

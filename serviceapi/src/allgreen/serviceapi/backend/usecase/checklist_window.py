@@ -178,23 +178,24 @@ class _Auth:
     password: str = ""
 
 
+def check_s2s(auth: _Auth, authorization: str | None):
+    """Same Basic pair adminapi keeps under serviceapi.s2s. No password configured means no check."""
+    if not auth.password:
+        return
+    offered = basic_credentials(authorization)
+    if offered is None:
+        raise CoreException(message="Access denied", reason=ERR_REASON_ACCESS_DENIED)
+    username, password = offered
+    if not (hmac.compare_digest(username.encode(), (auth.username or "").encode())
+            and hmac.compare_digest(password.encode(), auth.password.encode())):
+        raise CoreException(message="Access denied", reason=ERR_REASON_ACCESS_DENIED)
+
+
 @bean(auth=("auth", _Auth, _Auth()))
 class ChecklistWindowUseCaseImpl(ChecklistWindowUseCase):
     checklist_history: ChecklistHistoryRepo
 
     def window(self, started_at: str | None, authorization: str | None = None) -> dict:
-        self._check_s2s(authorization)
+        check_s2s(self.auth, authorization)
         start, end = window_bounds(parse_started_at(started_at))
         return collect((self.checklist_history.for_day(day) for day in days_to_load(start, end)), start, end)
-
-    def _check_s2s(self, authorization: str | None):
-        """Same Basic pair adminapi keeps under serviceapi.s2s. No password configured means no check."""
-        if not self.auth.password:
-            return
-        offered = basic_credentials(authorization)
-        if offered is None:
-            raise CoreException(message="Access denied", reason=ERR_REASON_ACCESS_DENIED)
-        username, password = offered
-        if not (hmac.compare_digest(username.encode(), (self.auth.username or "").encode())
-                and hmac.compare_digest(password.encode(), self.auth.password.encode())):
-            raise CoreException(message="Access denied", reason=ERR_REASON_ACCESS_DENIED)

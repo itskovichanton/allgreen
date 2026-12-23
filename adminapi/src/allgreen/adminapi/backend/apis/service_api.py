@@ -47,6 +47,9 @@ class ServiceApi(Protocol):
     def checklist_window(self, started_at: str) -> dict:
         ...
 
+    def health_window(self, started_at: str) -> dict:
+        ...
+
 
 @dataclass
 class _Config:
@@ -139,6 +142,14 @@ class ServiceApiImpl(ServiceApi):
     def checklist_window(self, started_at: str) -> dict:
         result = parse_response(self._session.get(
             url=self._get_endpoint_url("internal/checklist-window"),
+            params={"started_at": started_at},
+            timeout=120,
+        ))
+        return result if isinstance(result, dict) else {}
+
+    def health_window(self, started_at: str) -> dict:
+        result = parse_response(self._session.get(
+            url=self._get_endpoint_url("internal/health-window"),
             params={"started_at": started_at},
             timeout=120,
         ))

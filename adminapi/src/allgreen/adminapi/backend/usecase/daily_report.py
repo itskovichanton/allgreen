@@ -235,6 +235,8 @@ class DailyReportUseCaseImpl(DailyReportUseCase):
         """Window is [started_at - 24h, started_at). One failed recipient does not stop the rest."""
         with self._sending:
             report = self.service_api.checklist_window(iso_z(started_at))
+            health = self.service_api.health_window(iso_z(started_at))
+            report = {**report, "health": health.get("rows") or []}
             window_end = parse_iso(report.get("window_end")) or started_at
             pdf = render_pdf(report, generated_at=started_at)
             filename = pdf_filename(window_end)

@@ -10,7 +10,9 @@ from src.allgreen.adminapi.backend.usecase.daily_report_content import (
     email_html,
     email_subject,
     email_text,
+    fmt_duration,
     parse_send_time,
+    telegram_caption,
 )
 from src.allgreen.adminapi.backend.usecase.daily_report_pdf import render_pdf
 from src.allgreen.serviceapi.backend.usecase.checklist_window import (
@@ -165,6 +167,55 @@ def test_pdf_for_a_quiet_window():
              "totals": {"success": 0, "overdue": 0, "error": 0, "waiting": 0, "total": 0},
              "services": [], "problems": []}
     assert render_pdf(quiet).startswith(b"%PDF")
+
+
+def _health_rows() -> list[dict]:
+    segments = [
+        {"status": "ok", "start": "2026-12-21T06:00:00Z", "end": "2026-12-21T08:12:00Z"},
+        {"status": "error", "start": "2026-12-21T08:12:00Z", "end": "2026-12-21T08:52:00Z"},
+        {"status": "ok", "start": "2026-12-21T08:52:00Z", "end": "2026-12-22T06:00:00Z"},
+    ]
+    return [
+        {"kind": "service", "service": "Сервис", "category": "ru", "title": "Сервис",
+         "ok_seconds": 23 * 3600 + 20 * 60, "warning_seconds": 0, "error_seconds": 40 * 60, "unknown_seconds": 0,
+         "segments": segments,
+         "problems": [{"card_key": "c1", "name": "⚙️ Ping", "status": "error", "start": "2026-12-21T08:12:00Z",
+                       "end": "2026-12-21T08:52:00Z", "message": "Соединение отклонено"}],
+         "actions": [{"id": 1, "action": "restart", "status": "failed", "name": "svc", "start": "2026-12-21T08:20:00Z",
+                      "end": "2026-12-21T08:21:00Z", "actor": "anna", "reason": "stuck", "machine_ip": "10.0.0.4",
+                      "env": "prod", "error": "agent timeout", "details": "", "systemd_name": "svc"}]},
+        {"kind": "machines", "service": "", "category": "", "title": "Machines",
+         "ok_seconds": 24 * 3600, "warning_seconds": 0, "error_seconds": 0, "unknown_seconds": 0,
+         "segments": [{"status": "ok", "start": "2026-12-21T06:00:00Z", "end": "2026-12-22T06:00:00Z"}],
+         "problems": [], "actions": []},
+    ]
+
+
+@pytest.mark.unit
+def test_pdf_with_health_rows_and_without_health():
+    report = {**_sample_report(2), "health": _health_rows()}
+    with_health = render_pdf(report, generated_at=T)
+    assert with_health.startswith(b"%PDF")
+    without = render_pdf(_sample_report(2), generated_at=T)
+    assert without.startswith(b"%PDF")
+    assert len(with_health) > len(without)
+    assert render_pdf({**_sample_report(0), "health": []}).startswith(b"%PDF")
+
+
+@pytest.mark.unit
+def test_health_summary_line_in_mail_and_telegram():
+    report = {**_sample_report(1), "health": _health_rows()}
+    line = "1 service and Machines, 1 health problem, 1 action (1 failed)"
+    assert line in email_text(report)
+    assert line in email_html(report)
+    assert line in telegram_caption(report)
+    assert "no health history in this window" in email_text(_sample_report(1))
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("seconds,text", [(0, "0m"), (40, "40s"), (7500, "2h 5m"), (600, "10m")])
+def test_duration_matches_the_health_history_ui(seconds, text):
+    assert fmt_duration(seconds) == text
 
 
 @pytest.mark.unit

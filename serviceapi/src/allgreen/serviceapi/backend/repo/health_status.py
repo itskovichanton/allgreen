@@ -28,6 +28,13 @@ class HealthStatusRepo(Protocol):
                window_start: datetime.datetime, observed_end: datetime.datetime) -> list[dict]:
         ...
 
+    def list_rows(self, window_end: datetime.datetime) -> list[tuple[str, str]]:
+        """Distinct (service, category) of service cards with any event before ``window_end``."""
+        ...
+
+    def has_machine_events(self, window_end: datetime.datetime) -> bool:
+        ...
+
 
 def _row(row: HealthStatusEventM) -> dict:
     return {
@@ -95,6 +102,23 @@ class HealthStatusRepoImpl(HealthStatusRepo):
         rows = [_row(row) for row in carry_in] + [_row(row) for row in inside]
         rows.sort(key=lambda row: (row["at"], row["id"]))
         return rows
+
+    def list_rows(self, window_end: datetime.datetime) -> list[tuple[str, str]]:
+        query = (
+            HealthStatusEventM
+            .select(HealthStatusEventM.service, HealthStatusEventM.category)
+            .where((HealthStatusEventM.service != "") & (HealthStatusEventM.at < window_end))
+            .distinct()
+        )
+        return [(row.service or "", row.category or "") for row in query]
+
+    def has_machine_events(self, window_end: datetime.datetime) -> bool:
+        return (
+            HealthStatusEventM
+            .select(HealthStatusEventM.id)
+            .where((HealthStatusEventM.service == "") & (HealthStatusEventM.at < window_end))
+            .exists()
+        )
 
     @staticmethod
     def _match(service: str, category: str, machines: bool):

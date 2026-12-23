@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import smtplib
+import ssl
 import subprocess
 from datetime import datetime, timedelta
 from email.message import EmailMessage
@@ -186,12 +187,29 @@ def send_mail_with_attachment(to: str, subject: str, body: str, html: str | None
     return _deliver(mail, message)
 
 
-def _deliver(mail: dict, message: EmailMessage) -> dict:
+def _ssl_context() -> ssl.SSLContext:
+    """Default TLS, then the older AES256-SHA suite this SMTP host still offers."""
+    context = ssl.create_default_context()
     try:
-        with smtplib.SMTP(mail["host"], mail["port"], timeout=20) as client:
+        context.set_ciphers("DEFAULT:@SECLEVEL=0")
+    except ssl.SSLError:
+        pass
+    return context
+
+
+def _deliver(mail: dict, message: EmailMessage) -> dict:
+    port = int(mail.get("port") or 587)
+    context = _ssl_context()
+    try:
+        # Port 465 is implicit TLS. STARTTLS belongs on 587 and similar ports.
+        if port == 465:
+            client = smtplib.SMTP_SSL(mail["host"], port, timeout=20, context=context)
+        else:
+            client = smtplib.SMTP(mail["host"], port, timeout=20)
+        with client:
             client.ehlo()
-            if mail["tls"]:
-                client.starttls()
+            if mail["tls"] and port != 465:
+                client.starttls(context=context)
                 client.ehlo()
             used_auth = _login_if_offered(client, mail)
             client.send_message(message)
