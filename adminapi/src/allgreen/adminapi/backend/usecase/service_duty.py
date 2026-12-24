@@ -1,3 +1,4 @@
+import random
 import zlib
 from datetime import datetime
 from typing import Protocol
@@ -13,6 +14,8 @@ from src.allgreen.adminapi.backend.entity.common import (
     USER_PERMISSION_TAKE_SERVICE_DUTY,
 )
 from src.allgreen.adminapi.backend.repo.schema import (
+    DUTY_ROLE_BACKUP,
+    DUTY_ROLE_PRIMARY,
     DictUserPermissionM,
     ServiceDutyM,
     ServiceM,
@@ -24,15 +27,21 @@ from src.allgreen.adminapi.backend.repo.schema import (
 from src.allgreen.adminapi.backend.repo.user import DBUserRepo
 from src.allgreen.adminapi.backend.repo.user_permission import UserPermissionRepo
 from src.allgreen.adminapi.backend.usecase.check_account_permission import CheckAccountPermissionUseCase
-from src.allgreen.adminapi.backend.usecase.machine_duty import MachineDutyUseCase, actor_name
+from src.allgreen.adminapi.backend.usecase.machine_duty import (
+    MachineDutyUseCase,
+    actor_name,
+    duty_role,
+    role_order,
+    take_meta,
+)
 
 
 class ServiceDutyUseCase(Protocol):
 
-    def assign(self, session: Session, service_id: int, user_id: int) -> dict:
+    def assign(self, session: Session, service_id: int, user_id: int, role: str | None = None) -> dict:
         ...
 
-    def clear(self, session: Session, service_id: int) -> dict:
+    def clear(self, session: Session, service_id: int, user_id: int | None = None) -> dict:
         ...
 
     def details(self, service_ids: list[int]) -> dict[int, dict]:
@@ -54,7 +63,10 @@ class ServiceDutyUseCase(Protocol):
         ...
 
     def notify(self, session: Session, service: str, subject: str, message: str,
-               machine_ips: list[str] | None = None, card: dict | None = None) -> dict:
+               machine_ips: list[str] | None = None, card: dict | None = None, take: dict | None = None) -> dict:
+        ...
+
+    def take_role(self, user_id: int, service: str, machine_ips: list[str] | None = None) -> dict | None:
         ...
 
     def tell_everyone(self, text: str, skip: set[int] | None = None) -> set[int]:
@@ -141,6 +153,26 @@ def _service_id(value) -> int:
     return service_id
 
 
+def _lock(service_id: int):
+    database.execute_sql(
+        "SELECT pg_advisory_xact_lock(%s)",
+        (zlib.crc32(f"service-duty:{service_id}".encode()) % (2 ** 31),),
+    )
+
+
+def _row_of(service_id: int, user_id: int):
+    return (ServiceDutyM.service_id == service_id) & (ServiceDutyM.user_id == user_id)
+
+
+def _ips(machine_ips) -> list[str]:
+    ips = []
+    for item in machine_ips or []:
+        ip = _clean(item)
+        if ip and ip not in ips:
+            ips.append(ip)
+    return ips
+
+
 @bean
 class ServiceDutyUseCaseImpl(ServiceDutyUseCase):
     check_permissions_uc: CheckAccountPermissionUseCase
@@ -149,13 +181,14 @@ class ServiceDutyUseCaseImpl(ServiceDutyUseCase):
     user_permission_repo: UserPermissionRepo
     machine_duty_uc: MachineDutyUseCase
 
-    def assign(self, session: Session, service_id: int, user_id: int) -> dict:
+    def assign(self, session: Session, service_id: int, user_id: int, role: str | None = None) -> dict:
         session = self.get_user_action.run(session)
         service_id = _service_id(service_id)
         try:
             user_id = int(user_id)
         except (TypeError, ValueError):
             raise CoreException(message="Choose a person on this service")
+        wanted = duty_role(role)
         service = ServiceM.get_or_none(ServiceM.id == service_id)
         if service is None:
             raise CoreException(message="Service does not exist")
@@ -179,73 +212,101 @@ class ServiceDutyUseCaseImpl(ServiceDutyUseCase):
         else:
             self.check_permissions_uc.check_permission(session, USER_PERMISSION_ASSIGN_SERVICE_DUTY)
 
+        demoted = None
+        promoted = None
         with database.atomic():
-            database.execute_sql(
-                "SELECT pg_advisory_xact_lock(%s)",
-                (zlib.crc32(f"service-duty:{service_id}".encode()) % (2 ** 31),),
-            )
-            current = ServiceDutyM.get_or_none(ServiceDutyM.service_id == service_id)
-            if current is not None and current.user_id == user_id:
+            _lock(service_id)
+            rows = list(ServiceDutyM.select().where(ServiceDutyM.service_id == service_id))
+            mine = next((row for row in rows if row.user_id == user_id), None)
+            primary = next((row for row in rows if row.role == DUTY_ROLE_PRIMARY), None)
+            if wanted is None:
+                if mine is not None:
+                    wanted = mine.role
+                else:
+                    wanted = DUTY_ROLE_BACKUP if primary is not None else DUTY_ROLE_PRIMARY
+            if mine is not None and mine.role == wanted:
                 return {
                     "service_id": service_id,
                     "user_id": user_id,
+                    "role": wanted,
                     "previous": None,
                     "notified": False,
                     "already": True,
                 }
-            previous = None
-            previous_label = ""
-            if current is not None:
-                previous_user = UserM.get_or_none(UserM.id == current.user_id)
-                previous = {
-                    "id": current.user_id,
-                    "name": _clean(previous_user.name) if previous_user else "",
-                    "username": _clean(previous_user.username) if previous_user else "",
-                }
-                previous_label = _person_label(previous_user)
-            ServiceDutyM.delete().where(ServiceDutyM.service_id == service_id).execute()
-            ServiceDutyM.create(
-                service_id=service_id,
-                user_id=user_id,
-                assigned_by=caller_id,
-                assigned_at=datetime.now(),
-            )
+            if wanted == DUTY_ROLE_PRIMARY:
+                if primary is not None and primary.user_id != user_id:
+                    ServiceDutyM.update(role=DUTY_ROLE_BACKUP).where(
+                        _row_of(service_id, primary.user_id)).execute()
+                    demoted = primary.user_id
+            elif mine is not None and mine.role == DUTY_ROLE_PRIMARY:
+                others = [row for row in rows if row.user_id != user_id]
+                if not others:
+                    raise CoreException(message="Nobody else is on duty to become primary")
+                ServiceDutyM.update(role=DUTY_ROLE_BACKUP).where(_row_of(service_id, user_id)).execute()
+                promoted = random.choice(others).user_id
+                ServiceDutyM.update(role=DUTY_ROLE_PRIMARY).where(_row_of(service_id, promoted)).execute()
+            now = datetime.now()
+            if mine is None:
+                ServiceDutyM.insert(
+                    service_id=service_id, user_id=user_id, role=wanted, assigned_by=caller_id, assigned_at=now,
+                ).execute()
+            else:
+                ServiceDutyM.update(
+                    role=wanted, assigned_by=caller_id, assigned_at=now,
+                ).where(_row_of(service_id, user_id)).execute()
 
         took_it = caller_id == user_id
         label = self.label(service_id)
-        lines = [f"You are now on duty for {label}."]
-        if previous_label:
-            lines.append(f"Previous duty: {previous_label}.")
-        else:
-            lines.append("Nobody was on duty before you.")
-        if took_it:
-            lines.append("You took this duty.")
-        else:
-            lines.append(f"Assigned by: {actor_name(session)}.")
+        who = _person_label(target)
+        lines = [f"You are now on {wanted} duty for {label}."]
+        previous = None
+        if demoted is not None:
+            previous_user = UserM.get_or_none(UserM.id == demoted)
+            previous = {
+                "id": demoted,
+                "name": _clean(previous_user.name) if previous_user else "",
+                "username": _clean(previous_user.username) if previous_user else "",
+            }
+            lines.append(f"Previous primary: {_person_label(previous_user)}. They stay on duty as backup.")
+        elif wanted == DUTY_ROLE_PRIMARY:
+            lines.append("Nobody was primary before you.")
+        elif promoted is not None:
+            lines.append(f"{_person_label(UserM.get_or_none(UserM.id == promoted))} is primary now.")
+        elif primary is not None and primary.user_id != user_id:
+            lines.append(f"Primary: {_person_label(UserM.get_or_none(UserM.id == primary.user_id))}.")
+        lines.append("You took this duty." if took_it else f"Assigned by: {actor_name(session)}.")
         notified = self.machine_duty_uc.tell_user(user_id, "\n".join(lines))
-        if previous and previous.get("id") not in (None, user_id):
-            who = _person_label(target)
-            if took_it:
-                handoff = f"{who} took duty on {label}."
-            else:
-                handoff = f"{who} is now on duty for {label}.\nAssigned by: {actor_name(session)}."
-            self.machine_duty_uc.tell_user(previous["id"], f"You are no longer on duty for {label}.\n{handoff}")
+        if demoted is not None:
+            handoff = f"{who} took primary duty." if took_it else \
+                f"{who} is primary now.\nAssigned by: {actor_name(session)}."
+            self.machine_duty_uc.tell_user(demoted, f"You are now on backup duty for {label}.\n{handoff}")
+        if promoted is not None:
+            self.machine_duty_uc.tell_user(
+                promoted, f"You are now on primary duty for {label}.\n{who} moved to backup.",
+            )
         return {
             "service_id": service_id,
             "user_id": user_id,
+            "role": wanted,
             "previous": previous,
             "notified": notified,
             "already": False,
         }
 
-    def clear(self, session: Session, service_id: int) -> dict:
+    def clear(self, session: Session, service_id: int, user_id: int | None = None) -> dict:
         session = self.get_user_action.run(session)
         service_id = _service_id(service_id)
-        row = ServiceDutyM.get_or_none(ServiceDutyM.service_id == service_id)
-        if row is None:
-            return {"cleared": False, "notified": False}
         account = session.account
         caller_id = account.id if account is not None and isinstance(account.id, int) else None
+        if user_id in (None, ""):
+            user_id = caller_id
+        try:
+            user_id = int(user_id)
+        except (TypeError, ValueError):
+            raise CoreException(message="Choose a person on duty")
+        row = ServiceDutyM.get_or_none(_row_of(service_id, user_id))
+        if row is None:
+            return {"cleared": False, "notified": False}
         if caller_id != row.user_id:
             self.check_permissions_uc.check_permission(session, USER_PERMISSION_ASSIGN_SERVICE_DUTY)
         label = self.label(service_id)
@@ -254,8 +315,8 @@ class ServiceDutyUseCaseImpl(ServiceDutyUseCase):
         else:
             text = f"You are no longer on duty for {label}.\nCleared by: {actor_name(session)}."
         notified = self.machine_duty_uc.tell_user(row.user_id, text)
-        ServiceDutyM.delete().where(ServiceDutyM.service_id == service_id).execute()
-        return {"cleared": True, "notified": notified}
+        promoted = self._remove(row)
+        return {"cleared": True, "notified": notified, "promoted": promoted}
 
     def details(self, service_ids: list[int]) -> dict[int, dict]:
         cleaned = []
@@ -272,14 +333,28 @@ class ServiceDutyUseCaseImpl(ServiceDutyUseCase):
         user_ids = {row.user_id for row in rows}
         user_ids.update(row.assigned_by for row in rows if row.assigned_by)
         names = self._names(user_ids)
-        return {
-            row.service_id: {
-                "user_id": row.user_id,
-                "since": _stamp(row.assigned_at),
-                "assigned_by": names.get(row.assigned_by) if row.assigned_by else None,
+        grouped: dict[int, list] = {}
+        for row in rows:
+            grouped.setdefault(row.service_id, []).append(row)
+        result = {}
+        for service_id, items in grouped.items():
+            items.sort(key=lambda row: (role_order(row.role), row.assigned_at or datetime.min))
+            primary = next((row for row in items if row.role == DUTY_ROLE_PRIMARY), None)
+            result[service_id] = {
+                "user_id": primary.user_id if primary else None,
+                "since": _stamp(primary.assigned_at) if primary else None,
+                "assigned_by": names.get(primary.assigned_by) if primary and primary.assigned_by else None,
+                "officers": [
+                    {
+                        "user_id": row.user_id,
+                        "role": row.role,
+                        "since": _stamp(row.assigned_at),
+                        "assigned_by": names.get(row.assigned_by) if row.assigned_by else None,
+                    }
+                    for row in items
+                ],
             }
-            for row in rows
-        }
+        return result
 
     def taker_ids(self, user_ids: list[int]) -> set[int]:
         ids = []
@@ -302,7 +377,7 @@ class ServiceDutyUseCaseImpl(ServiceDutyUseCase):
 
     def roster(self, session: Session) -> list[dict]:
         self.get_user_action.run(session)
-        rows = list(ServiceDutyM.select())
+        rows = sorted(ServiceDutyM.select(), key=lambda row: (row.service_id, role_order(row.role)))
         if not rows:
             return []
         names = self._names(row.user_id for row in rows)
@@ -319,6 +394,7 @@ class ServiceDutyUseCaseImpl(ServiceDutyUseCase):
                 "deploy_name": _clean(service.deploy_name) if service is not None else "",
                 "name": names.get(row.user_id) or "",
                 "user_id": row.user_id,
+                "role": row.role,
             })
         return result
 
@@ -344,6 +420,7 @@ class ServiceDutyUseCaseImpl(ServiceDutyUseCase):
                 "deploy_name": _clean(service.deploy_name) if service is not None else "",
                 "title": _clean(service.title) if service is not None else "",
                 "label": self.label(row.service_id),
+                "role": row.role,
                 "since": _stamp(row.assigned_at),
             })
         return result
@@ -354,37 +431,65 @@ class ServiceDutyUseCaseImpl(ServiceDutyUseCase):
             service_id = int(service_id)
         except (TypeError, ValueError):
             return {"cleared": False}
-        row = ServiceDutyM.get_or_none(ServiceDutyM.service_id == service_id)
-        if row is None or row.user_id != user_id:
+        row = ServiceDutyM.get_or_none(_row_of(service_id, user_id))
+        if row is None:
             return {"cleared": False}
         label = self.label(service_id)
-        ServiceDutyM.delete().where(ServiceDutyM.service_id == service_id).execute()
+        self._remove(row)
         return {"cleared": True, "label": label}
 
     def deliver(self, service: str, text: str, machine_ips: list[str] | None = None) -> bool:
         text = _clean(text)
         if not text:
             return False
-        officer = self._officer(service)
-        if officer is not None:
-            return self.machine_duty_uc.tell_user(officer.user_id, text)
-        return self._tell_machines(text, machine_ips)
+        return self._send(service, text, machine_ips)
 
     def notify(self, session: Session, service: str, subject: str, message: str,
-               machine_ips: list[str] | None = None, card: dict | None = None) -> dict:
+               machine_ips: list[str] | None = None, card: dict | None = None, take: dict | None = None) -> dict:
         self._service_only(session)
         text = _event_text(subject, message)
+        ips = _ips(machine_ips)
         if isinstance(card, dict):
-            return {"ok": self._deliver_card(service, text, machine_ips, card)}
-        return {"ok": self.deliver(service, text, machine_ips)}
+            if not text and not card.get("dismiss"):
+                return {"ok": False}
+            card = dict(card)
+            meta = take_meta(card.get("take"), kind="service", service=_clean(service), machine_ips=ips)
+            if meta is None:
+                card.pop("take", None)
+            else:
+                card["take"] = meta
+            return {"ok": self._send(service, text, ips, card=card)}
+        if not text:
+            return {"ok": False}
+        meta = take_meta(take, kind="service", service=_clean(service), machine_ips=ips)
+        return {"ok": self._send(service, text, ips, take=meta)}
 
-    def _deliver_card(self, service: str, text: str, machine_ips: list[str] | None, card: dict) -> bool:
-        if not text and not card.get("dismiss"):
-            return False
-        officer = self._officer(service)
-        if officer is not None:
-            return self.machine_duty_uc.tell_user(officer.user_id, text, card)
-        return self._tell_machines(text, machine_ips, card)
+    def take_role(self, user_id: int, service: str, machine_ips: list[str] | None = None) -> dict | None:
+        """The duty that lets this person take a service problem, or None.
+
+        Service officers own it. Machine officers own it only while the service has no officers.
+        """
+        row = self._find(service)
+        if row is not None:
+            officers = {
+                item.user_id: item.role
+                for item in ServiceDutyM.select().where(ServiceDutyM.service_id == row.id)
+            }
+            if officers:
+                role = officers.get(user_id)
+                if role is None:
+                    return None
+                return {"role": role, "machine": False, "label": self.label(row.id)}
+        ips = _ips(machine_ips)
+        roles = self.machine_duty_uc.roles(ips)
+        best = None
+        for ip in ips:
+            role = roles.get(ip, {}).get(user_id)
+            if role and (best is None or role_order(role) < role_order(best[0])):
+                best = (role, ip)
+        if best is None:
+            return None
+        return {"role": best[0], "machine": True, "label": self.machine_duty_uc.label(best[1])}
 
     def tell_everyone(self, text: str, skip: set[int] | None = None) -> set[int]:
         told = set(skip or ())
@@ -411,17 +516,18 @@ class ServiceDutyUseCaseImpl(ServiceDutyUseCase):
         user_id = people[0]
         if not self.user_permission_repo.has_permission(user_id, USER_PERMISSION_TAKE_SERVICE_DUTY):
             return
-        if ServiceDutyM.get_or_none(ServiceDutyM.service_id == service_id) is not None:
+        if ServiceDutyM.select().where(ServiceDutyM.service_id == service_id).exists():
             return
-        ServiceDutyM.create(
+        ServiceDutyM.insert(
             service_id=service_id,
             user_id=user_id,
+            role=DUTY_ROLE_PRIMARY,
             assigned_by=user_id,
             assigned_at=datetime.now(),
-        )
+        ).execute()
         self.machine_duty_uc.tell_user(
             user_id,
-            f"You are now on duty for {self.label(service_id)}.\nYou are the only person on this service team.",
+            f"You are now on primary duty for {self.label(service_id)}.\nYou are the only person on this service team.",
         )
 
     def release_user(self, user_id: int, reason: str):
@@ -434,7 +540,7 @@ class ServiceDutyUseCaseImpl(ServiceDutyUseCase):
                 user_id,
                 f"You are no longer on duty for {self.label(row.service_id)}.\n{reason}",
             )
-        ServiceDutyM.delete().where(ServiceDutyM.user_id == user_id).execute()
+            self._remove(row)
 
     def keep_user_services(self, user_id: int, service_ids: list[int]):
         kept = []
@@ -456,7 +562,7 @@ class ServiceDutyUseCaseImpl(ServiceDutyUseCase):
                 user_id,
                 f"You are no longer on duty for {self.label(row.service_id)}.\nYou were removed from this service's team.",
             )
-        ServiceDutyM.delete().where(ServiceDutyM.service_id << [row.service_id for row in rows]).execute()
+            self._remove(row)
 
     def label(self, service_id: int) -> str:
         row = ServiceM.get_or_none(ServiceM.id == service_id)
@@ -468,11 +574,50 @@ class ServiceDutyUseCaseImpl(ServiceDutyUseCase):
             return f"{title} ({name})"
         return title or name or "this service"
 
-    def _officer(self, service: str):
+    def _remove(self, row) -> int | None:
+        """Delete one officer. A primary who leaves hands primary duty to a random backup."""
+        promoted = None
+        with database.atomic():
+            _lock(row.service_id)
+            ServiceDutyM.delete().where(_row_of(row.service_id, row.user_id)).execute()
+            has_primary = ServiceDutyM.select().where(
+                (ServiceDutyM.service_id == row.service_id) & (ServiceDutyM.role == DUTY_ROLE_PRIMARY)
+            ).exists()
+            if not has_primary:
+                backups = list(ServiceDutyM.select().where(
+                    (ServiceDutyM.service_id == row.service_id) & (ServiceDutyM.role == DUTY_ROLE_BACKUP)
+                ))
+                if backups:
+                    promoted = random.choice(backups).user_id
+                    ServiceDutyM.update(role=DUTY_ROLE_PRIMARY).where(
+                        _row_of(row.service_id, promoted)).execute()
+        if promoted is not None:
+            gone = _person_label(UserM.get_or_none(UserM.id == row.user_id)) or "The previous primary"
+            self.machine_duty_uc.tell_user(
+                promoted,
+                f"You are now on primary duty for {self.label(row.service_id)}.\n"
+                f"{gone} is no longer on duty. You were backup.",
+            )
+        return promoted
+
+    def _officer_ids(self, service: str) -> list[int]:
         row = self._find(service)
         if row is None:
-            return None
-        return ServiceDutyM.get_or_none(ServiceDutyM.service_id == row.id)
+            return []
+        rows = sorted(
+            ServiceDutyM.select().where(ServiceDutyM.service_id == row.id),
+            key=lambda item: role_order(item.role),
+        )
+        return [item.user_id for item in rows]
+
+    def _send(self, service: str, text: str, machine_ips, card: dict | None = None,
+              take: dict | None = None) -> bool:
+        """Every service officer; with none, every machine officer of the given machines, once each."""
+        recipients = self._officer_ids(service) or self.machine_duty_uc.officer_user_ids(_ips(machine_ips))
+        sent = False
+        for user_id in recipients:
+            sent = self.machine_duty_uc.tell_user(user_id, text, card, take) or sent
+        return sent
 
     def _find(self, service: str):
         keys = _lookup_keys(service)
@@ -501,25 +646,6 @@ class ServiceDutyUseCaseImpl(ServiceDutyUseCase):
             if isinstance(row.user_id, int) and row.user_id not in ids:
                 ids.append(row.user_id)
         return ids
-
-    def _tell_machines(self, text: str, machine_ips: list[str] | None, card: dict | None = None) -> bool:
-        ips = []
-        for item in machine_ips or []:
-            ip = _clean(item)
-            if ip and ip not in ips:
-                ips.append(ip)
-        if not ips:
-            return False
-        if not text and not isinstance(card, dict):
-            return False
-        sent = False
-        seen = set()
-        for user_id in self.machine_duty_uc.officer_ids(ips).values():
-            if user_id in seen:
-                continue
-            seen.add(user_id)
-            sent = self.machine_duty_uc.tell_user(user_id, text, card) or sent
-        return sent
 
     def _names(self, user_ids) -> dict[int, str]:
         ids = [item for item in user_ids if isinstance(item, int)]

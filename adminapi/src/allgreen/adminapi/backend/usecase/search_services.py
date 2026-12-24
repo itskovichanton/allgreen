@@ -49,9 +49,14 @@ class SearchServicesUseCaseImpl(SearchServicesUseCase):
         for service in services:
             info = duty.get(service.id)
             service.duty = info
-            officer_id = info.get("user_id") if isinstance(info, dict) else None
+            roles = {
+                item.get("user_id"): item.get("role")
+                for item in (info.get("officers") or [] if isinstance(info, dict) else [])
+            }
             for member in service.team or []:
                 account = getattr(member, "account", None)
                 user_id = getattr(account, "id", None)
-                member.on_duty = isinstance(user_id, int) and user_id == officer_id
+                role = roles.get(user_id) if isinstance(user_id, int) else None
+                member.on_duty = bool(role)
+                member.duty_role = role or ""
                 member.can_take_duty = isinstance(user_id, int) and user_id in takers

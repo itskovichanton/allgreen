@@ -16,7 +16,7 @@ from src.mybootstrap_core_itskovichanton.logger import LoggerService
 from src.mybootstrap_core_itskovichanton.redis_service import RedisService
 from src.mybootstrap_core_itskovichanton.utils import trim_string
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
-from telegram import Bot, Update, Message, Chat, InlineKeyboardMarkup, InputFile
+from telegram import Bot, Update, Message, Chat, InlineKeyboardMarkup, InputFile, ReplyParameters
 from telegram.constants import ParseMode
 from telegram.error import NetworkError, RetryAfter, TimedOut
 from telegram.ext import ContextTypes, Application, CallbackQueryHandler, CommandHandler, MessageHandler, filters
@@ -159,6 +159,9 @@ class TelegramBotClient(Protocol):
         ...
 
     async def dismiss_dm(self, chat_id: int, key: str):
+        ...
+
+    async def reply_dm(self, chat_id: int, message_id: int, text: str):
         ...
 
 
@@ -633,6 +636,16 @@ class TelegramBotClientImpl(TelegramBotClient):
             str(key),
             chat_id=getattr(existing, "chat_id", None) or chat_id,
         )
+
+    async def reply_dm(self, chat_id: int, message_id: int, text: str):
+        """A private reply attached to one message. Nothing is sent when that message is gone."""
+        if self._bot is None or not chat_id or not message_id or not text:
+            return None
+        return await self._telegram(lambda: self._bot.send_message(
+            chat_id=int(chat_id),
+            text=text[:3500],
+            reply_parameters=ReplyParameters(message_id=int(message_id), allow_sending_without_reply=False),
+        ))
 
     @threaded
     def _start_polling(self):

@@ -20,7 +20,8 @@ const searchQuery = ref('')
 let refreshTimer: ReturnType<typeof setInterval> | null = null
 
 function dutyName(item: MachineCard) {
-    const person = item.team.find((member) => member.on_duty)
+    const person = item.team.find((member) => member.duty_role === 'primary')
+        ?? item.team.find((member) => member.on_duty)
     return person ? (person.name || person.username) : ''
 }
 

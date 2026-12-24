@@ -7,6 +7,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes, filters
 
 from src.allgreen.alerts.backend.apis.adminapi import AdminApi
+from src.allgreen.alerts.backend.usecase.duty_takes import TAKE_ACTION
 from src.allgreen.alerts.backend.usecase.telegrambot import TelegramBotClient
 
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -24,7 +25,7 @@ _CHECK_LABELS = {
     "_cert_expiration": "Certificate expiration",
 }
 _OWNED = {"duty_leave", "duty_unmute", "duty_unsnooze"}
-_CARD_ACTIONS = {"duty_disable", "duty_snooze"}
+_CARD_ACTIONS = {"duty_disable", "duty_snooze", TAKE_ACTION}
 
 
 def _username(update: Update) -> str:
@@ -297,11 +298,12 @@ def _duty_text(snapshot: dict) -> str:
     lines = ["You are on duty for:", ""]
     for item in duties:
         label = item.get("label") or item.get("id") or "duty"
+        role = "primary" if item.get("role") == "primary" else "backup"
         since = _since(item.get("since"))
         if since:
-            lines.append(f"• {label} — since {since}")
+            lines.append(f"• {label} — {role} — since {since}")
         else:
-            lines.append(f"• {label}")
+            lines.append(f"• {label} — {role}")
     lines.append("")
     lines.append("Leave one with /leave and its name.")
     return "\n".join(lines)

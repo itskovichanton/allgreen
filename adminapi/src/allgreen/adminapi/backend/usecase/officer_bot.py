@@ -7,6 +7,7 @@ from src.mybootstrap_pyauth_itskovichanton.entities import Session
 from src.mybootstrap_pyauth_itskovichanton.frontend.controller import GetUserAction
 
 from src.allgreen.adminapi.backend.apis.service_api import ServiceApi
+from src.allgreen.adminapi.backend.repo.schema import DUTY_ROLE_PRIMARY
 from src.allgreen.adminapi.backend.repo.user import DBUserRepo
 from src.allgreen.adminapi.backend.usecase.machine_duty import MachineDutyUseCase
 from src.allgreen.adminapi.backend.usecase.service_duty import ServiceDutyUseCase
@@ -25,9 +26,16 @@ class OfficerBotUseCase(Protocol):
                category: str, checker: str) -> dict:
         ...
 
+    def take(self, session: Session, telegram_username: str, scope: dict) -> dict:
+        ...
+
 
 def _clean(value) -> str:
     return str(value or "").strip()
+
+
+def _role_word(role: str) -> str:
+    return "Primary" if role == DUTY_ROLE_PRIMARY else "Backup"
 
 
 @bean
@@ -99,6 +107,38 @@ class OfficerBotUseCaseImpl(OfficerBotUseCase):
             self._logger.exception("could not enable %s on %s", checker, service)
             return {"ok": False, "reason": "save"}
         return {"ok": True}
+
+    def take(self, session: Session, telegram_username: str, scope: dict) -> dict:
+        """Who is taking a problem message, and which duty lets them."""
+        self._service_only(session)
+        user = _verified_user(telegram_username)
+        if user is None:
+            return {"ok": False, "reason": "unverified"}
+        scope = scope if isinstance(scope, dict) else {}
+        kind = _clean(scope.get("kind"))
+        if kind == "machine":
+            ip = _clean(scope.get("ip"))
+            role = self.machine_duty_uc.roles([ip]).get(ip, {}).get(user.id) if ip else None
+            found = {"role": role, "machine": False, "label": self.machine_duty_uc.label(ip)} if role else None
+        elif kind == "service":
+            ips = scope.get("machine_ips") if isinstance(scope.get("machine_ips"), list) else []
+            found = self.service_duty_uc.take_role(user.id, _clean(scope.get("service")), ips)
+        else:
+            return {"ok": False, "reason": "unknown"}
+        if not found:
+            return {"ok": False, "reason": "duty"}
+        duty = f"{_role_word(found['role'])} machine duty" if found.get("machine") else \
+            f"{_role_word(found['role'])} duty"
+        return {
+            "ok": True,
+            "user_id": user.id,
+            "name": _clean(user.name) or _clean(user.username),
+            "telegram_username": _clean(user.telegram_username).lstrip("@"),
+            "role": found["role"],
+            "machine": bool(found.get("machine")),
+            "label": found.get("label") or "",
+            "duty_line": f"{duty} for {found.get('label') or 'this'}.",
+        }
 
     def _owns_service(self, user_id: int, service: str) -> bool:
         wanted = service.lower()

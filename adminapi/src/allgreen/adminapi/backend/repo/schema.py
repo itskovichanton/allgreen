@@ -140,24 +140,32 @@ class UserMachineRolesM(BaseModel):
         primary_key = False
 
 
+DUTY_ROLE_PRIMARY = 'primary'
+DUTY_ROLE_BACKUP = 'backup'
+
+
 class MachineDutyM(BaseModel):
-    ip = CharField(max_length=255, primary_key=True)
+    ip = CharField(max_length=255)
     user_id = IntegerField()
+    role = TextField(default=DUTY_ROLE_PRIMARY)
     assigned_by = IntegerField(null=True)
     assigned_at = DateTimeField(null=True)
 
     class Meta:
         table_name = 'machine_duty'
+        primary_key = CompositeKey('ip', 'user_id')
 
 
 class ServiceDutyM(BaseModel):
-    service_id = BigIntegerField(primary_key=True)
+    service_id = BigIntegerField()
     user_id = IntegerField()
+    role = TextField(default=DUTY_ROLE_PRIMARY)
     assigned_by = IntegerField(null=True)
     assigned_at = DateTimeField(null=True)
 
     class Meta:
         table_name = 'service_duty'
+        primary_key = CompositeKey('service_id', 'user_id')
 
 
 class MachineDutyLogM(BaseModel):

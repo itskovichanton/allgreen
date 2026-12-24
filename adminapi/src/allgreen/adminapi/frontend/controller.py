@@ -263,33 +263,37 @@ class Controller:
         return await self.action_runner.run(self.machine_status_uc.reboot,
                                             call={"session": caller.session, "ip": ip}, unbox_call=True)
 
-    async def assign_machine_duty(self, caller: Caller, ip: str, user_id: int):
+    async def assign_machine_duty(self, caller: Caller, ip: str, user_id: int, role: str = None):
         return await self.action_runner.run(self.machine_duty_uc.assign,
-                                            call={"session": caller.session, "ip": ip, "user_id": user_id},
+                                            call={"session": caller.session, "ip": ip, "user_id": user_id,
+                                                  "role": role},
                                             unbox_call=True)
 
-    async def clear_machine_duty(self, caller: Caller, ip: str):
+    async def clear_machine_duty(self, caller: Caller, ip: str, user_id: int = None):
         return await self.action_runner.run(self.machine_duty_uc.clear,
-                                            call={"session": caller.session, "ip": ip}, unbox_call=True)
+                                            call={"session": caller.session, "ip": ip, "user_id": user_id},
+                                            unbox_call=True)
 
     async def machine_duty_roster(self, caller: Caller):
         return await self.action_runner.run(self.machine_duty_uc.roster,
                                             call={"session": caller.session}, unbox_call=True)
 
-    async def notify_machine_duty(self, caller: Caller, ip: str, subject: str, message: str):
+    async def notify_machine_duty(self, caller: Caller, ip: str, subject: str, message: str, take=None):
         return await self.action_runner.run(self.machine_duty_uc.notify,
                                             call={"session": caller.session, "ip": ip, "subject": subject,
-                                                  "message": message},
+                                                  "message": message, "take": take},
                                             unbox_call=True)
 
-    async def assign_service_duty(self, caller: Caller, service_id: int, user_id: int):
+    async def assign_service_duty(self, caller: Caller, service_id: int, user_id: int, role: str = None):
         return await self.action_runner.run(self.service_duty_uc.assign,
-                                            call={"session": caller.session, "service_id": service_id, "user_id": user_id},
+                                            call={"session": caller.session, "service_id": service_id,
+                                                  "user_id": user_id, "role": role},
                                             unbox_call=True)
 
-    async def clear_service_duty(self, caller: Caller, service_id: int):
+    async def clear_service_duty(self, caller: Caller, service_id: int, user_id: int = None):
         return await self.action_runner.run(self.service_duty_uc.clear,
-                                            call={"session": caller.session, "service_id": service_id},
+                                            call={"session": caller.session, "service_id": service_id,
+                                                  "user_id": user_id},
                                             unbox_call=True)
 
     async def service_duty_roster(self, caller: Caller):
@@ -297,10 +301,11 @@ class Controller:
                                             call={"session": caller.session}, unbox_call=True)
 
     async def notify_service_duty(self, caller: Caller, service: str, subject: str, message: str, machine_ips,
-                                  card=None):
+                                  card=None, take=None):
         return await self.action_runner.run(self.service_duty_uc.notify,
                                             call={"session": caller.session, "service": service, "subject": subject,
-                                                  "message": message, "machine_ips": machine_ips, "card": card},
+                                                  "message": message, "machine_ips": machine_ips, "card": card,
+                                                  "take": take},
                                             unbox_call=True)
 
     async def telegram_verify(self, caller: Caller, telegram_username: str, chat_id: int):
@@ -401,6 +406,13 @@ class Controller:
                 "category": category,
                 "checker": checker,
             },
+            unbox_call=True,
+        )
+
+    async def officer_take(self, caller: Caller, telegram_username: str, scope: dict):
+        return await self.action_runner.run(
+            self.officer_bot_uc.take,
+            call={"session": caller.session, "telegram_username": telegram_username, "scope": scope},
             unbox_call=True,
         )
 

@@ -42,6 +42,8 @@ const draftPort = ref('')
 const draftAgentUser = ref('')
 const draftAgentPassword = ref('')
 const clearAgentPassword = ref(false)
+type DutyChoice = { label: string; action: 'primary' | 'backup' | 'leave' }
+
 const dialog = ref<{
     title: string
     body: string
@@ -49,6 +51,7 @@ const dialog = ref<{
     danger: boolean
     busy: boolean
     onConfirm: () => void | Promise<void>
+    choices?: DutyChoice[]
 } | null>(null)
 let refreshTimer: ReturnType<typeof setInterval> | null = null
 
@@ -123,66 +126,77 @@ function isMe(member: MachinePerson) {
     return accountId.value != null && member.id === accountId.value
 }
 
-function dutyPressable(member: MachinePerson) {
-    if (member.on_duty || member.id == null || !member.can_take_duty) return false
-    if (can('assign_machine_duty')) return true
-    return can('take_machine_duty') && isMe(member)
+const dutyOfficers = computed(() => machine.value?.team.filter((member) => member.on_duty) ?? [])
+const dutyPrimary = computed(() => dutyOfficers.value.find((member) => member.duty_role === 'primary') ?? null)
+
+function personName(member: MachinePerson) {
+    return member.name || member.username || 'someone'
 }
 
-function dutyClearable(member: MachinePerson) {
-    if (!member.on_duty || member.id == null) return false
-    if (can('assign_machine_duty')) return true
-    return isMe(member)
-}
-
-const dutyLeaving = ref(false)
-
-function askLeave(member: MachinePerson) {
-    const current = machine.value
-    if (!current || dutyBusy.value || !dutyClearable(member)) return
-    dutyLeaving.value = true
-    dutyTarget.value = member
-    const label = current.name || current.ip
-    const who = member.name || member.username || 'this person'
-    dialog.value = {
-        title: isMe(member) ? 'Leave duty?' : `Take ${who} off duty?`,
-        body: isMe(member)
-            ? `You will leave duty on ${label}.`
-            : `${who} will leave duty on ${label}.`,
-        confirmLabel: isMe(member) ? 'Leave duty' : 'Take off duty',
-        danger: false,
-        busy: false,
-        onConfirm: confirmDuty,
+function dutyChoices(member: MachinePerson): DutyChoice[] {
+    if (member.id == null) return []
+    const me = isMe(member)
+    const assigner = can('assign_machine_duty')
+    const selfTake = me && can('take_machine_duty')
+    const choices: DutyChoice[] = []
+    if (!member.on_duty) {
+        if (!member.can_take_duty) return []
+        if (assigner) {
+            choices.push({ label: 'Primary', action: 'primary' }, { label: 'Backup', action: 'backup' })
+        } else if (selfTake) {
+            if (dutyPrimary.value) choices.push({ label: 'Join as backup', action: 'backup' })
+            choices.push({ label: 'Take primary duty', action: 'primary' })
+        }
+        return choices
     }
+    if (member.duty_role === 'backup' && member.can_take_duty && (assigner || selfTake)) {
+        choices.push({ label: me ? 'Take primary duty' : 'Make primary', action: 'primary' })
+    }
+    if (member.duty_role === 'primary' && assigner && dutyOfficers.value.length > 1) {
+        choices.push({ label: 'Make backup', action: 'backup' })
+    }
+    if (assigner || me) choices.push({ label: me ? 'Leave duty' : 'Take off duty', action: 'leave' })
+    return choices
+}
+
+function dutyOfficer(member: MachinePerson) {
+    return machine.value?.duty?.officers.find((item) => item.user_id === member.id) ?? null
+}
+
+function dutyIconTitle(member: MachinePerson) {
+    if (!member.on_duty) return 'Duty'
+    return member.duty_role === 'primary' ? 'Primary duty' : 'Backup duty'
 }
 
 function askDuty(member: MachinePerson) {
     const current = machine.value
-    if (!current || dutyBusy.value || !dutyPressable(member)) return
-    dutyLeaving.value = false
+    const choices = dutyChoices(member)
+    if (!current || dutyBusy.value || !choices.length) return
     dutyTarget.value = member
     const label = current.name || current.ip
-    const who = member.name || member.username || 'this person'
-    const previous = current.team.find((item) => item.on_duty)
-    const previousName = previous ? (previous.name || previous.username) : ''
-    const body = isMe(member)
-        ? (previousName
-            ? `You will take duty on ${label}. ${previousName} is on duty now.`
-            : `You will take duty on ${label}. Nobody is on duty now.`)
-        : (previousName
-            ? `${who} will take duty on ${label}. ${previousName} is on duty now.`
-            : `${who} will take duty on ${label}.`)
+    const primary = dutyPrimary.value
+    const backups = dutyOfficers.value.filter((item) => item.duty_role === 'backup').map(personName)
+    const now = primary || backups.length
+        ? [
+            primary ? `Primary: ${personName(primary)}.` : 'Nobody is primary.',
+            backups.length ? `Backup: ${backups.join(', ')}.` : '',
+        ].filter(Boolean).join(' ')
+        : 'Nobody is on duty now.'
+    const state = member.on_duty
+        ? `${isMe(member) ? 'You are' : `${personName(member)} is`} on ${member.duty_role} duty for ${label}.`
+        : `Choose duty for ${isMe(member) ? 'yourself' : personName(member)} on ${label}.`
     dialog.value = {
-        title: isMe(member) ? 'Take duty?' : `Assign duty to ${who}?`,
-        body,
-        confirmLabel: isMe(member) ? 'Take duty' : 'Assign',
+        title: isMe(member) ? 'Your duty' : `Duty for ${personName(member)}`,
+        body: `${state} ${now} A new primary moves the current primary to backup.`,
+        confirmLabel: '',
         danger: false,
         busy: false,
-        onConfirm: confirmDuty,
+        onConfirm: () => {},
+        choices,
     }
 }
 
-async function confirmDuty() {
+async function confirmDuty(choice: DutyChoice) {
     const current = machine.value
     const target = dutyTarget.value
     const pending = dialog.value
@@ -190,12 +204,14 @@ async function confirmDuty() {
     pending.busy = true
     dutyBusy.value = true
     actionNote.value = ''
+    const leaving = choice.action === 'leave'
     try {
-        const leaving = dutyLeaving.value
         const response = await fetchAdmin(leaving ? '/machine/duty/clear' : '/machine/duty', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(leaving ? { ip: current.ip } : { ip: current.ip, user_id: target.id }),
+            body: JSON.stringify(leaving
+                ? { ip: current.ip, user_id: target.id }
+                : { ip: current.ip, user_id: target.id, role: choice.action }),
         })
         const json = await response.json().catch(() => ({}))
         if (!response.ok || json?.error) {
@@ -203,17 +219,18 @@ async function confirmDuty() {
         }
         const who = target.name || target.username || 'This person'
         const result = json?.result ?? {}
+        const sent = result.notified ? 'A Telegram message was sent.' : 'No Telegram message was sent.'
+        const promotedPerson = typeof result.promoted === 'number'
+            ? current.team.find((item) => item.id === result.promoted)
+            : undefined
+        const promoted = typeof result.promoted === 'number' ? (promotedPerson ? personName(promotedPerson) : 'A backup') : ''
         actionNote.value = leaving
             ? (result.cleared === false
-                ? 'Nobody is on duty.'
-                : result.notified
-                    ? `${who} is off duty. A Telegram message was sent.`
-                    : `${who} is off duty. No Telegram message was sent.`)
+                ? `${who} was not on duty.`
+                : `${who} is off duty. ${sent}${promoted ? ` ${promoted} is primary now.` : ''}`)
             : result.already
-                ? `${who} is already on duty.`
-                : result.notified
-                    ? `${who} is on duty. A Telegram message was sent.`
-                    : `${who} is on duty. No Telegram message was sent.`
+                ? `${who} is already on ${choice.action} duty.`
+                : `${who} is on ${choice.action} duty. ${sent}`
         dialog.value = null
         dutyTarget.value = null
         await load()
@@ -221,7 +238,7 @@ async function confirmDuty() {
         dialog.value = null
         const message = error instanceof Error ? error.message : ''
         if (message) actionNote.value = message
-        else showRequestFailed(dutyLeaving.value ? 'Could not leave duty' : 'Could not assign duty', error)
+        else showRequestFailed(leaving ? 'Could not leave duty' : 'Could not assign duty', error)
     } finally {
         dutyBusy.value = false
     }
@@ -691,47 +708,42 @@ onBeforeUnmount(() => {
                 />
                 <template v-else>
                     <p v-if="!machine.team.length" class="note">No one is assigned to this machine.</p>
-                    <p v-else-if="!machine.team.some((member) => member.on_duty)" class="note">Nobody is on duty.</p>
+                    <p v-else-if="!dutyOfficers.length && !machine.duty?.officers?.length" class="note">Nobody is on duty.</p>
                     <article v-for="member in machine.team" :key="`${member.id}-${member.username}`" class="member">
                         <button
-                            v-if="dutyPressable(member)"
+                            v-if="dutyChoices(member).length"
                             type="button"
                             class="duty"
-                            title="Take duty"
-                            :aria-label="isMe(member) ? 'Take duty' : `Assign duty to ${member.name || member.username}`"
+                            :class="{ 'duty--on': member.on_duty, 'duty--backup': member.duty_role === 'backup' }"
+                            :title="dutyIconTitle(member)"
+                            :aria-label="isMe(member) ? 'Your duty' : `Duty for ${personName(member)}`"
                             @click="askDuty(member)"
-                        >
-                            <MetaIcon name="duty" />
-                        </button>
-                        <button
-                            v-else-if="dutyClearable(member)"
-                            type="button"
-                            class="duty duty--on"
-                            :title="isMe(member) ? 'Leave duty' : 'Take off duty'"
-                            :aria-label="isMe(member) ? 'Leave duty' : `Take ${member.name || member.username} off duty`"
-                            @click="askLeave(member)"
                         >
                             <MetaIcon name="duty" />
                         </button>
                         <span
                             v-else-if="member.on_duty"
                             class="duty duty--on duty--static"
-                            title="On duty"
-                            aria-label="On duty"
+                            :class="{ 'duty--backup': member.duty_role === 'backup' }"
+                            :title="dutyIconTitle(member)"
+                            :aria-label="dutyIconTitle(member)"
                         >
                             <MetaIcon name="duty" />
                         </span>
                         <div class="member-head">
                             <UserAvatar v-if="member.id != null" :user-id="member.id" :has-avatar="member.has_avatar" />
                             <div>
-                                <p class="member-name">{{ member.name || member.username || '—' }}</p>
+                                <p class="member-name">
+                                    {{ member.name || member.username || '—' }}
+                                    <span v-if="member.duty_role === 'primary'" class="duty-crown" title="Primary duty" aria-label="Primary duty">👑</span>
+                                </p>
                                 <p v-if="member.username" class="member-line">{{ member.username }}</p>
                             </div>
                         </div>
-                        <p v-if="member.on_duty && machine.duty" class="member-line">
+                        <p v-if="member.on_duty" class="member-line">
                             <MetaIcon name="clock" />
                             <span>
-                                on duty<span v-if="machine.duty.since"> since {{ machine.duty.since }}</span><span v-if="machine.duty.assigned_by"> · {{ machine.duty.assigned_by }}</span>
+                                {{ member.duty_role === 'backup' ? 'backup duty' : 'primary duty' }}<span v-if="dutyOfficer(member)?.since"> since {{ dutyOfficer(member)?.since }}</span><span v-if="dutyOfficer(member)?.assigned_by"> · {{ dutyOfficer(member)?.assigned_by }}</span>
                             </span>
                         </p>
                         <p v-if="member.role" class="member-line">
@@ -756,7 +768,21 @@ onBeforeUnmount(() => {
                 <p>{{ dialog.body }}</p>
                 <div class="modal-actions">
                     <button type="button" class="tool-btn" :disabled="dialog.busy" @click="closeDialog">Cancel</button>
+                    <template v-if="dialog.choices">
+                        <button
+                            v-for="choice in dialog.choices"
+                            :key="choice.action"
+                            type="button"
+                            class="tool-btn"
+                            :class="choice.action === 'leave' ? 'tool-btn--danger' : 'tool-btn--save'"
+                            :disabled="dialog.busy"
+                            @click="confirmDuty(choice)"
+                        >
+                            <template v-if="choice.action === 'primary'">👑 </template>{{ choice.label }}
+                        </button>
+                    </template>
                     <button
+                        v-else
                         type="button"
                         class="tool-btn"
                         :class="dialog.danger ? 'tool-btn--danger' : 'tool-btn--save'"
@@ -1212,6 +1238,15 @@ dd {
 
 .duty--static {
     cursor: default;
+}
+
+.duty--on.duty--backup {
+    box-shadow: none;
+}
+
+.duty-crown {
+    margin-left: 0.3rem;
+    font-size: 0.95em;
 }
 
 .member-name {

@@ -6,6 +6,7 @@ from src.mybootstrap_ioc_itskovichanton.ioc import bean
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 from src.allgreen.alerts.backend.apis.adminapi import AdminApi
+from src.allgreen.alerts.backend.usecase.duty_takes import DutyTakes
 from src.allgreen.alerts.backend.usecase.telegrambot import TelegramBotClient
 
 _QUIET_SEC = 10 * 60
@@ -31,6 +32,7 @@ class DutyCards:
 
     tg: TelegramBotClient
     admin: AdminApi
+    takes: DutyTakes
     redis_service: RedisService
     logger_service: LoggerService
 
@@ -94,6 +96,9 @@ class DutyCards:
             if sent is None:
                 continue
             self._cards.set(full, one)
+            problem = self._problem_key(one)
+            if problem:
+                self.takes.remember(problem, one["take"], chat_id, sent)
             sent_any = True
         await self._drop_except(chat_id, prefix, keep)
         return {"ok": sent_any or not keep}
@@ -138,9 +143,23 @@ class DutyCards:
         self._snoozes.delete(full)
         until = datetime.datetime.now() + datetime.timedelta(seconds=_QUIET_SEC)
         self._snoozes.set(full, {"until": until.strftime("%H:%M")}, ttl=_QUIET_SEC)
+        await self._drop(chat_id, full)
+        return "Snoozed for 10 min"
+
+    async def _drop(self, chat_id: int, full: str):
+        problem = self._problem_key(self._cards.get(full) or {})
+        if problem:
+            self.takes.forget(problem, chat_id)
         self._cards.delete(full)
         await self.tg.dismiss_dm(chat_id, full)
-        return "Snoozed for 10 min"
+
+    def _problem_key(self, card: dict) -> str:
+        """One health problem across every officer's copy: the take key plus the section."""
+        base = self.takes.problem_key(card.get("take")) if isinstance(card, dict) else ""
+        sections = [item for item in card.get("sections") or [] if isinstance(item, dict)] if base else []
+        if not base or not sections:
+            return ""
+        return f"{base}:{str(sections[0].get('id') or '').strip() or 'check'}"
 
     async def _disable(self, chat_id: int, full: str, section_id: str) -> str:
         card = self._cards.get(full) or {}
@@ -149,8 +168,7 @@ class DutyCards:
         if chosen is None and len(sections) == 1:
             chosen = sections[0]
         if chosen is None:
-            self._cards.delete(full)
-            await self.tg.dismiss_dm(chat_id, full)
+            await self._drop(chat_id, full)
             return "Already gone"
         checkers = [str(item).strip() for item in chosen.get("checkers") or [] if str(item).strip()]
         service = str(card.get("service") or "").strip()
@@ -160,8 +178,7 @@ class DutyCards:
             return "Could not disable this"
         if not all(self.admin.mute_check(service, unit, category, checker) for checker in checkers):
             return "Could not disable this"
-        self._cards.delete(full)
-        await self.tg.dismiss_dm(chat_id, full)
+        await self._drop(chat_id, full)
         return "Disabled"
 
     async def _drop_except(self, chat_id: int, prefix: str, keep: set):
@@ -171,11 +188,13 @@ class DutyCards:
                 continue
             if key in keep:
                 continue
-            await self.tg.dismiss_dm(chat_id, key)
-            self._cards.delete(key)
+            await self._drop(chat_id, key)
 
     def _keyboard(self, chat_id: int, full: str, card: dict):
         rows = []
+        problem = self._problem_key(card)
+        if problem:
+            rows.append([self.takes.button(chat_id, problem)])
         service = str(card.get("service") or "").strip()
         unit = str(card.get("unit") or "").strip()
         sections = [item for item in card.get("sections") or [] if isinstance(item, dict)][:1]
@@ -222,7 +241,7 @@ class DutyCards:
         header = str(card.get("header") or "").strip()
         if not header and not sections:
             header = str(card.get("text") or "").strip()
-        return {
+        stored = {
             "header": header,
             "sections": sections,
             "service": str(card.get("service") or "").strip(),
@@ -230,3 +249,7 @@ class DutyCards:
             "category": str(card.get("category") or "").strip(),
             "key": slot,
         }
+        take = card.get("take")
+        if isinstance(take, dict) and str(take.get("key") or "").strip():
+            stored["take"] = dict(take)
+        return stored

@@ -6,6 +6,7 @@ from src.mybootstrap_ioc_itskovichanton.ioc import bean
 from src.allgreen.alerts.backend.usecase.deploy_control_panel import DeployControlPanel
 from src.allgreen.alerts.backend.usecase.duty_cards import DutyCards
 from src.allgreen.alerts.backend.usecase.duty_commands import DutyCommands
+from src.allgreen.alerts.backend.usecase.duty_takes import DutyTakes
 from src.allgreen.alerts.backend.usecase.group_bind import ForumBinding
 from src.allgreen.alerts.backend.usecase.integration_sync import IntegrationSync
 from src.allgreen.alerts.backend.usecase.pin_bot import PinBot
@@ -20,6 +21,7 @@ class AlertsApp(Application):
     control_panel: DeployControlPanel
     duty_cards: DutyCards
     duty_commands: DutyCommands
+    duty_takes: DutyTakes
     forum_binding: ForumBinding
     pin_bot: PinBot
     integration_sync: IntegrationSync

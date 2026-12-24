@@ -42,11 +42,11 @@ class PaaS(Protocol):
     def get_machine_team(self, ip: str) -> list[User]:
         ...
 
-    def notify_machine_duty(self, ip: str, subject: str, message: str):
+    def notify_machine_duty(self, ip: str, subject: str, message: str, take: dict | None = None):
         ...
 
     def notify_service_duty(self, service: str, subject: str, message: str, machine_ips: list[str] | None = None,
-                            card: dict | None = None):
+                            card: dict | None = None, take: dict | None = None):
         ...
 
     def login(self, username, pin):
@@ -80,16 +80,19 @@ class PaaSImpl(PaaS):
         return parse_response(self._session.get(timeout=20, url=f"{self.config.url}/machine/team", params={"ip": ip}),
                               cl=list[User])
 
-    def notify_machine_duty(self, ip: str, subject: str, message: str):
+    def notify_machine_duty(self, ip: str, subject: str, message: str, take: dict | None = None):
+        body = {"ip": ip, "subject": subject or "", "message": message or ""}
+        if isinstance(take, dict):
+            body["take"] = take
         response = self._session.post(
             timeout=20,
             url=f"{self.config.url}/machine/duty/notify",
-            json={"ip": ip, "subject": subject or "", "message": message or ""},
+            json=body,
         )
         response.raise_for_status()
 
     def notify_service_duty(self, service: str, subject: str, message: str, machine_ips: list[str] | None = None,
-                            card: dict | None = None):
+                            card: dict | None = None, take: dict | None = None):
         body = {
             "service": service or "",
             "subject": subject or "",
@@ -98,6 +101,8 @@ class PaaSImpl(PaaS):
         }
         if isinstance(card, dict):
             body["card"] = card
+        if isinstance(take, dict):
+            body["take"] = take
         response = self._session.post(
             timeout=20,
             url=f"{self.config.url}/service/duty/notify",

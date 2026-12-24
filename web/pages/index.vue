@@ -778,7 +778,8 @@ async function loadDutyRoster() {
             for (const row of machineRows) {
                 const ip = typeof row?.ip === 'string' ? row.ip : ''
                 const name = typeof row?.name === 'string' ? row.name.trim() : ''
-                if (ip && name) nextMachines[ip] = name
+                const primary = row?.role !== 'backup'
+                if (ip && name && (primary || !nextMachines[ip])) nextMachines[ip] = name
             }
         }
         const serviceRows = serviceJson?.result
@@ -787,9 +788,12 @@ async function loadDutyRoster() {
             for (const row of serviceRows) {
                 const name = typeof row?.name === 'string' ? row.name.trim() : ''
                 const keys = [row?.service, row?.deploy_name]
+                const primary = row?.role !== 'backup'
                 if (!name) continue
                 for (const key of keys) {
-                    if (typeof key === 'string' && key.trim()) nextServices[key.trim().toLowerCase()] = name
+                    if (typeof key !== 'string' || !key.trim()) continue
+                    const slot = key.trim().toLowerCase()
+                    if (primary || !nextServices[slot]) nextServices[slot] = name
                 }
             }
         }

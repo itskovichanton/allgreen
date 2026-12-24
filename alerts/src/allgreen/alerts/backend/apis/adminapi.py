@@ -54,6 +54,9 @@ class AdminApi(Protocol):
     def unmute_check(self, telegram_username: str, service: str, unit: str, category: str, checker: str) -> dict:
         ...
 
+    def take_problem(self, telegram_username: str, scope: dict) -> dict:
+        ...
+
 
 @bean(config=("adminapi", _Config, _Config()))
 class AdminApiImpl(AdminApi):
@@ -199,6 +202,13 @@ class AdminApiImpl(AdminApi):
         except Exception:
             self.logger_service.get_file_logger("adminapi").exception("could not enable %s on %s", checker, service)
             return {"ok": False}
+        return result if isinstance(result, dict) else {"ok": False}
+
+    def take_problem(self, telegram_username: str, scope: dict) -> dict:
+        result = self._result(self._session.post(
+            f"{self.config.url}/telegram/officer/take",
+            json={"telegram_username": telegram_username, "scope": scope if isinstance(scope, dict) else {}},
+        ))
         return result if isinstance(result, dict) else {"ok": False}
 
     @staticmethod

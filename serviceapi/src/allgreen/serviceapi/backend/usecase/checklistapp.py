@@ -695,7 +695,9 @@ class CheckListAppBackendUseCase:
         retry_at = {key: at for key, at in retry_at.items() if key in current and at > now}
         for key, service, ips, subject, text in fresh[:8]:
             try:
-                delivered = self.paas_admin.notify_service_duty(service, subject, text, ips)
+                delivered = self.paas_admin.notify_service_duty(
+                    service, subject, text, ips, take={"key": f"checklist:{key}"},
+                )
             except Exception:
                 retry_at[key] = now + 300
                 continue

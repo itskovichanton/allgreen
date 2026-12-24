@@ -143,6 +143,7 @@ class ServiceTeammate:
     telegram_username: str = None
     has_avatar: bool = False
     on_duty: bool = False
+    duty_role: str = ""
     can_take_duty: bool = False
 
 

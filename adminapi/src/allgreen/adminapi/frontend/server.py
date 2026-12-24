@@ -348,12 +348,12 @@ class Server:
         async def assign_machine_duty(request: Request, body: dict = Body(...)):
             return self.presenter.present(
                 await self.controller.assign_machine_duty(
-                    self.caller(request), body.get("ip"), body.get("user_id")))
+                    self.caller(request), body.get("ip"), body.get("user_id"), body.get("role")))
 
         @self.fast_api.post("/machine/duty/clear")
         async def clear_machine_duty(request: Request, body: dict = Body(...)):
             return self.presenter.present(
-                await self.controller.clear_machine_duty(self.caller(request), body.get("ip")))
+                await self.controller.clear_machine_duty(self.caller(request), body.get("ip"), body.get("user_id")))
 
         @self.fast_api.get("/machine/duty/roster")
         async def machine_duty_roster(request: Request):
@@ -364,18 +364,20 @@ class Server:
         async def notify_machine_duty(request: Request, body: dict = Body(...)):
             return self.presenter.present(
                 await self.controller.notify_machine_duty(
-                    self.caller(request), body.get("ip"), body.get("subject"), body.get("message")))
+                    self.caller(request), body.get("ip"), body.get("subject"), body.get("message"),
+                    body.get("take") if isinstance(body.get("take"), dict) else None))
 
         @self.fast_api.post("/service/duty")
         async def assign_service_duty(request: Request, body: dict = Body(...)):
             return self.presenter.present(
                 await self.controller.assign_service_duty(
-                    self.caller(request), body.get("service_id"), body.get("user_id")))
+                    self.caller(request), body.get("service_id"), body.get("user_id"), body.get("role")))
 
         @self.fast_api.post("/service/duty/clear")
         async def clear_service_duty(request: Request, body: dict = Body(...)):
             return self.presenter.present(
-                await self.controller.clear_service_duty(self.caller(request), body.get("service_id")))
+                await self.controller.clear_service_duty(
+                    self.caller(request), body.get("service_id"), body.get("user_id")))
 
         @self.fast_api.get("/service/duty/roster")
         async def service_duty_roster(request: Request):
@@ -392,6 +394,7 @@ class Server:
                     body.get("message"),
                     body.get("machine_ips"),
                     body.get("card") if isinstance(body.get("card"), dict) else None,
+                    body.get("take") if isinstance(body.get("take"), dict) else None,
                 ))
 
         @self.fast_api.post("/telegram/verify")
@@ -454,6 +457,15 @@ class Server:
                     body.get("unit"),
                     body.get("category"),
                     body.get("checker"),
+                ))
+
+        @self.fast_api.post("/telegram/officer/take")
+        async def officer_take(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.officer_take(
+                    self.caller(request),
+                    body.get("telegram_username"),
+                    body.get("scope") if isinstance(body.get("scope"), dict) else {},
                 ))
 
         @self.fast_api.post("/telegram/actor")

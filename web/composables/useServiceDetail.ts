@@ -1,4 +1,4 @@
-import type { DeployInfo, DeployService } from '~/types/deploy'
+import type { DeployInfo, DeployService, DutyRole } from '~/types/deploy'
 import { cachedServiceCard, extractDeploys, isPortListening, machineAddress, matchesMachine, rememberServiceHealth, type ServiceCardModel } from '~/composables/useServiceInfo'
 
 export type ServiceAction = 'restart' | 'stop' | 'start'
@@ -44,10 +44,21 @@ export type ServiceDetail = {
     duty: ServiceDutyInfo | null
 }
 
+export type { DutyRole }
+
+export type ServiceDutyOfficer = {
+    userId: number
+    role: DutyRole
+    since: string
+    assignedBy: string
+}
+
 export type ServiceDutyInfo = {
+    /** The primary officer; null when only backups are on duty. */
     userId: number | null
     since: string
     assignedBy: string
+    officers: ServiceDutyOfficer[]
 }
 
 export type ServiceFile = {
@@ -70,7 +81,12 @@ export type TeamMemberCard = {
     additionalContact: string
     telegramUsername: string
     onDuty: boolean
+    dutyRole: DutyRole | ''
     canTakeDuty: boolean
+}
+
+function dutyRole(value: unknown): DutyRole | '' {
+    return value === 'primary' || value === 'backup' ? value : ''
 }
 
 function text(value: unknown): string {
@@ -111,6 +127,7 @@ function parseTeam(value: unknown): TeamMemberCard[] {
             additionalContact: text(record.additional_contact) || text(account.additional_contact),
             telegramUsername: text(record.telegram_username) || text(account.telegram_username),
             onDuty: record.on_duty === true,
+            dutyRole: record.on_duty === true ? (dutyRole(record.duty_role) || 'primary') : '',
             canTakeDuty: record.can_take_duty === true,
         }
         if (member.name || member.role || member.serviceRole || member.email || member.additionalContact || member.telegramUsername) {
@@ -124,11 +141,24 @@ function parseDuty(value: unknown): ServiceDutyInfo | null {
     if (!value || typeof value !== 'object') return null
     const record = value as Record<string, unknown>
     const userId = typeof record.user_id === 'number' && Number.isFinite(record.user_id) ? record.user_id : null
-    if (userId == null) return null
+    const officers: ServiceDutyOfficer[] = []
+    for (const item of Array.isArray(record.officers) ? record.officers : []) {
+        if (!item || typeof item !== 'object') continue
+        const row = item as Record<string, unknown>
+        const id = asId(row.user_id)
+        const role = dutyRole(row.role)
+        if (id == null || !role) continue
+        officers.push({ userId: id, role, since: text(row.since), assignedBy: text(row.assigned_by) })
+    }
+    if (!officers.length && userId != null) {
+        officers.push({ userId, role: 'primary', since: text(record.since), assignedBy: text(record.assigned_by) })
+    }
+    if (userId == null && !officers.length) return null
     return {
         userId,
         since: text(record.since),
         assignedBy: text(record.assigned_by),
+        officers,
     }
 }
 

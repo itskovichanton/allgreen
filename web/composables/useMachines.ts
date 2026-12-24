@@ -1,3 +1,5 @@
+import type { DutyRole } from '~/types/deploy'
+
 export type MachineVolume = {
     total: number | null
     used: number | null
@@ -41,10 +43,23 @@ export type MachineProcess = {
     mem_percent: number | null
 }
 
+export type MachineDutyOfficer = {
+    user_id: number
+    role: DutyRole
+    since: string
+    assigned_by: string
+}
+
 export type MachineDuty = {
+    /** The primary officer; null when only backups are on duty. */
     user_id: number | null
     since: string
     assigned_by: string
+    officers: MachineDutyOfficer[]
+}
+
+function dutyRole(value: unknown): DutyRole | '' {
+    return value === 'primary' || value === 'backup' ? value : ''
 }
 
 export type MachineDutyLog = {
@@ -62,6 +77,7 @@ export type MachinePerson = {
     has_avatar: boolean
     can_take_duty: boolean
     on_duty: boolean
+    duty_role: DutyRole | ''
 }
 
 export type MachineCard = {
@@ -117,11 +133,24 @@ function dutyInfo(raw: unknown): MachineDuty | null {
     const row = raw as Record<string, unknown>
     const since = asText(row.since)
     const assignedBy = asText(row.assigned_by)
-    if (row.user_id == null && !since && !assignedBy) return null
+    const userId = asNum(row.user_id)
+    const officers: MachineDutyOfficer[] = []
+    for (const item of Array.isArray(row.officers) ? row.officers : []) {
+        const officer = item && typeof item === 'object' ? item as Record<string, unknown> : {}
+        const id = asNum(officer.user_id)
+        const role = dutyRole(officer.role)
+        if (id == null || !role) continue
+        officers.push({ user_id: id, role, since: asText(officer.since), assigned_by: asText(officer.assigned_by) })
+    }
+    if (!officers.length && userId != null) {
+        officers.push({ user_id: userId, role: 'primary', since, assigned_by: assignedBy })
+    }
+    if (userId == null && !officers.length) return null
     return {
-        user_id: asNum(row.user_id),
+        user_id: userId,
         since,
         assigned_by: assignedBy,
+        officers,
     }
 }
 
@@ -147,6 +176,7 @@ function person(raw: unknown): MachinePerson {
         has_avatar: row.has_avatar === true,
         can_take_duty: row.can_take_duty === true,
         on_duty: row.on_duty === true,
+        duty_role: row.on_duty === true ? (dutyRole(row.duty_role) || 'primary') : '',
     }
 }
 

@@ -45,6 +45,7 @@ def _person(row) -> dict:
         "has_avatar": _flag(row, "has_avatar"),
         "can_take_duty": _flag(row, "can_take_duty"),
         "on_duty": False,
+        "duty_role": "",
     }
 
 
@@ -62,7 +63,7 @@ class MachineStatusUseCaseImpl(MachineStatusUseCase):
         if not isinstance(machines, list):
             return []
         ips = [machine.get("ip") for machine in machines if isinstance(machine, dict)]
-        duty = self.machine_duty_uc.officer_ids(ips)
+        duty = self.machine_duty_uc.roles(ips)
         info = self.machine_duty_uc.details(ips)
         focused = (ip or "").strip()
         history = self.machine_duty_uc.recent(focused) if focused else None
@@ -70,10 +71,12 @@ class MachineStatusUseCaseImpl(MachineStatusUseCase):
             if not isinstance(machine, dict):
                 continue
             team = self.machine_repo.get_team(machine.get("ip")) or []
-            officer = duty.get(machine.get("ip"))
+            officers = duty.get(machine.get("ip")) or {}
             people = [_person(row) for row in team]
             for person in people:
-                person["on_duty"] = officer is not None and person.get("id") == officer
+                role = officers.get(person.get("id")) or ""
+                person["on_duty"] = bool(role)
+                person["duty_role"] = role
             machine["team"] = people
             machine["duty"] = info.get(machine.get("ip"))
             if history is not None and machine.get("ip") == focused:

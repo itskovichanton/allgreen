@@ -23,7 +23,17 @@ export type ServiceTeamMember = {
     additional_contact?: string
     telegram_username?: string
     on_duty?: boolean
+    duty_role?: DutyRole | ''
     can_take_duty?: boolean
+}
+
+export type DutyRole = 'primary' | 'backup'
+
+export type DutyOfficer = {
+    user_id?: number
+    role?: DutyRole
+    since?: string
+    assigned_by?: string | null
 }
 
 export type DeployService = {
@@ -38,7 +48,12 @@ export type DeployService = {
     created_at?: string
     longread?: string
     team?: ServiceTeamMember[] | null
-    duty?: { user_id?: number; since?: string; assigned_by?: string } | null
+    duty?: {
+        user_id?: number | null
+        since?: string | null
+        assigned_by?: string | null
+        officers?: DutyOfficer[]
+    } | null
 }
 
 export type DeployInfo = {

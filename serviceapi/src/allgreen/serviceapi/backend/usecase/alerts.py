@@ -429,6 +429,9 @@ def _duty_sections(checks) -> list[dict]:
     return sections
 
 
+_TAKE_VERDICTS = {"Poor health", "Warning"}
+
+
 def _duty_card(verdict: str, deploy, checks) -> dict:
     """Private duty card. Sections become Disable buttons; the header stays either way."""
     machine = getattr(deploy, "machine", None)
@@ -437,7 +440,7 @@ def _duty_card(verdict: str, deploy, checks) -> dict:
     text = header
     if sections:
         text = header + "\n\n" + "\n\n".join(item["text"] for item in sections)
-    return {
+    card = {
         "key": _duty_slot(deploy),
         "header": header,
         "text": text.strip(),
@@ -446,6 +449,9 @@ def _duty_card(verdict: str, deploy, checks) -> dict:
         "unit": str(getattr(deploy, "systemd_name", "") or "").strip(),
         "category": str(getattr(machine, "category", "") or "").strip().lower(),
     }
+    if verdict in _TAKE_VERDICTS:
+        card["take"] = {"key": f"health:{_duty_slot(deploy)}"}
+    return card
 
 
 def _get_deploy_healthcheck_msg(healthcheck_result: HealthcheckResult):
@@ -506,7 +512,7 @@ class Alerts:
     rds: RedisService
     logger_service: LoggerService
 
-    def send_to_machine_team(self, subject, ip, message, thread=None, level=0):
+    def send_to_machine_team(self, subject, ip, message, thread=None, level=0, problem=False):
         # One Telegram message per machine. Later poor-health and recovery reports
         # edit that message. A short ttl used to delete it, and a failed delete
         # left the old copy while the next report posted a new one.
@@ -518,13 +524,15 @@ class Alerts:
                                message=message,
                                recipients=_get_recipients(self.paas_api.get_machine_team(ip) or _default_recipients)),
                          )
-        self._tell_duty(ip, subject, message)
+        self._tell_duty(ip, subject, message, problem)
 
-    def _tell_duty(self, ip, subject, message):
+    def _tell_duty(self, ip, subject, message, problem=False):
+        """A machine health problem is one keyed private message per machine, with Take."""
         if not ip:
             return
         try:
-            self.paas_api.notify_machine_duty(ip, subject, message)
+            take = {"key": f"machine:{ip}"} if problem else None
+            self.paas_api.notify_machine_duty(ip, subject, message, take=take)
         except Exception:
             self._logger.exception("duty message for %s was not delivered", ip)
 
@@ -677,9 +685,10 @@ class Alerts:
                    f"{_get_cpu_recommendations(machine.info.cpu.full_info if machine.info.cpu else None)}\n\n"
                    f"{_get_machine_resource_guttlers(machine.info.guttlers) if machine.info else None}\n")
         if self.enabled:
-            self.send_to_machine_team(subject=subject, thread=machine.category, message=message, ip=machine.ip, level=1)
+            self.send_to_machine_team(subject=subject, thread=machine.category, message=message, ip=machine.ip,
+                                      level=1, problem=True)
         else:
-            self._tell_duty(machine.ip, subject, message)
+            self._tell_duty(machine.ip, subject, message, problem=True)
 
     def _on_machine_healthcheck_fixed(self, machine: Machine):
         subject = f"Machine {machine.ip} healthcheck returned to normal"
