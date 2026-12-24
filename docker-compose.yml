@@ -148,10 +148,10 @@ services:
       PGPASSWORD: ${PGPASSWORD:-${ALLGREEN_PASSWORD:?Set ALLGREEN_PASSWORD in .env}}
       REDIS_HOST: ${REDIS_HOST:-redis}
       REDIS_PORT: ${REDIS_PORT:-6379}
-      RABBIT_HOST: ${RABBIT_HOST:-}
+      RABBIT_HOST: ${RABBIT_HOST:-rabbitmq}
       RABBIT_PORT: ${RABBIT_PORT:-5672}
-      RABBIT_USER: ${RABBIT_USER:-guest}
-      RABBIT_PASSWORD: ${RABBIT_PASSWORD:-guest}
+      RABBIT_USER: ${RABBIT_USER:-allgreen}
+      RABBIT_PASSWORD: ${RABBIT_PASSWORD:-${ALLGREEN_PASSWORD:?Set ALLGREEN_PASSWORD in .env}}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       SERVICEAPI_AUTH_USER: serviceapi
       SERVICEAPI_AUTH_PASSWORD: ${ALLGREEN_PASSWORD:?Set ALLGREEN_PASSWORD in .env}
@@ -271,11 +271,19 @@ services:
 
   rabbitmq:
     image: rabbitmq:3-management
+    hostname: rabbitmq
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBIT_USER:-allgreen}
       RABBITMQ_DEFAULT_PASS: ${RABBIT_PASSWORD:-${ALLGREEN_PASSWORD:?Set ALLGREEN_PASSWORD in .env}}
-    # No host ports: an existing RabbitMQ often already owns 5672 and 15672.
-    # Allgreen reaches this broker at rabbitmq:5672 on the Compose network.
+    ports:
+      # Product services on other machines publish to this AMQP port.
+      - "${RABBIT_PUBLISH_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBIT_MANAGEMENT_PORT:-15672}:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
 
 volumes:
   s3data:

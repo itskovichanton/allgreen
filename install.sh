@@ -278,22 +278,28 @@ if [ "$choices" != 1 ]; then
     fi
     if [ "$use_rabbit" -eq 0 ]; then
       printf '\n'
-      note "RabbitMQ is only the error queue. Allgreen works without it."
-      if ask_yes "Start a new RabbitMQ container for that queue?" "N"; then
+      note "RabbitMQ is the error queue. Product services publish to port 5672."
+      if ask_yes "Start a new RabbitMQ container for that queue?" "Y"; then
         use_rabbit=1
-        fill_empty RABBIT_HOST "rabbitmq"
-        fill_empty RABBIT_PORT "5672"
-        fill_empty RABBIT_USER "allgreen"
-        fill_empty RABBIT_PASSWORD "$(env_get ALLGREEN_PASSWORD)"
-        good "A RabbitMQ container will start on the Compose network. Its ports stay private."
       else
         note "Error collection stays off. You can set RABBIT_HOST in .env later."
       fi
     fi
+    if [ "$use_rabbit" -eq 1 ] && [ -z "$(env_get RABBIT_HOST)" ]; then
+      fill_empty RABBIT_HOST "rabbitmq"
+      fill_empty RABBIT_PORT "5672"
+      fill_empty RABBIT_USER "allgreen"
+      fill_empty RABBIT_PASSWORD "$(env_get ALLGREEN_PASSWORD)"
+      good "A RabbitMQ container will start. AMQP port 5672 is published for external senders."
+    fi
   else
     note "This run has no terminal, so existing containers are not offered."
-    note "Allgreen will start its own Postgres, Redis, and GlitchTip."
-    note "RabbitMQ stays off. Run sh install.sh in a terminal to choose."
+    note "Allgreen will start its own Postgres, Redis, GlitchTip, and RabbitMQ."
+    use_rabbit=1
+    fill_empty RABBIT_HOST "rabbitmq"
+    fill_empty RABBIT_PORT "5672"
+    fill_empty RABBIT_USER "allgreen"
+    fill_empty RABBIT_PASSWORD "$(env_get ALLGREEN_PASSWORD)"
   fi
   if [ "$use_glitchtip" -eq 1 ] && docker ps --format '{{.Ports}}' 2>/dev/null | grep -q ':8000->'; then
     fill_empty GLITCHTIP_PORT 8001
@@ -315,6 +321,17 @@ use_pg=$(env_get USE_BUNDLED_POSTGRES)
 use_redis=$(env_get USE_BUNDLED_REDIS)
 use_glitchtip=$(env_get USE_BUNDLED_GLITCHTIP)
 use_rabbit=$(env_get USE_BUNDLED_RABBIT)
+# An older install that left the queue off is switched on unless .env already
+# points at another broker.
+if [ "$use_rabbit" != 1 ] && [ -z "$(env_get RABBIT_HOST)" ]; then
+  use_rabbit=1
+  env_drop USE_BUNDLED_RABBIT
+  fill_empty USE_BUNDLED_RABBIT 1
+  fill_empty RABBIT_HOST "rabbitmq"
+  fill_empty RABBIT_PORT "5672"
+  fill_empty RABBIT_USER "allgreen"
+  fill_empty RABBIT_PASSWORD "$(env_get ALLGREEN_PASSWORD)"
+fi
 services="migrate serviceapi adminapi alerts web example"
 if [ "$use_pg" = 1 ]; then
   # A leftover PGPASSWORD from an earlier choice is sent instead of
@@ -370,6 +387,13 @@ printf '  Username  admin\n'
 printf '  PIN       %s%s%s\n' "$bold" "$admin_pin" "$reset"
 if [ -n "$sentry" ]; then
   printf '  Errors    %s\n' "$sentry"
+fi
+if [ "$(env_get USE_BUNDLED_RABBIT)" = 1 ] || [ -n "$(env_get RABBIT_HOST)" ]; then
+  rabbit_port=$(env_get RABBIT_PORT)
+  [ -n "$rabbit_port" ] || rabbit_port=5672
+  printf '  Queue     amqp://%s:<password>@<this-host>:%s/\n' "$(env_get RABBIT_USER)" "$rabbit_port"
+  note "Product services publish pickle batches to queue app-errors on that URL."
+  note "Open TCP ${rabbit_port} on this machine for those senders. The password is ALLGREEN_PASSWORD in .env."
 fi
 printf '\n'
 note "Passwords stay in .env in $(pwd). They are not printed."

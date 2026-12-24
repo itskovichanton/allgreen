@@ -67,5 +67,5 @@ for port in 3000 8081 8082 8084; do
   stop_listeners "$port" -KILL
 done
 
-docker compose stop postgres redis minio migrate glitchtip glitchtip-db >/dev/null 2>&1 || true
+docker compose stop postgres redis minio migrate glitchtip glitchtip-db rabbitmq >/dev/null 2>&1 || true
 echo "Dev stack stopped."

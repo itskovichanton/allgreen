@@ -54,9 +54,17 @@ jwt-generator:
 sentry:
   host: ""
 
+err_hook:
+  host: localhost
+  port: 5672
+  username: allgreen
+  password: change-me
+  queue_name: app-errors
+  accept_all: true
+
 infra:
   webui_on: false
-  err_queue_url: ""
+  err_queue_url: "amqp://allgreen:change-me@localhost:5672/"
 
 dev: {}
 prod: {}

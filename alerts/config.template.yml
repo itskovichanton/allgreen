@@ -32,7 +32,7 @@ paas:
 
 infra:
   webui_on: false
-  err_queue_url: ""
+  err_queue_url: "amqp://allgreen:change-me@localhost:5672/"
 
 dev: {}
 prod: {}

@@ -13,7 +13,7 @@ help:
 	@echo "make config             write local config.yml files (localhost, demo password allgreen)"
 	@echo "make dev                infra in Docker; serviceapi, adminapi, alerts, and Nuxt on this machine"
 	@echo "make dev-stop           stop that dev stack; database volumes stay"
-	@echo "make dev-db             start Postgres, Redis, and GlitchTip"
+	@echo "make dev-db             start Postgres, Redis, RabbitMQ, and GlitchTip"
 	@echo "make web                Nuxt dev server on :3000"
 	@echo "make images             build Docker images (needs the framework checkout and ../allgreen-sdk)"
 	@echo "make up                 build and start the full stack"
@@ -37,6 +37,9 @@ config:
 	SERVICEAPI_AUTH_PASSWORD=$${ALLGREEN_PASSWORD:-allgreen} \
 	ADMINAPI_AUTH_PASSWORD=$${ALLGREEN_PASSWORD:-allgreen} \
 	AGENT_PASSWORD=$${AGENT_PASSWORD:-$${ALLGREEN_PASSWORD:-allgreen}} \
+	RABBIT_HOST=localhost RABBIT_PORT=5672 \
+	RABBIT_USER=$${RABBIT_USER:-allgreen} \
+	RABBIT_PASSWORD=$${RABBIT_PASSWORD:-$${ALLGREEN_PASSWORD:-allgreen}} \
 	$(PYTHON) deploy/render_config.py serviceapi serviceapi/config.yml && \
 	PGHOST=localhost PGPORT=15432 REDIS_HOST=localhost REDIS_PORT=6380 \
 	ADMINAPI_URL=http://127.0.0.1:8082 \
@@ -48,6 +51,9 @@ config:
 	PGPASSWORD=$${ALLGREEN_PASSWORD:-allgreen} \
 	SERVICEAPI_AUTH_PASSWORD=$${ALLGREEN_PASSWORD:-allgreen} \
 	ADMINAPI_AUTH_PASSWORD=$${ALLGREEN_PASSWORD:-allgreen} \
+	RABBIT_HOST=localhost RABBIT_PORT=5672 \
+	RABBIT_USER=$${RABBIT_USER:-allgreen} \
+	RABBIT_PASSWORD=$${RABBIT_PASSWORD:-$${ALLGREEN_PASSWORD:-allgreen}} \
 	$(PYTHON) deploy/render_config.py adminapi adminapi/config.yml && \
 	PGHOST=localhost PGPORT=15432 REDIS_HOST=localhost REDIS_PORT=6380 \
 	ADMINAPI_URL=http://127.0.0.1:8082 \
@@ -55,6 +61,9 @@ config:
 	PGPASSWORD=$${ALLGREEN_PASSWORD:-allgreen} \
 	SERVICEAPI_AUTH_PASSWORD=$${ALLGREEN_PASSWORD:-allgreen} \
 	ADMINAPI_AUTH_PASSWORD=$${ALLGREEN_PASSWORD:-allgreen} \
+	RABBIT_HOST=localhost RABBIT_PORT=5672 \
+	RABBIT_USER=$${RABBIT_USER:-allgreen} \
+	RABBIT_PASSWORD=$${RABBIT_PASSWORD:-$${ALLGREEN_PASSWORD:-allgreen}} \
 	$(PYTHON) deploy/render_config.py alerts alerts/config.yml
 
 framework:
@@ -109,7 +118,7 @@ dev-stop:
 
 dev-db:
 	bash deploy/ensure-dev-env.sh
-	docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres redis migrate glitchtip-db glitchtip
+	docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres redis migrate glitchtip-db glitchtip rabbitmq
 
 web:
 	bash deploy/dev-ui.sh

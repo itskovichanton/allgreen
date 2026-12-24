@@ -3,6 +3,7 @@
 import os
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 import yaml
 
@@ -42,9 +43,11 @@ def rabbit() -> tuple[str, dict]:
             "accept_all": True,
         }
     port = env("RABBIT_PORT", "5672") or "5672"
-    user = env("RABBIT_USER", "guest")
-    password = env("RABBIT_PASSWORD", "guest")
-    url = env("ERR_QUEUE_URL", "") or f"amqp://{user}:{password}@{host}:{port}/"
+    user = env("RABBIT_USER", "allgreen")
+    password = env("RABBIT_PASSWORD", "") or env("ALLGREEN_PASSWORD", "allgreen")
+    url = env("ERR_QUEUE_URL", "") or (
+        f"amqp://{quote(user, safe='')}:{quote(password, safe='')}@{host}:{port}/"
+    )
     return url, {
         "host": host,
         "port": int(port),

@@ -11,7 +11,7 @@ cp config.template.yml config.yml
 python main.py
 ```
 
-Default port is **8081**. Postgres database `allgreen`, Redis, and `adminapi` are the dependencies. Settings are listed in `config.template.yml`.
+Default port is **8081**. Postgres database `allgreen`, Redis, RabbitMQ, and `adminapi` are the dependencies. Settings are listed in `config.template.yml`. `err_hook` consumes queue `app-errors`.
 
 ## HTTP
 

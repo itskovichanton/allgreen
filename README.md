@@ -59,7 +59,7 @@ The script then:
 1. Checks Docker, the Compose plugin, `curl`, and `openssl`.
 2. Downloads `docker-compose.yml` into `./allgreen` and writes `.env` there. The password and the admin PIN are generated. They are not in the repository.
 3. Looks at containers that are already running. When Postgres, Redis, RabbitMQ, or GlitchTip has a published port, it asks whether to use that container. Press Enter to take the suggestion in brackets. A container whose port is not published is skipped.
-4. Asks whether to start RabbitMQ. It is only the error queue. Allgreen runs with the answer No.
+4. Asks whether to start RabbitMQ. It is the error queue. The default answer is Yes, and AMQP port 5672 is published so product services on other machines can send errors.
 5. Pulls the images and starts the containers. The first run can take a few minutes.
 
 If port 8000 is already taken and you did not reuse an existing GlitchTip, the new one listens on 8001.
@@ -83,10 +83,13 @@ export GLITCHTIP_DOMAIN=http://SERVER:8000
 | 8084 | alerts |
 | 8090 | example service, the demo deploy on the board |
 | 8000 | GlitchTip, unless the installer moved it |
+| 5672 | RabbitMQ AMQP, the error queue for product services |
 
-Postgres and the GlitchTip database stay on the Compose network. They are not published on the host. The installer also starts the example deploy `allgreen__name_example__env_prod__author_itskovich__version_1.service` so the board has a service to show.
+Postgres and the GlitchTip database stay on the Compose network. They are not published on the host. RabbitMQ management stays on localhost:15672. The installer also starts the example deploy `allgreen__name_example__env_prod__author_itskovich__version_1.service` so the board has a service to show.
 
-`.env` in `./allgreen` holds the secrets. Compose will not start when `ALLGREEN_PASSWORD`, `ALLGREEN_ADMIN_PIN`, `JWT_SECRET`, or `GLITCHTIP_SECRET_KEY` is empty. The same `ALLGREEN_PASSWORD` is the Postgres password, the GlitchTip database password, the service-to-service password, and the agent password. Copy it from `.env` for step 4. The script does not print it.
+`.env` in `./allgreen` holds the secrets. Compose will not start when `ALLGREEN_PASSWORD`, `ALLGREEN_ADMIN_PIN`, `JWT_SECRET`, or `GLITCHTIP_SECRET_KEY` is empty. The same `ALLGREEN_PASSWORD` is the Postgres password, the GlitchTip database password, the service-to-service password, the agent password, and the RabbitMQ password. Copy it from `.env` for step 4. The script does not print it.
+
+A product service sends errors when its `infra.err_queue_url` is `amqp://allgreen:<ALLGREEN_PASSWORD>@<stand-host>:5672/`. The process must also have `SYSTEMD_UNIT` set to the catalog unit name.
 
 GlitchTip is the error tracker. Open http://localhost:8000 (or the port the script named) and create the first organization. Mail is printed to the GlitchTip logs. Telegram stays quiet until a bot token is saved under Settings → Telegram. The group is not a setting in `.env`.
 
@@ -160,6 +163,8 @@ Python 3.12, the five `mybootstrap_*` packages, and `allgreen-sdk-beans` are req
 make dev-db
 make config
 make web
+
+`make dev-db` also starts RabbitMQ on port 5672. `make config` points the local APIs at `amqp://allgreen:allgreen@localhost:5672/`.
 ```
 
 IDEA run configurations live in `.idea/runConfigurations/`. They use `/Library/Frameworks/Python.framework/Versions/3.12/bin/python3`. Point the SDK at your own interpreter if that path is not yours. Each `main.py` adds the service directory to `sys.path`. `src.allgreen` comes from the installed `allgreen-sdk-beans` package.
