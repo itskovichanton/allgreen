@@ -119,3 +119,92 @@ def test_a_live_warning_card_stays():
     uc._drop_stale_warning_cards(deploy, result)
 
     assert warning.id in uc._items
+
+
+def _duty_uc(groups, *, paused=(), ignored=(), notify=None):
+    sent = []
+
+    def _notify(service, subject, text, ips, take=None):
+        sent.append({"service": service, "subject": subject, "text": text, "ips": ips, "take": take})
+        return True if notify is None else notify(service, subject, text, ips, take)
+
+    uc = object.__new__(checklistapp.CheckListAppBackendUseCase)
+    uc._items = {}
+    uc.checklist_history = types.SimpleNamespace(current=lambda: groups)
+    uc.machine_repo = types.SimpleNamespace(list=lambda: [
+        types.SimpleNamespace(ip=ip, env="prod", healthcheck_enabled=False) for ip in ignored
+    ])
+    uc.healthcheck_repo = types.SimpleNamespace(get_disabled_deploys=lambda: list(paused))
+    uc.healthcheck_settings = types.SimpleNamespace(
+        logger_idle_enabled=lambda: True,
+        limit_for=lambda names, key: 10,
+    )
+    uc.paas_admin = types.SimpleNamespace(list_services=lambda: [], notify_service_duty=_notify)
+    return uc, sent
+
+
+def _error_group(service="fincert"):
+    unit = f"allgreen__name_{service}__env_prod__author_itskovich__version_1.service"
+    return {
+        "service": service,
+        "service_name": unit,
+        "timezone": "UTC",
+        "checklists": [{
+            "id": "Checklist",
+            "title": "Checklist",
+            "steps": [{
+                "name": "fids",
+                "action": "Get FIDs",
+                "status": "error",
+                "result": "KeyError: Content-Type",
+                "expected_at": "2026-12-26T11:15:00Z",
+                "actual_at": "2026-12-26T11:15:00Z",
+            }],
+        }],
+    }
+
+
+@pytest.mark.unit
+def test_duty_watch_notifies_an_error_without_a_board_visit():
+    uc, sent = _duty_uc([_error_group()])
+
+    uc._tell_checklist_problems_now(uc._board_for_duty())
+
+    assert len(sent) == 1
+    assert sent[0]["service"] == "fincert"
+    assert "Get FIDs" in sent[0]["text"]
+    assert "KeyError: Content-Type" in sent[0]["text"]
+
+
+@pytest.mark.unit
+def test_duty_watch_skips_waiting_and_success():
+    group = _error_group()
+    group["checklists"][0]["steps"] = [
+        {"name": "wait", "action": "Wait", "status": "waiting"},
+        {"name": "ok", "action": "Ok", "status": "success"},
+    ]
+    uc, sent = _duty_uc([group])
+
+    uc._tell_checklist_problems_now(uc._board_for_duty())
+
+    assert sent == []
+
+
+@pytest.mark.unit
+def test_duty_watch_skips_a_paused_service():
+    group = _error_group()
+    uc, sent = _duty_uc([group], paused=[group["service_name"]])
+
+    uc._tell_checklist_problems_now(uc._board_for_duty())
+
+    assert sent == []
+
+
+@pytest.mark.unit
+def test_duty_watch_does_not_repeat_the_same_error():
+    uc, sent = _duty_uc([_error_group()])
+
+    uc._tell_checklist_problems_now(uc._board_for_duty())
+    uc._tell_checklist_problems_now(uc._board_for_duty())
+
+    assert len(sent) == 1

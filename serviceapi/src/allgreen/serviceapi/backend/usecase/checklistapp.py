@@ -8,8 +8,11 @@ from dataclasses import dataclass
 from time import sleep
 
 from fastcore.parallel import threaded
+from src.allgreen.apis.common.hc.backend.hc import HealthCheckUsecase
 from src.allgreen.jwt import JWT
-from src.mybootstrap_core_itskovichanton.utils import trim_string, md5, trim_string_in_middle
+from src.mybootstrap_core_itskovichanton.utils import (
+    repeat, silent_catch, threaded as background, trim_string, md5, trim_string_in_middle,
+)
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
 from src.mybootstrap_mvc_itskovichanton.exceptions import CoreException, ERR_REASON_ACCESS_DENIED, ERR_REASON_VALIDATION
 from src.allgreen.apis.alerts.alerts import Alerts, Alert
@@ -133,6 +136,8 @@ _STATUS_MARK = {
     "error": "❌",
     "overdue": "⏰",
 }
+# Overdue is computed when the board is read. A visit must not be what starts that read.
+_CHECKLIST_WATCH_SEC = 30
 _WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
@@ -443,6 +448,7 @@ class CheckListAppBackendUseCase:
     health_status_repo: HealthStatusRepo
     deploy_action_repo: DeployActionRepo
     logger_service: LoggerService
+    hc: HealthCheckUsecase
 
     def login(self, kwargs):
         return self.paas_admin.login(**kwargs)
@@ -464,11 +470,7 @@ class CheckListAppBackendUseCase:
         visible = items
         if errors_only:
             items = [item for item in items if item.hasError or item.hasWarning]
-        checklists = self._with_late_tolerance(self._with_service_descriptions(self.checklist_history.current()))
-        if paused:
-            checklists = [card for card in checklists if not _checklist_paused(card, paused)]
-        if ignored:
-            checklists = [card for card in checklists if _checklist_matches_items(card, visible)]
+        checklists = self._visible_checklists(visible, paused, ignored)
         self._tell_checklist_problems(checklists)
         return {
             "items": items,
@@ -521,6 +523,28 @@ class CheckListAppBackendUseCase:
         journal = build_journal(events, window_start, window_end, observed_end)
         actions = build_actions(action_rows, window_start, observed_end)
         return {"day": day.isoformat(), "tz": tz, **journal, "actions": actions}
+
+    def _visible_checklists(self, visible, paused: set[str], ignored: set[str]) -> list[dict]:
+        """Today's checklist board, with the same pauses and hidden machines as the health list."""
+        checklists = self._with_late_tolerance(self._with_service_descriptions(self.checklist_history.current()))
+        if paused:
+            checklists = [card for card in checklists if not _checklist_paused(card, paused)]
+        if ignored:
+            checklists = [card for card in checklists if _checklist_matches_items(card, visible)]
+        return checklists
+
+    def _board_for_duty(self) -> list[dict]:
+        """The live board the duty watch reads. No browser session is required."""
+        items = list(self._items.values())
+        ignored = {machine.ip for machine in self.machine_repo.list() if not healthchecks_enabled(machine)}
+        if ignored:
+            items = [item for item in items if not _mentions_ignored(item, ignored)]
+        paused = _paused_services(self.healthcheck_repo.get_disabled_deploys())
+        if paused:
+            items = [item for item in items if not _service_paused(item, paused)]
+        if not self.healthcheck_settings.logger_idle_enabled():
+            items = [item for item in items if not is_logger_idle_checker(getattr(item, "checker", "") or "")]
+        return self._visible_checklists(items, paused, ignored)
 
     def _with_service_descriptions(self, groups: list[dict]) -> list[dict]:
         """Attach catalog description from adminapi when the name matches a service."""
@@ -708,6 +732,29 @@ class CheckListAppBackendUseCase:
             told.add(key)
         self._checklist_told = told
         self._checklist_retry = retry_at
+
+    def _check_checklist_watch(self):
+        if self._checklist_watch_error and not self._checklist_watch_ok:
+            return False, self._checklist_watch_error
+        ok = self._checklist_watch_ok or "never yet"
+        err = self._checklist_watch_error or "none"
+        return True, f"last successful run: {ok}; error: {err}"
+
+    @background
+    @repeat(interval=_CHECKLIST_WATCH_SEC)
+    @silent_catch
+    def _watch_checklist_problems(self):
+        """Read the live board and tell duty, whether or not anyone has the UI open."""
+        try:
+            self._tell_checklist_problems_now(self._board_for_duty())
+        except Exception as ex:
+            self._checklist_watch_error = str(ex)
+            logger = getattr(self, "_logger", None)
+            if logger is not None:
+                logger.exception("checklist duty watch failed")
+            return
+        self._checklist_watch_ok = datetime.datetime.now().isoformat(timespec="seconds")
+        self._checklist_watch_error = None
 
     def _on_sentry_event(self, data):
         parsed = _sentry_notice(data)
@@ -924,6 +971,10 @@ class CheckListAppBackendUseCase:
         self._status_lock = threading.Lock()
         self._last_status: dict[str, str] | None = None
         self._logger = self.logger_service.get_file_logger("health-history")
+        self._checklist_watch_ok = None
+        self._checklist_watch_error = None
+        self.hc.get_health().add_check(self._check_checklist_watch)
+        self._watch_checklist_problems()
         self._deploy_sql_errors = defaultdict(lambda: defaultdict(dict))
         self._deploy_http_errors = defaultdict(lambda: defaultdict(dict))
         self._deploy_other_errors = defaultdict(lambda: defaultdict(dict))
