@@ -1,7 +1,8 @@
-"""Serve materials/paas copies that serviceapi stored in S3."""
+"""Serve the service files that serviceapi copied into S3."""
 
 from dataclasses import dataclass
 from typing import Protocol
+from urllib.parse import unquote
 
 from src.allgreen.object_storage import ObjectStorage
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
@@ -68,7 +69,11 @@ class ServiceFilesUseCaseImpl(ServiceFilesUseCase):
             rel = item.key[len(prefix):]
             if not rel or rel.endswith("/") or _escapes(rel):
                 continue
-            files.append({"name": rel, "size": item.size})
+            row = {"name": rel, "size": item.size}
+            title = self._title(item.key)
+            if title:
+                row["title"] = title
+            files.append(row)
         files.sort(key=lambda row: row["name"])
         return files
 
@@ -83,6 +88,15 @@ class ServiceFilesUseCaseImpl(ServiceFilesUseCase):
         except CoreException as ex:
             raise CoreException(message="file not found", reason=_NOT_FOUND) from ex
         return StoredFile(data=data, filename=rel.split("/")[-1], content_type=content_type)
+
+    def _title(self, key: str) -> str | None:
+        """Title from allgreen/info.yml. S3 metadata is ASCII, so serviceapi stores it percent-encoded."""
+        try:
+            head = self.storage.head(key)
+        except CoreException:
+            return None
+        raw = (head.metadata.get("title") if head else None) or ""
+        return unquote(raw).strip() or None
 
     def _authorize(self, session: Session):
         session = self.get_user_action.run(session)

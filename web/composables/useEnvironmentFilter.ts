@@ -39,9 +39,11 @@ function remember(values: unknown) {
         if (text) next.add(text)
     }
     if (!next.size) next.add('prod')
-    known.value = [...next].sort()
+    const nextKnown = [...next].sort()
+    if (nextKnown.join('\0') !== known.value.join('\0')) known.value = nextKnown
     const kept = selected.value.filter((env) => next.has(env))
-    selected.value = kept.length ? kept : (next.has('prod') ? ['prod'] : [known.value[0]])
+    const nextSelected = kept.length ? kept : (next.has('prod') ? ['prod'] : [known.value[0]])
+    if (nextSelected.join('\0') !== selected.value.join('\0')) selected.value = nextSelected
     persist()
 }
 

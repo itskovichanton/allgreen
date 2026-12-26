@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isPlaceholderRepo, type ServiceAction, type ServiceDetail, type TeamMemberCard } from '~/composables/useServiceDetail'
+import { isPlaceholderRepo, type InfoSyncMode, type ServiceAction, type ServiceContact, type ServiceDetail, type ServiceWorkgroup, type TeamMemberCard } from '~/composables/useServiceDetail'
 
 const route = useRoute()
 const router = useRouter()
@@ -9,7 +9,7 @@ const machine = computed(() => {
     const value = Array.isArray(raw) ? raw[0] : raw
     return decodeURIComponent(String(value ?? '')).trim()
 })
-const { detail, files, links, downloading, isLoading, isRefreshing, hasLoadError, notFound, pendingAction, load, runAction, downloadFile, saveInfo, saveLinks, setHealthcheck, ensureCatalog } = useServiceDetail(serviceName, machine)
+const { detail, files, links, contacts, workgroups, downloading, syncing, isLoading, isRefreshing, hasLoadError, notFound, pendingAction, load, runAction, downloadFile, saveInfo, saveLinks, saveContacts, saveWorkgroups, syncInfo, setHealthcheck, ensureCatalog } = useServiceDetail(serviceName, machine)
 const headerChrome = useHeaderChrome()
 const { can, accountId } = useAccess()
 const { fetchAdmin } = useAdminApi()
@@ -29,6 +29,22 @@ const draftLinks = ref<{ title: string; url: string }[]>([])
 const linksModal = ref(false)
 const modalLinks = ref<{ title: string; url: string }[]>([])
 const linksError = ref('')
+const draftContacts = ref<ServiceContact[]>([])
+const contactsModal = ref(false)
+const modalContacts = ref<ServiceContact[]>([])
+const contactsError = ref('')
+const draftWorkgroups = ref<ServiceWorkgroup[]>([])
+const workgroupsModal = ref(false)
+const modalWorkgroups = ref<ServiceWorkgroup[]>([])
+const workgroupsError = ref('')
+const syncDialog = ref(false)
+const syncNote = ref('')
+const { formatDateTime } = useFormatTime()
+const lastSynced = computed(() => {
+    const raw = detail.value?.infoSyncedAt ?? ''
+    const date = raw ? new Date(raw) : null
+    return date && !Number.isNaN(date.getTime()) ? formatDateTime(date) : ''
+})
 type DutyChoice = { label: string; action: 'primary' | 'backup' | 'leave' }
 
 const dutyBusy = ref(false)
@@ -57,6 +73,14 @@ function cloneLinks(items: { title: string; url: string }[]) {
     return items.map((item) => ({ title: item.title, url: item.url }))
 }
 
+function cloneContacts(items: ServiceContact[]) {
+    return items.map((item) => ({ name: item.name, description: item.description, telegram: item.telegram }))
+}
+
+function cloneWorkgroups(items: ServiceWorkgroup[]) {
+    return items.map((item) => ({ title: item.title, telegram: item.telegram }))
+}
+
 function startEdit() {
     const current = detail.value
     if (!current) return
@@ -66,7 +90,11 @@ function startEdit() {
     draftTags.value = current.tags
     draftLongread.value = current.longread
     draftLinks.value = cloneLinks(links.value)
+    draftContacts.value = cloneContacts(contacts.value)
+    draftWorkgroups.value = cloneWorkgroups(workgroups.value)
     linksModal.value = false
+    contactsModal.value = false
+    workgroupsModal.value = false
     editing.value = true
 }
 
@@ -105,9 +133,116 @@ function applyLinksModal() {
     closeLinksModal()
 }
 
+function openContactsModal() {
+    modalContacts.value = cloneContacts(draftContacts.value)
+    contactsError.value = ''
+    contactsModal.value = true
+}
+
+function closeContactsModal() {
+    contactsModal.value = false
+    contactsError.value = ''
+}
+
+function addContact() {
+    modalContacts.value.push({ name: '', description: '', telegram: '' })
+}
+
+function removeContact(index: number) {
+    modalContacts.value.splice(index, 1)
+}
+
+function applyContactsModal() {
+    const cleaned = modalContacts.value
+        .map((item) => ({
+            name: item.name.trim(),
+            description: item.description.trim(),
+            telegram: item.telegram.trim().replace(/^@+/, ''),
+        }))
+        .filter((item) => item.name || item.description || item.telegram)
+    if (cleaned.some((item) => !item.name)) {
+        contactsError.value = 'Each contact needs a name'
+        return
+    }
+    draftContacts.value = cleaned
+    closeContactsModal()
+}
+
+function openWorkgroupsModal() {
+    modalWorkgroups.value = cloneWorkgroups(draftWorkgroups.value)
+    workgroupsError.value = ''
+    workgroupsModal.value = true
+}
+
+function closeWorkgroupsModal() {
+    workgroupsModal.value = false
+    workgroupsError.value = ''
+}
+
+function addWorkgroup() {
+    modalWorkgroups.value.push({ title: '', telegram: '' })
+}
+
+function removeWorkgroup(index: number) {
+    modalWorkgroups.value.splice(index, 1)
+}
+
+function applyWorkgroupsModal() {
+    const cleaned = modalWorkgroups.value
+        .map((item) => ({ title: item.title.trim(), telegram: item.telegram.trim() }))
+        .filter((item) => item.title || item.telegram)
+    if (cleaned.some((item) => !item.title)) {
+        workgroupsError.value = 'Each workgroup needs a title'
+        return
+    }
+    draftWorkgroups.value = cleaned
+    closeWorkgroupsModal()
+}
+
 function cancelEdit() {
     linksModal.value = false
+    contactsModal.value = false
+    workgroupsModal.value = false
     editing.value = false
+}
+
+function openSyncDialog() {
+    if (!detail.value || syncing.value) return
+    syncNote.value = ''
+    syncDialog.value = true
+}
+
+function closeSyncDialog() {
+    if (syncing.value) return
+    syncDialog.value = false
+}
+
+function syncSummary(result: Record<string, unknown>): string {
+    const parts: string[] = []
+    const updated = Array.isArray(result.updated) ? result.updated.map(String) : []
+    const skipped = Array.isArray(result.skipped) ? result.skipped.map(String) : []
+    if (result.created === true) parts.push('The card was created.')
+    parts.push(updated.length ? `Updated: ${updated.join(', ')}.` : 'No card fields changed.')
+    if (skipped.length) parts.push(`Kept because another service uses the value: ${skipped.join(', ')}.`)
+    for (const label of ['links', 'contacts', 'workgroups']) {
+        const row = result[label] as { added?: number; removed?: number } | undefined
+        if (!row || (!row.added && !row.removed)) continue
+        parts.push(`${label}: ${row.added ?? 0} added, ${row.removed ?? 0} removed.`)
+    }
+    const filesRow = result.files as { listed?: boolean; copied?: number; removed?: number; failed?: number } | undefined
+    if (filesRow?.listed === false) parts.push('The service publishes no file list.')
+    else if (filesRow) {
+        parts.push(`Files: ${filesRow.copied ?? 0} copied, ${filesRow.removed ?? 0} removed${filesRow.failed ? `, ${filesRow.failed} failed` : ''}.`)
+    }
+    return parts.join(' ')
+}
+
+async function confirmSync(mode: InfoSyncMode) {
+    if (syncing.value) return
+    const result = await syncInfo(mode)
+    if (!result) return
+    syncDialog.value = false
+    syncNote.value = syncSummary(result)
 }
 
 function askAction(action: ServiceAction) {
@@ -289,6 +424,8 @@ async function saveEdit() {
             tags: draftTags.value,
         })
         await saveLinks(draftLinks.value)
+        await saveContacts(draftContacts.value)
+        await saveWorkgroups(draftWorkgroups.value)
         editing.value = false
     } catch (e) {
         if (e instanceof Error && (e.message === 'access-denied' || e.name === 'HandledApiError')) return
@@ -303,6 +440,7 @@ useHead(computed(() => ({
 
 watch([serviceName, machine], () => {
     editing.value = false
+    syncNote.value = ''
     load()
 }, { immediate: true })
 
@@ -353,6 +491,21 @@ function onEscapeBack(event: KeyboardEvent) {
     if (linksModal.value) {
         event.preventDefault()
         closeLinksModal()
+        return
+    }
+    if (contactsModal.value) {
+        event.preventDefault()
+        closeContactsModal()
+        return
+    }
+    if (workgroupsModal.value) {
+        event.preventDefault()
+        closeWorkgroupsModal()
+        return
+    }
+    if (syncDialog.value) {
+        event.preventDefault()
+        closeSyncDialog()
         return
     }
     if (editing.value || teamEditing.value) return
@@ -439,6 +592,17 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                     edit
                 </button>
                 <button
+                    v-if="!editing && can('service_edit') && detail"
+                    type="button"
+                    class="refresh-btn sync-btn"
+                    :disabled="!!syncing"
+                    @click="openSyncDialog"
+                >
+                    <span v-if="syncing" class="spinner" aria-hidden="true" />
+                    <MetaIcon v-else name="sync" />
+                    sync
+                </button>
+                <button
                     type="button"
                     class="refresh-btn"
                     :disabled="isLoading || isRefreshing"
@@ -505,7 +669,12 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                     <span v-else>{{ detail.repoUrl }}</span>
                 </p>
 
-                <div v-if="files.length || editing || links.length" class="materials">
+                <p v-if="syncNote && !editing" class="line sync-note">
+                    <MetaIcon name="sync" />
+                    <span>{{ syncNote }}</span>
+                </p>
+
+                <div v-if="files.length || editing || links.length || contacts.length || workgroups.length" class="materials">
                     <div v-if="files.length" class="files">
                         <h2 class="side-title">Files</h2>
                         <p v-for="file in files" :key="file.name" class="line">
@@ -513,10 +682,11 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                             <button
                                 type="button"
                                 class="text-link file-link"
+                                :title="file.title ? file.name : undefined"
                                 :disabled="downloading === file.name"
                                 @click="downloadFile(file.name)"
                             >
-                                {{ file.name }}
+                                {{ file.title || file.name }}
                             </button>
                         </p>
                     </div>
@@ -534,6 +704,46 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                                     rel="noopener noreferrer"
                                 >{{ item.title }}</a>
                             </p>
+                        </template>
+                    </div>
+
+                    <div v-if="editing || contacts.length" class="service-contacts">
+                        <h2 class="side-title">Contacts</h2>
+                        <button v-if="editing" type="button" class="link-open" @click="openContactsModal">Edit</button>
+                        <template v-else>
+                            <div v-for="(item, index) in contacts" :key="`${item.name}-${item.telegram}-${index}`" class="contact">
+                                <p class="line">
+                                    <MetaIcon name="user" />
+                                    <span class="contact-name">{{ item.name }}</span>
+                                </p>
+                                <p v-if="item.description" class="line contact-line contact-indent">{{ item.description }}</p>
+                                <p v-if="item.telegram && telegramHref(item.telegram)" class="line contact-line">
+                                    <MetaIcon name="telegram" />
+                                    <a
+                                        class="text-link"
+                                        :href="telegramHref(item.telegram)"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                    >@{{ item.telegram.replace(/^@+/, '') }}</a>
+                                </p>
+                            </div>
+                        </template>
+                    </div>
+
+                    <div v-if="editing || workgroups.length" class="service-workgroups">
+                        <h2 class="side-title">Workgroups</h2>
+                        <button v-if="editing" type="button" class="link-open" @click="openWorkgroupsModal">Edit</button>
+                        <template v-else>
+                            <div v-for="(item, index) in workgroups" :key="`${item.title}-${index}`" class="contact">
+                                <p class="line">
+                                    <MetaIcon name="users" />
+                                    <span class="contact-name">{{ item.title }}</span>
+                                </p>
+                                <p v-if="item.telegram" class="line contact-line">
+                                    <MetaIcon name="telegram" />
+                                    <span>{{ item.telegram }}</span>
+                                </p>
+                            </div>
                         </template>
                     </div>
                 </div>
@@ -805,6 +1015,82 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
                 </div>
             </div>
         </div>
+        <div v-if="contactsModal" class="links-overlay" @click.self="closeContactsModal">
+            <div class="links-modal" role="dialog" aria-modal="true" aria-label="Contacts">
+                <h2>Contacts</h2>
+                <p class="links-empty">People to ask about this service. They do not need an Allgreen account.</p>
+                <p v-if="!modalContacts.length" class="links-empty">No contacts yet.</p>
+                <div v-for="(item, index) in modalContacts" :key="index" class="link-card">
+                    <label>
+                        <span>Name</span>
+                        <input v-model="item.name" type="text" maxlength="200" placeholder="Jane Doe">
+                    </label>
+                    <label>
+                        <span>What to ask them about</span>
+                        <input v-model="item.description" type="text" maxlength="2000" placeholder="API questions">
+                    </label>
+                    <label>
+                        <span>Telegram</span>
+                        <input v-model="item.telegram" type="text" maxlength="200" placeholder="username">
+                    </label>
+                    <button type="button" class="link-remove" @click="removeContact(index)">Remove</button>
+                </div>
+                <button type="button" class="link-add" @click="addContact">Add contact</button>
+                <p v-if="contactsError" class="links-error">{{ contactsError }}</p>
+                <div class="links-actions">
+                    <button type="button" class="refresh-btn" @click="closeContactsModal">Cancel</button>
+                    <button type="button" class="refresh-btn refresh-btn--save" @click="applyContactsModal">Done</button>
+                </div>
+            </div>
+        </div>
+        <div v-if="workgroupsModal" class="links-overlay" @click.self="closeWorkgroupsModal">
+            <div class="links-modal" role="dialog" aria-modal="true" aria-label="Workgroups">
+                <h2>Workgroups</h2>
+                <p v-if="!modalWorkgroups.length" class="links-empty">No workgroups yet.</p>
+                <div v-for="(item, index) in modalWorkgroups" :key="index" class="link-card">
+                    <label>
+                        <span>Title</span>
+                        <input v-model="item.title" type="text" maxlength="200" placeholder="Support chat">
+                    </label>
+                    <label>
+                        <span>Telegram group</span>
+                        <input v-model="item.telegram" type="text" maxlength="200" placeholder="Group name">
+                    </label>
+                    <button type="button" class="link-remove" @click="removeWorkgroup(index)">Remove</button>
+                </div>
+                <button type="button" class="link-add" @click="addWorkgroup">Add workgroup</button>
+                <p v-if="workgroupsError" class="links-error">{{ workgroupsError }}</p>
+                <div class="links-actions">
+                    <button type="button" class="refresh-btn" @click="closeWorkgroupsModal">Cancel</button>
+                    <button type="button" class="refresh-btn refresh-btn--save" @click="applyWorkgroupsModal">Done</button>
+                </div>
+            </div>
+        </div>
+        <div v-if="syncDialog" class="modal-overlay" @click.self="closeSyncDialog">
+            <div class="modal sync-modal" role="dialog" aria-modal="true" aria-label="Sync from info.yml">
+                <h2>Sync from info.yml</h2>
+                <p>
+                    Allgreen reads <code>allgreen/info.yml</code> from the running service
+                    <template v-if="detail">{{ detail.serviceName }}</template>
+                    and its published files.
+                    <template v-if="lastSynced"> Last synced {{ lastSynced }}.</template>
+                    <template v-else> This card was never synced.</template>
+                </p>
+                <p><strong>Soft sync</strong> fills only empty fields. It adds new links, contacts, and workgroups and keeps the ones missing from info.yml. New or changed files are copied to storage, and extra stored files stay.</p>
+                <p><strong>Hard sync</strong> overwrites filled fields with the values in info.yml. Links, contacts, and workgroups are replaced with the ones in info.yml. Files are mirrored, and stored files the service no longer publishes are removed.</p>
+                <div class="modal-actions">
+                    <button type="button" class="refresh-btn" :disabled="!!syncing" @click="closeSyncDialog">Cancel</button>
+                    <button type="button" class="refresh-btn refresh-btn--save" :disabled="!!syncing" @click="confirmSync('soft')">
+                        <span v-if="syncing === 'soft'" class="spinner" aria-hidden="true" />
+                        Soft sync
+                    </button>
+                    <button type="button" class="refresh-btn refresh-btn--danger" :disabled="!!syncing" @click="confirmSync('hard')">
+                        <span v-if="syncing === 'hard'" class="spinner" aria-hidden="true" />
+                        Hard sync
+                    </button>
+                </div>
+            </div>
+        </div>
         <div v-if="actionDialog" class="modal-overlay" @click.self="closeActionDialog">
             <div class="modal" role="dialog" aria-modal="true" :aria-label="ACTION_COPY[actionDialog].title">
                 <h2>{{ ACTION_COPY[actionDialog].title }}</h2>
@@ -1046,9 +1332,54 @@ function show(item: ServiceDetail | null): item is ServiceDetail {
 }
 
 .files,
-.service-links {
+.service-links,
+.service-contacts,
+.service-workgroups {
     min-width: 0;
     margin-top: 0;
+}
+
+.contact + .contact {
+    margin-top: 0.35rem;
+}
+
+.contact-name {
+    font-weight: 300;
+    color: var(--dark);
+    overflow-wrap: anywhere;
+}
+
+.contact-line {
+    margin-top: 0.2rem;
+    overflow-wrap: anywhere;
+}
+
+.contact-indent {
+    padding-left: calc(14px + 0.45rem);
+}
+
+.sync-note {
+    margin-top: 0.85rem;
+}
+
+.sync-modal {
+    width: min(32rem, 100%);
+}
+
+.sync-modal code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.8rem;
+}
+
+.sync-modal strong {
+    font-weight: 500;
+    color: var(--dark);
+}
+
+.refresh-btn--save .spinner,
+.refresh-btn--danger .spinner {
+    border-color: rgba(255, 255, 255, 0.35);
+    border-top-color: #fff;
 }
 
 .link-open {

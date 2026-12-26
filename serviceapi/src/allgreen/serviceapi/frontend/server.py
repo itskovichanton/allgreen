@@ -62,6 +62,11 @@ class Server:
             return self.presenter.present(
                 await self.controller.health_window(started_at, request.headers.get("Authorization")))
 
+        @self.fast_api.post("/internal/service-info-sync")
+        async def service_info_sync(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.trigger_service_info_sync(body, request.headers.get("Authorization")))
+
         @self.fast_api.post("/machine/reboot")
         async def reboot_machine(request: Request, ip: str):
             return self.presenter.present(await self.controller.reboot_machine(ip))

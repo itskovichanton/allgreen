@@ -16,6 +16,7 @@ from src.allgreen.serviceapi.backend.usecase.list_deploys import ListDeploysUseC
 from src.allgreen.serviceapi.backend.usecase.list_machines import ListMachinesUseCase
 from src.allgreen.serviceapi.backend.usecase.sentry import SentryProcessorUseCase
 from src.allgreen.serviceapi.backend.usecase.service_links import ServiceLinksUseCase
+from src.allgreen.serviceapi.backend.usecase.service_materials import ServiceInfoSync
 
 
 @bean
@@ -31,6 +32,7 @@ class Controller:
     health_window_uc: HealthWindowUseCase
     health_snapshot_uc: HealthSnapshotUseCase
     service_links_uc: ServiceLinksUseCase
+    service_info_sync: ServiceInfoSync
     healthcheck_settings: HealthcheckSettings
     healthcheck: HealthcheckUseCase
     service_healthcheck_switch: ServiceHealthcheckSwitch
@@ -98,6 +100,14 @@ class Controller:
         return await self.action_runner.run(
             self.health_window_uc.window,
             call={"started_at": started_at, "authorization": authorization},
+            unbox_call=True,
+        )
+
+    async def trigger_service_info_sync(self, body: dict, authorization: str | None):
+        body = body or {}
+        return await self.action_runner.run(
+            self.service_info_sync.trigger,
+            call={"service": body.get("service"), "mode": body.get("mode"), "authorization": authorization},
             unbox_call=True,
         )
 

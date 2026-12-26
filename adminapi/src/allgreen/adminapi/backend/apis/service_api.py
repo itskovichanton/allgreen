@@ -50,6 +50,10 @@ class ServiceApi(Protocol):
     def health_window(self, started_at: str) -> dict:
         ...
 
+    def sync_service_info(self, service: str, mode: str) -> dict:
+        """serviceapi pulls allgreen/info and the files from the deploy, then posts the card to /service/info-apply."""
+        ...
+
 
 @dataclass
 class _Config:
@@ -152,6 +156,21 @@ class ServiceApiImpl(ServiceApi):
             url=self._get_endpoint_url("internal/health-window"),
             params={"started_at": started_at},
             timeout=120,
+        ))
+        return result if isinstance(result, dict) else {}
+
+    def sync_service_info(self, service: str, mode: str) -> dict:
+        # Files are downloaded inside this call, so it can take minutes.
+        # A separate session keeps this wait off the shared serviceapi lock.
+        # Apply calls back into adminapi and itself lists deploys; that list
+        # must not queue behind the sync that is waiting for apply.
+        session = self.logger_service.get_logged_session("serviceapi-sync")
+        if self.config.s2s:
+            session.auth = (self.config.s2s.username, self.config.s2s.password)
+        result = parse_response(session.post(
+            url=self._get_endpoint_url("internal/service-info-sync"),
+            json={"service": service, "mode": mode},
+            timeout=600,
         ))
         return result if isinstance(result, dict) else {}
 

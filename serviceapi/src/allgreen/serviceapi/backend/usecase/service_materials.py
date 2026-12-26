@@ -1,28 +1,52 @@
-"""Pull materials/paas from prod deploys and store the bytes in S3."""
+"""Pull each service's allgreen/info card and files into Allgreen.
 
+Every 20 minutes the walk takes a prod service that was never synced, copies its files into S3,
+and posts the card to adminapi in soft mode. After that only the sync button on the service page
+pulls it again, in soft or hard mode.
+"""
+
+import mimetypes
+import re
+import threading
 from datetime import datetime
 from typing import Protocol
 from urllib.parse import quote
-import mimetypes
 
 from fastcore.parallel import threaded
 from src.allgreen.apis.common.hc.backend.hc import HealthCheckUsecase
-from src.allgreen.object_storage import ObjectStorage
+from src.allgreen.object_storage import ObjectStorage, StoredObject
 from src.mybootstrap_core_itskovichanton.logger import LoggerService
 from src.mybootstrap_core_itskovichanton.utils import repeat, silent_catch
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
-from src.mybootstrap_mvc_itskovichanton.exceptions import CoreException
+from src.mybootstrap_mvc_itskovichanton.exceptions import CoreException, \
+    ERR_REASON_SERVER_RESPONDED_WITH_ERROR_NOT_FOUND
 
+from src.allgreen.serviceapi.backend.apis.paas import PaaS
 from src.allgreen.serviceapi.backend.entity.common import Deploy
+from src.allgreen.serviceapi.backend.usecase.checklist_window import _Auth, check_s2s
 from src.allgreen.serviceapi.backend.usecase.list_deploys import ListDeploysUseCase
 
-_SYNC_INTERVAL_SEC = 60
+_SYNC_INTERVAL_SEC = 1200
 _PREFIX = "service-files"
+_NOT_FOUND = ERR_REASON_SERVER_RESPONDED_WITH_ERROR_NOT_FOUND
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+
+MODE_SOFT = "soft"
+MODE_HARD = "hard"
 
 
-class ServiceMaterialsSync(Protocol):
+class ServiceInfoSync(Protocol):
 
     def sync_once(self) -> None:
+        """One walk over prod deploys. Services already synced are skipped."""
+        ...
+
+    def sync_one(self, service: str, mode: str) -> dict:
+        """Pull one service now, whether or not it was synced before."""
+        ...
+
+    def trigger(self, service: str, mode: str, authorization: str | None) -> dict:
+        """sync_one for adminapi, behind the serviceapi Basic account."""
         ...
 
 
@@ -54,26 +78,102 @@ def _key(service: str, rel: str) -> str:
     return f"{_PREFIX}/{service}/{rel}"
 
 
-@bean
-class ServiceMaterialsSyncImpl(ServiceMaterialsSync):
-    """About once a minute, copy each prod service's /paas/files into the bucket."""
+def parse_mode(value) -> str:
+    mode = str(value or "").strip().lower()
+    if mode not in (MODE_SOFT, MODE_HARD):
+        raise CoreException(message="Sync mode is soft or hard")
+    return mode
 
+
+def encode_title(title) -> str:
+    """S3 metadata is ASCII, so a title is stored percent-encoded."""
+    text = str(title or "").strip()
+    return quote(text, safe="") if text else ""
+
+
+def pick_deploys(deploys: list[Deploy]) -> dict[str, Deploy]:
+    """One deploy per service name with a usable URL, a listening one when there is one."""
+    chosen: dict[str, Deploy] = {}
+    for deploy in deploys or []:
+        name = _safe_service_name(deploy.name)
+        if name is None or _base_url(deploy) is None:
+            continue
+        current = chosen.get(name)
+        if current is None or (_listening(deploy) and not _listening(current)):
+            chosen[name] = deploy
+    return chosen
+
+
+def remote_entries(payload) -> list[tuple[str, str | None, str | None]] | None:
+    """(path, sha256, title) from a /allgreen/files or /paas/files body. Not that shape — None."""
+    remote = payload.get("files") if isinstance(payload, dict) else None
+    if not isinstance(remote, list):
+        return None
+    entries = []
+    seen = set()
+    for item in remote:
+        rel = item.get("name") if isinstance(item, dict) else None
+        if not isinstance(rel, str):
+            continue
+        rel = rel.strip().replace("\\", "/")
+        if _escapes(rel) or rel in seen:
+            continue
+        seen.add(rel)
+        sha = item.get("sha256")
+        sha = sha.strip().lower() if isinstance(sha, str) and _SHA256.match(sha.strip().lower()) else None
+        title = item.get("title")
+        title = title.strip() if isinstance(title, str) and title.strip() else None
+        entries.append((rel, sha, title))
+    return entries
+
+
+def needs_copy(current: StoredObject | None, sha: str | None, title: str | None) -> bool:
+    """Download only when the stored copy is missing, its sha256 differs, or the title changed."""
+    if current is None or sha is None:
+        return True
+    if current.metadata.get("sha256") != sha:
+        return True
+    return (current.metadata.get("title") or "") != encode_title(title)
+
+
+def stale_keys(stored: list[StoredObject], kept: set[str]) -> list[str]:
+    """Stored keys the service no longer publishes. Hard sync deletes them."""
+    return [item.key for item in stored if item.key not in kept and not item.key.endswith("/")]
+
+
+@bean(auth=("auth", _Auth, _Auth()))
+class ServiceInfoSyncImpl(ServiceInfoSync):
     list_deploys_uc: ListDeploysUseCase
     storage: ObjectStorage
+    paas: PaaS
     logger_service: LoggerService
     hc: HealthCheckUsecase
 
-    def init(self):
-        self._logger = self.logger_service.get_file_logger("service-files")
-        self._session = self.logger_service.get_logged_session("service-files")
+    def init(self, **kwargs):
+        self._logger = self.logger_service.get_file_logger("service-info")
+        self._session = self.logger_service.get_logged_session("service-info")
         self._session.timeout = 20
+        self._lock = threading.Lock()
         self._last_ok = None
         self._last_error = None
         self.hc.get_health().add_check(self._check_sync)
         self._sync()
 
     def sync_once(self) -> None:
-        self._sync_once()
+        self._walk()
+
+    def trigger(self, service: str, mode: str, authorization: str | None) -> dict:
+        check_s2s(self.auth, authorization)
+        return self.sync_one(service, mode)
+
+    def sync_one(self, service: str, mode: str) -> dict:
+        name = _safe_service_name(service)
+        if name is None:
+            raise CoreException(message="Service name is required")
+        mode = parse_mode(mode)
+        deploy = self._deploy_for(name)
+        with self._lock:
+            return self._pull(name, deploy, mode)
 
     def _check_sync(self):
         if self._last_error and not self._last_ok:
@@ -87,78 +187,125 @@ class ServiceMaterialsSyncImpl(ServiceMaterialsSync):
     @silent_catch
     def _sync(self):
         try:
-            self._sync_once()
+            self._walk()
         except (Exception, CoreException) as ex:
             self._last_error = str(ex)
-            self._logger.exception("service file sync failed")
+            self._logger.exception("service info sync failed")
             return
         self._last_ok = datetime.now().isoformat(timespec="seconds")
         self._last_error = None
 
-    def _sync_once(self):
+    def _walk(self):
         listing = self.list_deploys_uc.find(
             filter=Deploy(env="prod"),
             with_machines=False,
             with_healthcheck=False,
         )
         deploys = listing.deploys if listing and listing.deploys else []
-        chosen: dict[str, Deploy] = {}
-        for deploy in deploys:
-            name = _safe_service_name(deploy.name)
-            if name is None or _base_url(deploy) is None:
-                continue
-            current = chosen.get(name)
-            if current is None or (_listening(deploy) and not _listening(current)):
-                chosen[name] = deploy
-        for name, deploy in chosen.items():
+        for name, deploy in pick_deploys(deploys).items():
             try:
-                self._pull(name, deploy)
-            except (Exception, CoreException):
-                self._logger.exception("service files for %s skipped", name)
+                state = self.paas.service_sync_state(name)
+                if state.get("info_synced_at"):
+                    continue
+                with self._lock:
+                    self._pull(name, deploy, MODE_SOFT)
+            except (Exception, CoreException) as ex:
+                self._logger.info("service info for %s skipped: %s", name, ex)
 
-    def _pull(self, name: str, deploy: Deploy):
+    def _deploy_for(self, name: str) -> Deploy:
+        listing = self.list_deploys_uc.find(
+            filter=Deploy(name=name),
+            with_machines=False,
+            with_healthcheck=False,
+        )
+        deploys = [deploy for deploy in (listing.deploys if listing and listing.deploys else [])
+                   if (deploy.name or "").strip() == name and _base_url(deploy)]
+        if not deploys:
+            raise CoreException(message=f"No deploy of {name} with an address to read allgreen/info from",
+                                reason=_NOT_FOUND)
+
+        def rank(deploy: Deploy):
+            return (deploy.env or "").strip().lower() == "prod", _listening(deploy)
+
+        return max(deploys, key=rank)
+
+    def _pull(self, name: str, deploy: Deploy, mode: str) -> dict:
         base = _base_url(deploy)
-        response = self._session.get(f"{base}/paas/files", timeout=20)
+        info = self._read_info(name, base)
+        files = self._copy_files(name, base, mode)
+        applied = self.paas.apply_service_info(name, mode, info)
+        self._logger.info("service info for %s synced (%s): %s", name, mode, files)
+        return {**applied, "files": files}
+
+    def _read_info(self, name: str, base: str) -> dict:
+        try:
+            response = self._session.get(f"{base}/allgreen/info", timeout=20)
+        except Exception as ex:
+            raise CoreException(message=f"{name} did not answer /allgreen/info: {ex}") from ex
+        if response.status_code == 404:
+            raise CoreException(message=f"{name} does not publish allgreen/info.yml", reason=_NOT_FOUND)
         if response.status_code != 200:
-            self._logger.info("skipping %s: /paas/files returned %s", name, response.status_code)
-            return
+            raise CoreException(message=f"{name}: /allgreen/info returned {response.status_code}")
         try:
             payload = response.json()
-        except Exception:
-            self._logger.info("skipping %s: /paas/files response is not json", name)
-            return
-        remote = payload.get("files") if isinstance(payload, dict) else None
-        if not isinstance(remote, list):
-            self._logger.info("skipping %s: no files list", name)
-            return
+        except Exception as ex:
+            raise CoreException(message=f"{name}: /allgreen/info is not JSON") from ex
+        if not isinstance(payload, dict):
+            raise CoreException(message=f"{name}: /allgreen/info is not a JSON object")
+        return payload
 
-        prefix = f"{_PREFIX}/{name}/"
+    def _remote_files(self, base: str) -> tuple[list | None, str | None]:
+        """The /allgreen/files listing, or /paas/files from a service on an older SDK."""
+        for prefix in ("/allgreen/files", "/paas/files"):
+            try:
+                response = self._session.get(f"{base}{prefix}", timeout=20)
+            except Exception:
+                continue
+            if response.status_code != 200:
+                continue
+            try:
+                entries = remote_entries(response.json())
+            except Exception:
+                continue
+            if entries is not None:
+                return entries, prefix
+        return None, None
+
+    def _copy_files(self, name: str, base: str, mode: str) -> dict:
+        summary = {"listed": False, "copied": 0, "unchanged": 0, "failed": 0, "removed": 0}
+        entries, prefix = self._remote_files(base)
+        if entries is None:
+            self._logger.info("files of %s skipped: no file listing", name)
+            return summary
+        summary["listed"] = True
         kept: set[str] = set()
-        for item in remote:
-            rel = item.get("name") if isinstance(item, dict) else None
-            if not isinstance(rel, str):
-                continue
-            rel = rel.strip().replace("\\", "/")
-            if _escapes(rel):
-                continue
+        for rel, sha, title in entries:
             key = _key(name, rel)
             kept.add(key)
-            remote_sha = item.get("sha256")
-            if isinstance(remote_sha, str):
-                current = self.storage.head(key)
-                if current is not None and current.metadata.get("sha256") == remote_sha.strip().lower():
-                    continue
+            if not needs_copy(self.storage.head(key), sha, title):
+                summary["unchanged"] += 1
+                continue
             quoted = "/".join(quote(part) for part in rel.split("/"))
-            file_response = self._session.get(f"{base}/paas/files/{quoted}", timeout=60)
+            try:
+                file_response = self._session.get(f"{base}{prefix}/{quoted}", timeout=60)
+            except Exception:
+                summary["failed"] += 1
+                continue
             if file_response.status_code != 200:
                 self._logger.info("skipping file %s/%s: %s", name, rel, file_response.status_code)
+                summary["failed"] += 1
                 continue
             content_type = mimetypes.guess_type(rel)[0] or "application/octet-stream"
             meta = {}
-            if isinstance(remote_sha, str) and len(remote_sha.strip()) == 64:
-                meta["sha256"] = remote_sha.strip().lower()
+            if sha:
+                meta["sha256"] = sha
+            if title:
+                meta["title"] = encode_title(title)
             self.storage.put(key, file_response.content, content_type, meta)
+            summary["copied"] += 1
 
-        for stored in self.storage.list(prefix):
-            if stored.key not in kept and not stored.key.endswith("/"):
-                self.storage.delete(stored.key)
+        if mode == MODE_HARD:
+            for key in stale_keys(self.storage.list(f"{_PREFIX}/{name}/"), kept):
+                self.storage.delete(key)
+                summary["removed"] += 1
+        return summary

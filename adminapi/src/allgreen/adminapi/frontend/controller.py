@@ -21,7 +21,9 @@ from src.allgreen.adminapi.backend.usecase.quick_access import QuickAccessUseCas
 from src.allgreen.adminapi.backend.usecase.search_deploys import SearchDeploysUseCase
 from src.allgreen.adminapi.backend.usecase.search_services import SearchServicesUseCase
 from src.allgreen.adminapi.backend.usecase.service_health_settings import ServiceHealthSettingsUseCase
+from src.allgreen.adminapi.backend.usecase.service_contacts import ServiceContactsUseCase
 from src.allgreen.adminapi.backend.usecase.service_files import ServiceFilesUseCase
+from src.allgreen.adminapi.backend.usecase.service_info_sync import ServiceInfoSyncUseCase
 from src.allgreen.adminapi.backend.usecase.link_nodes import LinkNodesUseCase
 from src.allgreen.adminapi.backend.usecase.service_links import ServiceLinksUseCase
 from src.allgreen.adminapi.backend.usecase.update_service import UpdateServiceUseCase
@@ -37,6 +39,8 @@ class Controller:
     search_deploys_uc: SearchDeploysUseCase
     service_files_uc: ServiceFilesUseCase
     service_links_uc: ServiceLinksUseCase
+    service_contacts_uc: ServiceContactsUseCase
+    service_info_sync_uc: ServiceInfoSyncUseCase
     link_nodes_uc: LinkNodesUseCase
     execute_deploy_action_uc: ExecuteDeployActionUseCase
     quick_access_uc: QuickAccessUseCase
@@ -100,6 +104,34 @@ class Controller:
 
     async def replace_service_links(self, caller: Caller, body: dict):
         return await self.action_runner.run(self.service_links_uc.replace,
+                                            call={"session": caller.session, "body": body}, unbox_call=True)
+
+    async def list_service_contacts(self, caller: Caller, service: str):
+        return await self.action_runner.run(self.service_contacts_uc.list_contacts,
+                                            call={"session": caller.session, "service": service}, unbox_call=True)
+
+    async def replace_service_contacts(self, caller: Caller, body: dict):
+        return await self.action_runner.run(self.service_contacts_uc.replace_contacts,
+                                            call={"session": caller.session, "body": body}, unbox_call=True)
+
+    async def list_service_workgroups(self, caller: Caller, service: str):
+        return await self.action_runner.run(self.service_contacts_uc.list_workgroups,
+                                            call={"session": caller.session, "service": service}, unbox_call=True)
+
+    async def replace_service_workgroups(self, caller: Caller, body: dict):
+        return await self.action_runner.run(self.service_contacts_uc.replace_workgroups,
+                                            call={"session": caller.session, "body": body}, unbox_call=True)
+
+    async def service_sync_state(self, caller: Caller, service: str):
+        return await self.action_runner.run(self.service_info_sync_uc.sync_state,
+                                            call={"session": caller.session, "service": service}, unbox_call=True)
+
+    async def sync_service_info(self, caller: Caller, body: dict):
+        return await self.action_runner.run(self.service_info_sync_uc.sync,
+                                            call={"session": caller.session, "body": body}, unbox_call=True)
+
+    async def apply_service_info(self, caller: Caller, body: dict):
+        return await self.action_runner.run(self.service_info_sync_uc.apply,
                                             call={"session": caller.session, "body": body}, unbox_call=True)
 
     async def get_user(self, caller: Caller, user_id: int):

@@ -58,9 +58,9 @@ function recordConnectionError(state: ServiceState, err: unknown) {
 /** Timeout for a single HTTP request to any API endpoint */
 const FETCH_TIMEOUT_MS = 120_000
 
-async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Response> {
+async function fetchWithTimeout(url: string, init?: RequestInit, timeoutMs = FETCH_TIMEOUT_MS): Promise<Response> {
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
+    const timer = setTimeout(() => controller.abort(), timeoutMs)
 
     const upstream = init?.signal
     const onUpstreamAbort = () => {
@@ -303,7 +303,7 @@ export function useApiBaseUrl(service: ApiService = 'checklist') {
         persistCustomUrl(service, url)
     }
 
-    async function fetchWithFailover(path: string, init?: RequestInit): Promise<Response> {
+    async function fetchWithFailover(path: string, init?: RequestInit, timeoutMs?: number): Promise<Response> {
         loadPreference(service)
         const n = urls.length
         if (n === 0 && !state.customBaseUrl.value.trim()) throw new Error('API URL list is empty')
@@ -320,7 +320,7 @@ export function useApiBaseUrl(service: ApiService = 'checklist') {
             const url = joinBasePath(base, path)
 
             try {
-                const response = await fetchWithTimeout(url, init)
+                const response = await fetchWithTimeout(url, init, timeoutMs)
                 if (isServerUnavailableHttpStatus(response.status)) {
                     recordConnectionError(
                         state,

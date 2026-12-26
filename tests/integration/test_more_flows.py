@@ -115,16 +115,32 @@ def test_mail_and_telegram_are_readable_and_an_empty_recipient_is_rejected(api):
     assert api.admin("GET", "/settings/telegram") == telegram
 
 
+def _example_get(path: str):
+    try:
+        return requests.get(f"{EXAMPLE}{path}", timeout=8)
+    except requests.RequestException:
+        return None
+
+
 def test_example_materials_and_admin_file_list(api):
     listed = api.admin("GET", "/service/files", params={"service": "example"})
     assert isinstance(listed, list)
-    try:
-        direct = requests.get(f"{EXAMPLE}/paas/files", timeout=8)
-    except requests.RequestException:
-        direct = None
+    direct = _example_get("/paas/files")
     if direct is not None and direct.ok:
         text = direct.text
         assert "overview.txt" in text or "counter.txt" in text
+    # An example image built before the /allgreen endpoints answers 404 here; serviceapi then uses /paas/files.
+    published = _example_get("/allgreen/files")
+    if published is not None and published.status_code == 200:
+        files = published.json().get("files") or []
+        assert any(row.get("name", "").endswith("counter.txt") for row in files)
+        assert all(len(row.get("sha256") or "") == 64 for row in files)
+        first = files[0]["name"]
+        assert _example_get(f"/allgreen/files/{first}").status_code == 200
+        assert _example_get("/allgreen/files/config.yml").status_code == 404
+        info = _example_get("/allgreen/info")
+        assert info is not None and info.status_code == 200
+        assert info.json().get("title") == "Example"
     names = [row.get("name") for row in listed if isinstance(row, dict)]
     download_name = next((name for name in names if name), None)
     if not download_name:
@@ -137,3 +153,60 @@ def test_example_materials_and_admin_file_list(api):
     )
     assert response.status_code == 200
     assert response.content
+
+
+def _restore_synced_at(value) -> None:
+    stamp = "NULL" if not value else "'" + str(value).replace("'", "") + "'::timestamptz"
+    psql(f"UPDATE service SET info_synced_at = {stamp} WHERE name = 'example'")
+
+
+def test_contacts_and_workgroups_round_trip(api, cleanup):
+    contacts = api.admin("GET", "/service/contacts", params={"service": "example"})
+    groups = api.admin("GET", "/service/workgroups", params={"service": "example"})
+    cleanup.add(lambda: api.admin("PUT", "/service/contacts", json={"name": "example", "contacts": contacts}))
+    cleanup.add(lambda: api.admin("PUT", "/service/workgroups", json={"name": "example", "workgroups": groups}))
+
+    saved = api.admin("PUT", "/service/contacts", json={"name": "example", "contacts": [
+        {"name": "Release contact", "description": "On call", "telegram": "@release_contact"},
+    ]})
+    assert saved == [{"name": "Release contact", "description": "On call", "telegram": "release_contact"}]
+    saved_groups = api.admin("PUT", "/service/workgroups", json={"name": "example", "workgroups": [
+        {"title": "Release group", "telegram": "release_group"},
+    ]})
+    assert saved_groups == [{"title": "Release group", "telegram": "release_group"}]
+
+    rows = api.admin("POST", "/service/search", json={"name": "example", "short": False})
+    card = next(row for row in rows if row.get("name") == "example")
+    assert card["contacts"] == saved
+    assert card["workgroups"] == saved_groups
+    assert "info_synced_at" in card
+
+    with pytest.raises(AssertionError, match="name"):
+        api.admin("PUT", "/service/contacts", json={"name": "example", "contacts": [{"telegram": "nobody"}]})
+    assert api.admin("GET", "/service/contacts", params={"service": "example"}) == saved
+
+
+def test_soft_info_apply_keeps_filled_fields_and_adds_items(api, cleanup):
+    state = api.admin("GET", "/service/sync-state", params={"service": "example"})
+    assert state["exists"] is True
+    contacts = api.admin("GET", "/service/contacts", params={"service": "example"})
+    cleanup.add(lambda: _restore_synced_at(state.get("info_synced_at")))
+    cleanup.add(lambda: api.admin("PUT", "/service/contacts", json={"name": "example", "contacts": contacts}))
+    rows = api.admin("POST", "/service/search", json={"name": "example", "short": False})
+    title = next(row for row in rows if row.get("name") == "example")["title"]
+
+    result = api.admin("POST", "/service/info-apply", json={"service": "example", "mode": "soft", "info": {
+        "title": "SHOULD NOT REPLACE",
+        "contacts": [{"name": "Applied contact", "telegram": "applied_contact"}],
+    }})
+    assert result["created"] is False
+    assert "title" not in result["updated"]
+    assert result["info_synced_at"]
+    after = api.admin("GET", "/service/contacts", params={"service": "example"})
+    assert after[:len(contacts)] == contacts
+    assert any(row["name"] == "Applied contact" for row in after)
+    rows = api.admin("POST", "/service/search", json={"name": "example", "short": False})
+    assert next(row for row in rows if row.get("name") == "example")["title"] == title
+
+    with pytest.raises(AssertionError, match="soft or hard"):
+        api.admin("POST", "/service/info-apply", json={"service": "example", "mode": "merge", "info": {}})

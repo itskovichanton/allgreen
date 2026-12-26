@@ -7,11 +7,11 @@ export function useAdminApi() {
         useApiBaseUrl('admin')
     const { sessionToken } = useAuth()
 
-    async function fetchAdmin(path: string, init?: RequestInit): Promise<Response> {
+    async function fetchAdmin(path: string, init?: RequestInit, timeoutMs?: number): Promise<Response> {
         const headers = new Headers(init?.headers)
         const token = sessionToken.value.trim()
         if (token) headers.set('sessionToken', token)
-        return fetchWithFailover(path, { ...init, headers })
+        return fetchWithFailover(path, { ...init, headers }, timeoutMs)
     }
 
     return {

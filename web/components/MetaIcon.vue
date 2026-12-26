@@ -1,6 +1,6 @@
 <script setup lang="ts">
 defineProps<{
-    name: 'doc' | 'layers' | 'user' | 'tag' | 'link' | 'calendar' | 'git' | 'hash' | 'clock' | 'bolt' | 'plug' | 'sentry' | 'gear' | 'server' | 'monitor' | 'activity' | 'play' | 'gauge' | 'restart' | 'stop' | 'mail' | 'phone' | 'telegram' | 'box' | 'database' | 'redis' | 'pencil' | 'check' | 'x' | 'trash' | 'user-plus' | 'user-minus' | 'arrow-left' | 'chevron-right' | 'chevron-down' | 'duty'
+    name: 'doc' | 'layers' | 'user' | 'tag' | 'link' | 'calendar' | 'git' | 'hash' | 'clock' | 'bolt' | 'plug' | 'sentry' | 'gear' | 'server' | 'monitor' | 'activity' | 'play' | 'gauge' | 'restart' | 'stop' | 'mail' | 'phone' | 'telegram' | 'box' | 'database' | 'redis' | 'pencil' | 'check' | 'x' | 'trash' | 'user-plus' | 'user-minus' | 'arrow-left' | 'chevron-right' | 'chevron-down' | 'duty' | 'sync' | 'users'
 }>()
 </script>
 
@@ -97,6 +97,17 @@ defineProps<{
         </template>
         <template v-else-if="name === 'stop'">
             <rect x="6" y="6" width="12" height="12" rx="1"/>
+        </template>
+        <template v-else-if="name === 'sync'">
+            <polyline points="1 4 1 10 7 10"/>
+            <polyline points="23 20 23 14 17 14"/>
+            <path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4l-4.64 4.36A9 9 0 0 1 3.51 15"/>
+        </template>
+        <template v-else-if="name === 'users'">
+            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+            <circle cx="9" cy="7" r="4"/>
+            <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
         </template>
         <template v-else-if="name === 'mail'">
             <path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/>

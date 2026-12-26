@@ -16,8 +16,10 @@ from src.allgreen.adminapi.backend.repo.schema import (
     DictUserStatusM,
     QuickAccessM,
     ServiceGroupM,
+    ServiceContactM,
     ServiceLinkM,
     ServiceM,
+    ServiceWorkgroupM,
     MachineDutyLogM,
     MachineDutyM,
     ServiceDutyM,
@@ -62,6 +64,9 @@ class DBImpl(DB):
             user=self.cfg.user,
             password=self.cfg.password,
         )
+        # A failed statement otherwise leaves this thread's connection aborted,
+        # and the next request, including sign-in, fails until the process restarts.
+        database.autorollback = True
         install_peewee_sql_log(database, self.logger_service)
         _connect(database)
         service_database.init(
@@ -71,12 +76,16 @@ class DBImpl(DB):
             user=self.cfg.user,
             password=self.cfg.password,
         )
+        service_database.autorollback = True
         _connect(service_database)
         database.create_tables([
-            ServiceGroupM, CategoryM, DictUserPermissionM, DictUserStatusM, ServiceM, ServiceLinkM, UserM,
+            ServiceGroupM, CategoryM, DictUserPermissionM, DictUserStatusM, ServiceM, ServiceLinkM,
+            ServiceContactM, ServiceWorkgroupM, UserM,
             UserPermissionM, UserServiceRolesM, AuditMsgM, QuickAccessM, MachineDutyM, MachineDutyLogM,
             ServiceDutyM,
         ], safe=True)
+        # create_tables does not add columns to an existing table. Migration 024 adds it on a stand.
+        database.execute_sql("ALTER TABLE service ADD COLUMN IF NOT EXISTS info_synced_at timestamptz")
 
     @singleton
     def get(self) -> PostgresqlDatabase:

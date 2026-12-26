@@ -137,6 +137,48 @@ class Server:
                 await self.controller.replace_service_links(caller=self.caller(request), body=body),
             )
 
+        @self.fast_api.get("/service/contacts")
+        async def list_service_contacts(request: Request, service: str):
+            return self.presenter.present(
+                await self.controller.list_service_contacts(caller=self.caller(request), service=service),
+            )
+
+        @self.fast_api.put("/service/contacts")
+        async def replace_service_contacts(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.replace_service_contacts(caller=self.caller(request), body=body),
+            )
+
+        @self.fast_api.get("/service/workgroups")
+        async def list_service_workgroups(request: Request, service: str):
+            return self.presenter.present(
+                await self.controller.list_service_workgroups(caller=self.caller(request), service=service),
+            )
+
+        @self.fast_api.put("/service/workgroups")
+        async def replace_service_workgroups(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.replace_service_workgroups(caller=self.caller(request), body=body),
+            )
+
+        @self.fast_api.get("/service/sync-state")
+        async def service_sync_state(request: Request, service: str):
+            return self.presenter.present(
+                await self.controller.service_sync_state(caller=self.caller(request), service=service),
+            )
+
+        @self.fast_api.post("/service/info-sync")
+        async def sync_service_info(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.sync_service_info(caller=self.caller(request), body=body),
+            )
+
+        @self.fast_api.post("/service/info-apply")
+        async def apply_service_info(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.apply_service_info(caller=self.caller(request), body=body),
+            )
+
         @self.fast_api.get("/service/team")
         async def get_service_team(request: Request, service):
             return self.presenter.present(

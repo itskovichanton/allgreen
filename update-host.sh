@@ -96,6 +96,7 @@ add_migration 020_allgreen_admin.sql
 add_migration 021_allgreen_admin.sql
 add_migration 022_allgreen_admin.sql
 add_migration 023_allgreen_admin.sql
+add_migration 024_allgreen_admin.sql
 if grep -q 'EMAIL_URL: consolemail://$' docker-compose.yml; then
   awk '{gsub(/EMAIL_URL: consolemail:\/\//, "EMAIL_URL: ${GLITCHTIP_EMAIL_URL:-consolemail://}")} {print}' \
     docker-compose.yml > docker-compose.yml.new

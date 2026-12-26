@@ -162,6 +162,9 @@ class Service:
     deploy_name: str = None
     team: list[ServiceTeammate] = None
     duty: dict = None
+    info_synced_at: datetime.datetime = None
+    contacts: list[dict] = None
+    workgroups: list[dict] = None
 
 
 

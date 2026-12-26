@@ -61,6 +61,14 @@ class PaaS(Protocol):
     def list_services(self) -> list[PaasService]:
         ...
 
+    def service_sync_state(self, service: str) -> dict:
+        """{exists, info_synced_at} of the catalog row."""
+        ...
+
+    def apply_service_info(self, service: str, mode: str, info: dict) -> dict:
+        """Write the allgreen/info card into the catalog and mark the service synced."""
+        ...
+
 
 @bean(config=("adminapi", _Config, _Config()))
 class PaaSImpl(PaaS):
@@ -132,3 +140,15 @@ class PaaSImpl(PaaS):
         return parse_response(
             self._session.post(timeout=20, url=f"{self.config.url}/service/search", json={"short": True}),
             cl=list[PaasService]) or []
+
+    def service_sync_state(self, service: str) -> dict:
+        result = parse_response(
+            self._session.get(timeout=20, url=f"{self.config.url}/service/sync-state", params={"service": service}))
+        return result if isinstance(result, dict) else {}
+
+    def apply_service_info(self, service: str, mode: str, info: dict) -> dict:
+        # A new catalog row looks up the deploy category through serviceapi, which can be slow.
+        result = parse_response(
+            self._session.post(timeout=180, url=f"{self.config.url}/service/info-apply",
+                               json={"service": service, "mode": mode, "info": info or {}}))
+        return result if isinstance(result, dict) else {}

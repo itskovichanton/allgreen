@@ -42,6 +42,8 @@ export type ServiceDetail = {
     serviceId: number | null
     healthcheckEnabled: boolean
     duty: ServiceDutyInfo | null
+    /** When the card was last pulled from the service's allgreen/info.yml. Empty — never. */
+    infoSyncedAt: string
 }
 
 export type { DutyRole }
@@ -64,12 +66,28 @@ export type ServiceDutyInfo = {
 export type ServiceFile = {
     name: string
     size: number
+    title: string
 }
 
 export type ServiceLink = {
     title: string
     url: string
 }
+
+/** Someone to ask about the service. Not an Allgreen account. */
+export type ServiceContact = {
+    name: string
+    description: string
+    telegram: string
+}
+
+/** A chat where the service is discussed. */
+export type ServiceWorkgroup = {
+    title: string
+    telegram: string
+}
+
+export type InfoSyncMode = 'soft' | 'hard'
 
 export type TeamMemberCard = {
     userId: number | null
@@ -185,9 +203,35 @@ function parseFiles(value: unknown): ServiceFile[] {
         if (!name || name.startsWith('/') || name.split('/').some((part) => !part || part === '.' || part === '..')) continue
         const sizeRaw = (item as Record<string, unknown>).size
         const size = typeof sizeRaw === 'number' && Number.isFinite(sizeRaw) ? sizeRaw : 0
-        files.push({ name, size })
+        files.push({ name, size, title: text((item as Record<string, unknown>).title) })
     }
     return files
+}
+
+function parseContacts(value: unknown): ServiceContact[] {
+    if (!Array.isArray(value)) return []
+    const contacts: ServiceContact[] = []
+    for (const item of value) {
+        if (!item || typeof item !== 'object') continue
+        const record = item as Record<string, unknown>
+        const name = text(record.name)
+        if (!name) continue
+        contacts.push({ name, description: text(record.description), telegram: text(record.telegram) })
+    }
+    return contacts
+}
+
+function parseWorkgroups(value: unknown): ServiceWorkgroup[] {
+    if (!Array.isArray(value)) return []
+    const workgroups: ServiceWorkgroup[] = []
+    for (const item of value) {
+        if (!item || typeof item !== 'object') continue
+        const record = item as Record<string, unknown>
+        const title = text(record.title)
+        if (!title) continue
+        workgroups.push({ title, telegram: text(record.telegram) })
+    }
+    return workgroups
 }
 
 function asService(value: unknown): DeployService | null {
@@ -246,6 +290,7 @@ function buildDetail(name: string, deploy: DeployInfo | null, service: DeploySer
         serviceId: asId(merged?.id) ?? asId(deploy?.service?.id) ?? asId(service?.id),
         healthcheckEnabled: deploy ? deploy.healthcheck_enabled !== false : true,
         duty: parseDuty(service?.duty ?? merged?.duty),
+        infoSyncedAt: text(merged?.info_synced_at),
     }
 }
 
@@ -289,6 +334,7 @@ function detailFromCard(card: ServiceCardModel): ServiceDetail {
         serviceId: null,
         healthcheckEnabled: card.healthcheckEnabled !== false,
         duty: null,
+        infoSyncedAt: '',
     }
 }
 
@@ -317,7 +363,10 @@ export function useServiceDetail(serviceName: Ref<string>, machine: Ref<string>)
     const detail = ref<ServiceDetail | null>(null)
     const files = ref<ServiceFile[]>([])
     const links = ref<ServiceLink[]>([])
+    const contacts = ref<ServiceContact[]>([])
+    const workgroups = ref<ServiceWorkgroup[]>([])
     const downloading = ref<string | null>(null)
+    const syncing = ref<InfoSyncMode | null>(null)
     const isLoading = ref(false)
     const isRefreshing = ref(false)
     const hasLoadError = ref(false)
@@ -371,6 +420,8 @@ export function useServiceDetail(serviceName: Ref<string>, machine: Ref<string>)
             detail.value = null
             files.value = []
             links.value = []
+            contacts.value = []
+            workgroups.value = []
             notFound.value = true
             isLoading.value = false
             isRefreshing.value = false
@@ -380,6 +431,8 @@ export function useServiceDetail(serviceName: Ref<string>, machine: Ref<string>)
         if (!sameDeploy(detail.value, name, host)) {
             files.value = []
             links.value = []
+            contacts.value = []
+            workgroups.value = []
         }
         const silent = Boolean(detail.value)
         isRefreshing.value = silent
@@ -388,10 +441,12 @@ export function useServiceDetail(serviceName: Ref<string>, machine: Ref<string>)
             hasLoadError.value = false
             notFound.value = false
         }
+        const deployFilter: Record<string, unknown> = { name }
+        if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) deployFilter.machine = { ip: host }
         const deployTask = fetchAdmin('/deploy/search', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ filter: { name } }),
+            body: JSON.stringify({ filter: deployFilter }),
         })
         const serviceTask = fetchAdmin('/service/search', {
             method: 'POST',
@@ -424,6 +479,8 @@ export function useServiceDetail(serviceName: Ref<string>, machine: Ref<string>)
                 if (seq !== requestSeq) return
                 const serviceJson = await readJson(serviceResponse)
                 service = pickService(serviceJson?.result ?? serviceJson, name)
+                contacts.value = parseContacts(service?.contacts)
+                workgroups.value = parseWorkgroups(service?.workgroups)
                 if (service) {
                     const next = buildDetail(name, null, service)
                     const prev = detail.value
@@ -471,6 +528,8 @@ export function useServiceDetail(serviceName: Ref<string>, machine: Ref<string>)
                 detail.value = null
                 files.value = []
                 links.value = []
+                contacts.value = []
+                workgroups.value = []
                 notFound.value = true
                 detailByName.delete(detailKey(name, host))
                 return
@@ -634,6 +693,72 @@ export function useServiceDetail(serviceName: Ref<string>, machine: Ref<string>)
         await load()
     }
 
+    function rejectDraft(message: string): never {
+        showServerError(message)
+        const handled = new Error(message)
+        handled.name = 'HandledApiError'
+        throw handled
+    }
+
+    async function saveContacts(items: ServiceContact[]) {
+        const name = serviceName.value.trim()
+        if (!name) return
+        const rows = items.map((item) => ({
+            name: item.name.trim(),
+            description: item.description.trim(),
+            telegram: item.telegram.trim().replace(/^@+/, ''),
+        })).filter((item) => item.name || item.description || item.telegram)
+        if (rows.some((item) => !item.name)) rejectDraft('Each contact needs a name')
+        const response = await fetchAdmin('/service/contacts', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, contacts: rows }),
+        })
+        const json = await readJson(response)
+        contacts.value = parseContacts(json?.result ?? json)
+    }
+
+    async function saveWorkgroups(items: ServiceWorkgroup[]) {
+        const name = serviceName.value.trim()
+        if (!name) return
+        const rows = items.map((item) => ({
+            title: item.title.trim(),
+            telegram: item.telegram.trim(),
+        })).filter((item) => item.title || item.telegram)
+        if (rows.some((item) => !item.title)) rejectDraft('Each workgroup needs a title')
+        const response = await fetchAdmin('/service/workgroups', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, workgroups: rows }),
+        })
+        const json = await readJson(response)
+        workgroups.value = parseWorkgroups(json?.result ?? json)
+    }
+
+    /** serviceapi pulls allgreen/info.yml and the files from the deploy, then the card is reloaded. */
+    async function syncInfo(mode: InfoSyncMode): Promise<Record<string, unknown> | null> {
+        const name = serviceName.value.trim()
+        if (!name || syncing.value) return null
+        syncing.value = mode
+        try {
+            const response = await fetchAdmin('/service/info-sync', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ service: name, mode }),
+            }, 600_000)
+            const json = await readJson(response)
+            await load()
+            const result = json?.result ?? json
+            return result && typeof result === 'object' ? result as Record<string, unknown> : {}
+        } catch (e) {
+            if (e instanceof Error && (e.message === 'access-denied' || e.name === 'HandledApiError')) return null
+            showRequestFailed('Failed to sync service info', e)
+            return null
+        } finally {
+            syncing.value = null
+        }
+    }
+
     async function setHealthcheck(enabled: boolean) {
         const current = detail.value
         const unit = current?.systemdName.trim() ?? ''
@@ -658,5 +783,5 @@ export function useServiceDetail(serviceName: Ref<string>, machine: Ref<string>)
         rememberServiceHealth(unit, enabled, current.machine)
     }
 
-    return { detail, files, links, downloading, isLoading, isRefreshing, hasLoadError, notFound, pendingAction, load, runAction, downloadFile, saveInfo, saveLinks, setHealthcheck, ensureCatalog }
+    return { detail, files, links, contacts, workgroups, downloading, syncing, isLoading, isRefreshing, hasLoadError, notFound, pendingAction, load, runAction, downloadFile, saveInfo, saveLinks, saveContacts, saveWorkgroups, syncInfo, setHealthcheck, ensureCatalog }
 }

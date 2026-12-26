@@ -32,6 +32,25 @@ class UpdateServiceUseCase(Protocol):
     def update(self, session: Session, body: dict) -> Service:
         ...
 
+    def category_for(self, name: str) -> str:
+        """Category code from the machine the deploy runs on. Unknown — ex."""
+        ...
+
+    def create_row(self, session: Session, name: str, title: str, description: str, repo_url: str,
+                   longread: str, tags: list[str], category: str = None) -> ServiceM:
+        """New catalog row in group Services. Raises IntegrityError on a used title or repository URL."""
+        ...
+
+
+def conflict_field(error: IntegrityError) -> str | None:
+    """title or repo_url, whichever unique index refused the row."""
+    detail = str(getattr(error, "orig", error))
+    if "servicem_title" in detail or "(title)" in detail:
+        return "title"
+    if "repo_url" in detail or "gitlab_url" in detail:
+        return "repo_url"
+    return None
+
 
 def _text(value, limit: int) -> str:
     text = str(value or "").replace("\r\n", "\n").strip()
@@ -56,11 +75,11 @@ def _tags(value) -> list[str]:
     return tags
 
 
-def _conflict_message(error: IntegrityError) -> str:
-    detail = str(getattr(error, "orig", error))
-    if "servicem_title" in detail or "(title)" in detail:
+def conflict_message(error: IntegrityError) -> str:
+    field = conflict_field(error)
+    if field == "title":
         return "Title is already used by another service"
-    if "repo_url" in detail or "gitlab_url" in detail:
+    if field == "repo_url":
         return "Repository URL is already used by another service"
     return "Title or repository URL is already used by another service"
 
@@ -106,11 +125,11 @@ class UpdateServiceUseCaseImpl(UpdateServiceUseCase):
                     tags=tags,
                 ).where(ServiceM.name == name).execute()
             else:
-                self._create(session=session, name=name, title=title, description=description,
-                             repo_url=repo_url, longread=longread, tags=tags)
+                self.create_row(session=session, name=name, title=title, description=description,
+                                repo_url=repo_url, longread=longread, tags=tags)
         except IntegrityError as error:
             database.rollback()
-            raise CoreException(message=_conflict_message(error))
+            raise CoreException(message=conflict_message(error))
         clear_singleton_cache(None)
         services = self.service_repo.search_services(SearchServiceQuery(name=name, short=False)) or []
         if not services:
@@ -118,9 +137,12 @@ class UpdateServiceUseCaseImpl(UpdateServiceUseCase):
                                 reason=ERR_REASON_SERVER_RESPONDED_WITH_ERROR_NOT_FOUND)
         return services[0]
 
-    def _create(self, session: Session, name: str, title: str, description: str, repo_url: str,
-                longread: str, tags: list[str]):
-        category = self._ensure_category(self._category_from_deploy(name))
+    def category_for(self, name: str) -> str:
+        return self._category_from_deploy(name)
+
+    def create_row(self, session: Session, name: str, title: str, description: str, repo_url: str,
+                   longread: str, tags: list[str], category: str = None) -> ServiceM:
+        category = self._ensure_category(category or self._category_from_deploy(name))
         group = self._ensure_group(_DEFAULT_GROUP)
         created = ServiceM.create(
             name=name,
@@ -147,6 +169,7 @@ class UpdateServiceUseCaseImpl(UpdateServiceUseCase):
             if not exists:
                 UserServiceRolesM.create(service_id=created.id, user_id=user_id, user_role="admin")
         self.service_duty_uc.ensure_singleton(created.id)
+        return created
 
     def _category_from_deploy(self, name: str) -> str:
         try:

@@ -51,6 +51,9 @@ class DBImpl(DB):
             user=self.cfg.user,
             password=self.cfg.password,
         )
+        # A failed statement otherwise leaves this thread's connection aborted,
+        # and the next query on that thread fails until the process restarts.
+        database.autorollback = True
         install_peewee_sql_log(database, self.logger_service)
         _connect(database)
         database.create_tables(

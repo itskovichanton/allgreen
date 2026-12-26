@@ -72,6 +72,7 @@ class ServiceM(BaseModel):
     name = CharField(unique=True)
     tags = ArrayField(CharField, null=True)
     title = CharField(unique=True)
+    info_synced_at = DateTimeField(null=True)
 
     @staticmethod
     def get_short_fields():
@@ -92,6 +93,35 @@ class ServiceLinkM(BaseModel):
 
     class Meta:
         table_name = 'service_link'
+        indexes = (
+            (('service', 'position'), False),
+        )
+
+
+class ServiceContactM(BaseModel):
+    id = BigAutoField()
+    service = ForeignKeyField(column_name='service_id', field='id', model=ServiceM, on_delete='CASCADE')
+    name = CharField(max_length=200)
+    description = CharField(max_length=2000, null=True)
+    telegram = CharField(max_length=200, null=True)
+    position = IntegerField(default=0)
+
+    class Meta:
+        table_name = 'service_contact'
+        indexes = (
+            (('service', 'position'), False),
+        )
+
+
+class ServiceWorkgroupM(BaseModel):
+    id = BigAutoField()
+    service = ForeignKeyField(column_name='service_id', field='id', model=ServiceM, on_delete='CASCADE')
+    title = CharField(max_length=200)
+    telegram = CharField(max_length=200, null=True)
+    position = IntegerField(default=0)
+
+    class Meta:
+        table_name = 'service_workgroup'
         indexes = (
             (('service', 'position'), False),
         )

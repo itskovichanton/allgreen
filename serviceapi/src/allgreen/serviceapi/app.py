@@ -12,7 +12,7 @@ from src.allgreen.serviceapi.backend.usecase.alerts import Alerts
 from src.allgreen.serviceapi.backend.usecase.deploy_action_recorder import DeployActionRecorder
 from src.allgreen.serviceapi.backend.usecase.deploy_reanimator import DeployReanimatorUseCase
 from src.allgreen.serviceapi.backend.usecase.healthcheck import HealthcheckUseCase
-from src.allgreen.serviceapi.backend.usecase.service_materials import ServiceMaterialsSyncImpl
+from src.allgreen.serviceapi.backend.usecase.service_materials import ServiceInfoSync
 from src.allgreen.serviceapi.frontend.server import Server
 
 
@@ -27,7 +27,7 @@ class ServiceApiApp(Application):
     server: Server
     db: DB
     healthcheck: HealthcheckUseCase
-    service_materials: ServiceMaterialsSyncImpl
+    service_info_sync: ServiceInfoSync
     deploy_reanimator_uc: DeployReanimatorUseCase
     deploy_action_recorder: DeployActionRecorder
     alerts: Alerts

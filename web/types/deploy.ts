@@ -47,6 +47,9 @@ export type DeployService = {
     tags?: string[]
     created_at?: string
     longread?: string
+    info_synced_at?: string | null
+    contacts?: { name?: string; description?: string | null; telegram?: string | null }[] | null
+    workgroups?: { title?: string; telegram?: string | null }[] | null
     team?: ServiceTeamMember[] | null
     duty?: {
         user_id?: number | null

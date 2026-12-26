@@ -110,6 +110,13 @@ def test_service_page_shows_files_and_cancel_keeps_the_title(signed_in):
     after = article(client.admin("POST", "/service/search", json={"name": "example", "short": False}))
     assert after == before
 
+    wait(driver).until(EC.element_to_be_clickable((By.CSS_SELECTOR, ".toolbar-actions .sync-btn"))).click()
+    dialog = wait(driver).until(EC.visibility_of_element_located((By.CSS_SELECTOR, ".sync-modal")))
+    assert "Soft sync" in dialog.text and "Hard sync" in dialog.text
+    dialog.find_element(By.XPATH, ".//button[normalize-space()='Cancel']").click()
+    wait(driver).until(lambda d: not d.find_elements(By.CSS_SELECTOR, ".sync-modal"))
+    assert article(client.admin("POST", "/service/search", json={"name": "example", "short": False})) == before
+
 
 def test_appearance_persists_and_the_sign_in_page_keeps_its_decor(signed_in):
     driver, _client = signed_in

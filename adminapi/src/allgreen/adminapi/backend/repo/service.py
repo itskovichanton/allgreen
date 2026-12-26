@@ -8,7 +8,7 @@ from src.mybootstrap_ioc_itskovichanton.ioc import bean
 from src.allgreen.adminapi.backend.entity.common import SearchServiceQuery, ServiceTeammate, Service
 from src.allgreen.adminapi.backend.repo.db import DB
 from src.allgreen.adminapi.backend.repo.schema import UserM, ServiceM, CategoryM, ServiceGroupM, \
-    UserServiceRolesM
+    UserServiceRolesM, ServiceContactM, ServiceWorkgroupM
 
 
 def _user_field(account, name: str):
@@ -69,7 +69,29 @@ class ServiceRepoImpl(ServiceRepo):
             else:
                 service.team = []
 
+        if not (q and q.short):
+            self._attach_contacts(service_dict)
         return r
+
+    @staticmethod
+    def _attach_contacts(services: dict):
+        for service in services.values():
+            service.contacts = []
+            service.workgroups = []
+        ids = list(services.keys())
+        contacts = (ServiceContactM
+                    .select()
+                    .where(ServiceContactM.service << ids)
+                    .order_by(ServiceContactM.position, ServiceContactM.id))
+        for row in contacts:
+            services[row.service_id].contacts.append(
+                {"name": row.name, "description": row.description, "telegram": row.telegram})
+        workgroups = (ServiceWorkgroupM
+                      .select()
+                      .where(ServiceWorkgroupM.service << ids)
+                      .order_by(ServiceWorkgroupM.position, ServiceWorkgroupM.id))
+        for row in workgroups:
+            services[row.service_id].workgroups.append({"title": row.title, "telegram": row.telegram})
 
     @to_real_entity
     def _get_teams(self, service_ids):
