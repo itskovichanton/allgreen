@@ -2,7 +2,8 @@
 
 Every 20 minutes the walk takes a prod service that was never synced, copies its files into S3,
 and posts the card to adminapi in soft mode. After that only the sync button on the service page
-pulls it again, in soft or hard mode.
+pulls it again, in soft or hard mode. Every walk also copies the machine team onto a service
+whose own team is empty.
 """
 
 import mimetypes
@@ -38,7 +39,7 @@ MODE_HARD = "hard"
 class ServiceInfoSync(Protocol):
 
     def sync_once(self) -> None:
-        """One walk over prod deploys. Services already synced are skipped."""
+        """One walk over prod deploys. Info is pulled only when the card was never synced."""
         ...
 
     def sync_one(self, service: str, mode: str) -> dict:
@@ -89,6 +90,19 @@ def encode_title(title) -> str:
     """S3 metadata is ASCII, so a title is stored percent-encoded."""
     text = str(title or "").strip()
     return quote(text, safe="") if text else ""
+
+
+def machine_ip(deploy: Deploy) -> str:
+    machine = getattr(deploy, "machine", None)
+    if isinstance(machine, str):
+        return machine.strip()
+    return str(getattr(machine, "ip", None) or "").strip()
+
+
+def is_prod_deploy(deploy: Deploy) -> bool:
+    """A deploy with no environment stays with production, which is the default view."""
+    env = (getattr(deploy, "env", None) or "").strip().lower()
+    return env in ("", "prod")
 
 
 def pick_deploys(deploys: list[Deploy]) -> dict[str, Deploy]:
@@ -196,19 +210,27 @@ class ServiceInfoSyncImpl(ServiceInfoSync):
         self._last_error = None
 
     def _walk(self):
+        # Machine.env is empty on some hosts, so list every checked machine and keep prod deploys.
         listing = self.list_deploys_uc.find(
-            filter=Deploy(env="prod"),
+            filter=Deploy(),
             with_machines=False,
             with_healthcheck=False,
         )
-        deploys = listing.deploys if listing and listing.deploys else []
+        deploys = [deploy for deploy in (listing.deploys if listing and listing.deploys else [])
+                   if is_prod_deploy(deploy)]
         for name, deploy in pick_deploys(deploys).items():
             try:
                 state = self.paas.service_sync_state(name)
-                if state.get("info_synced_at"):
-                    continue
-                with self._lock:
-                    self._pull(name, deploy, MODE_SOFT)
+                if not state.get("info_synced_at"):
+                    try:
+                        with self._lock:
+                            self._pull(name, deploy, MODE_SOFT)
+                    except (Exception, CoreException) as ex:
+                        self._logger.info("service info for %s skipped: %s", name, ex)
+                filled = self.paas.fill_empty_service_team(name, machine_ip(deploy))
+                if filled.get("copied"):
+                    self._logger.info("service team for %s copied from %s: %s",
+                                      name, machine_ip(deploy), filled.get("copied"))
             except (Exception, CoreException) as ex:
                 self._logger.info("service info for %s skipped: %s", name, ex)
 
@@ -233,7 +255,7 @@ class ServiceInfoSyncImpl(ServiceInfoSync):
         base = _base_url(deploy)
         info = self._read_info(name, base)
         files = self._copy_files(name, base, mode)
-        applied = self.paas.apply_service_info(name, mode, info)
+        applied = self.paas.apply_service_info(name, mode, info, machine_ip(deploy))
         self._logger.info("service info for %s synced (%s): %s", name, mode, files)
         return {**applied, "files": files}
 

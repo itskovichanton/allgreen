@@ -40,6 +40,8 @@ needs_copy = _materials.needs_copy
 pick_deploys = _materials.pick_deploys
 remote_entries = _materials.remote_entries
 stale_keys = _materials.stale_keys
+is_prod_deploy = _materials.is_prod_deploy
+machine_ip = _materials.machine_ip
 
 SHA = "a" * 64
 
@@ -71,6 +73,44 @@ def test_remote_entries_reject_escaping_paths():
 def test_stale_keys_are_the_stored_keys_the_service_no_longer_lists():
     stored = [StoredObject(key=key, size=0, metadata={}) for key in ("p/a", "p/b", "p/dir/")]
     assert stale_keys(stored, {"p/a"}) == ["p/b"]
+
+
+@pytest.mark.unit
+def test_prod_walk_keeps_a_deploy_with_no_environment():
+    assert is_prod_deploy(Deploy(name="arsenal", env="prod"))
+    assert is_prod_deploy(Deploy(name="arsenal", env=""))
+    assert not is_prod_deploy(Deploy(name="helper", env="dev"))
+    assert machine_ip(Deploy(name="arsenal", machine="192.168.200.56")) == "192.168.200.56"
+
+
+@pytest.mark.unit
+def test_the_walk_fills_an_empty_team_even_when_the_card_was_already_synced():
+    from src.allgreen.serviceapi.backend.entity.common import Machine
+
+    pulled = []
+    filled = []
+
+    class _Listing:
+        deploys = [
+            Deploy(name="arsenal", env="prod", internal_url="http://192.168.200.56:5083",
+                   port_status="LISTEN", machine=Machine(ip="192.168.200.56")),
+            Deploy(name="helper", env="dev", internal_url="http://10.0.0.2:1",
+                   port_status="LISTEN", machine=Machine(ip="10.0.0.2")),
+        ]
+
+    sync = ServiceInfoSyncImpl.__new__(ServiceInfoSyncImpl)
+    sync._lock = __import__("threading").Lock()
+    sync._logger = SimpleNamespace(info=lambda *args, **kwargs: None)
+    sync.list_deploys_uc = SimpleNamespace(find=lambda **kwargs: _Listing())
+    sync.paas = SimpleNamespace(
+        service_sync_state=lambda name: {"exists": True, "info_synced_at": "2026-12-26T00:00:00+00:00"},
+        fill_empty_service_team=lambda name, ip: filled.append((name, ip)) or {"copied": 2},
+    )
+    sync._pull = lambda name, deploy, mode: pulled.append(name)
+
+    sync._walk()
+    assert pulled == []
+    assert filled == [("arsenal", "192.168.200.56")]
 
 
 @pytest.mark.unit

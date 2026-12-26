@@ -4,6 +4,7 @@ from src.mybootstrap_mvc_itskovichanton.exceptions import CoreException
 from src.allgreen.adminapi.backend.usecase.service_info_rules import MODE_HARD, MODE_SOFT, clean_info, \
     contact_key, is_blank, link_key, merge_items, parse_mode, scalar_updates, strict_items, contact_item, \
     workgroup_key
+from src.allgreen.adminapi.backend.usecase.service_info_sync import rows_for_empty_team
 
 CARD = {
     "title": "example",
@@ -120,3 +121,16 @@ def test_mode_is_soft_or_hard(value):
     with pytest.raises(CoreException):
         parse_mode(value)
     assert parse_mode(" Hard ") == MODE_HARD
+
+
+@pytest.mark.unit
+def test_an_empty_service_team_copies_every_machine_member_and_role():
+    machine = [
+        {"user_id": 2, "user_role": "admin"},
+        {"user_id": 41, "user_role": "developer"},
+        {"user_id": 41, "user_role": "developer"},
+        {"user_id": 0, "user_role": "admin"},
+        {"user_id": 9, "user_role": "  "},
+    ]
+    assert rows_for_empty_team(False, machine) == [(2, "admin"), (41, "developer")]
+    assert rows_for_empty_team(True, machine) == []

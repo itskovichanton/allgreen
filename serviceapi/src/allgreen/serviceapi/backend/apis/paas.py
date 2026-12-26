@@ -65,8 +65,12 @@ class PaaS(Protocol):
         """{exists, info_synced_at} of the catalog row."""
         ...
 
-    def apply_service_info(self, service: str, mode: str, info: dict) -> dict:
+    def apply_service_info(self, service: str, mode: str, info: dict, machine: str = None) -> dict:
         """Write the allgreen/info card into the catalog and mark the service synced."""
+        ...
+
+    def fill_empty_service_team(self, service: str, machine: str) -> dict:
+        """Copy the machine team onto the service when the service team is empty."""
         ...
 
 
@@ -146,9 +150,16 @@ class PaaSImpl(PaaS):
             self._session.get(timeout=20, url=f"{self.config.url}/service/sync-state", params={"service": service}))
         return result if isinstance(result, dict) else {}
 
-    def apply_service_info(self, service: str, mode: str, info: dict) -> dict:
+    def apply_service_info(self, service: str, mode: str, info: dict, machine: str = None) -> dict:
         # A new catalog row looks up the deploy category through serviceapi, which can be slow.
         result = parse_response(
             self._session.post(timeout=180, url=f"{self.config.url}/service/info-apply",
-                               json={"service": service, "mode": mode, "info": info or {}}))
+                               json={"service": service, "mode": mode, "info": info or {},
+                                     "machine": machine or ""}))
+        return result if isinstance(result, dict) else {}
+
+    def fill_empty_service_team(self, service: str, machine: str) -> dict:
+        result = parse_response(
+            self._session.post(timeout=20, url=f"{self.config.url}/service/team-fill",
+                               json={"service": service, "machine": machine or ""}))
         return result if isinstance(result, dict) else {}

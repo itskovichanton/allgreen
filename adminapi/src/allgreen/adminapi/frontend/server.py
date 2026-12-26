@@ -179,6 +179,12 @@ class Server:
                 await self.controller.apply_service_info(caller=self.caller(request), body=body),
             )
 
+        @self.fast_api.post("/service/team-fill")
+        async def fill_empty_service_team(request: Request, body: dict = Body(...)):
+            return self.presenter.present(
+                await self.controller.fill_empty_service_team(caller=self.caller(request), body=body),
+            )
+
         @self.fast_api.get("/service/team")
         async def get_service_team(request: Request, service):
             return self.presenter.present(

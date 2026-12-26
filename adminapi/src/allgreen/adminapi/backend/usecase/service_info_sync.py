@@ -15,11 +15,12 @@ from src.mybootstrap_pyauth_itskovichanton.entities import Session
 from src.mybootstrap_pyauth_itskovichanton.frontend.controller import GetUserAction
 
 from src.allgreen.adminapi.backend.apis.service_api import ServiceApi
-from src.allgreen.adminapi.backend.entity.common import CATALOG_READ_PERMISSIONS, USER_PERMISSION_SERVICE_EDIT
-from src.allgreen.adminapi.backend.repo.schema import ServiceM, database
+from src.allgreen.adminapi.backend.entity.common import CATALOG_READ_PERMISSIONS, USER_PERMISSION_SERVICE_EDIT, Deploy
+from src.allgreen.adminapi.backend.repo.schema import ServiceM, UserMachineRolesM, UserServiceRolesM, database
 from src.allgreen.adminapi.backend.usecase.check_account_permission import CheckAccountPermissionUseCase
 from src.allgreen.adminapi.backend.usecase.service_contacts import contact_rows, link_rows, workgroup_rows, \
     write_contacts, write_links, write_workgroups
+from src.allgreen.adminapi.backend.usecase.service_duty import ServiceDutyUseCase
 from src.allgreen.adminapi.backend.usecase.service_info_rules import SCALAR_FIELDS, clean_info, contact_key, \
     link_key, merge_items, parse_mode, scalar_updates, workgroup_key
 from src.allgreen.adminapi.backend.usecase.service_links import _service_name
@@ -40,6 +41,9 @@ class ServiceInfoSyncUseCase(Protocol):
     def apply(self, session: Session, body: dict) -> dict:
         ...
 
+    def fill_empty_team(self, session: Session, body: dict) -> dict:
+        ...
+
 
 def _iso(value) -> str | None:
     return value.isoformat() if isinstance(value, datetime) else None
@@ -52,12 +56,48 @@ def _required_name(value) -> str:
     return name
 
 
+def machine_ip(value) -> str:
+    if isinstance(value, dict):
+        value = value.get("ip")
+    text = str(value or "").strip()
+    return text
+
+
+def rows_for_empty_team(has_members: bool, machine_rows) -> list[tuple[int, str]]:
+    """Copy the machine team only when the service team has nobody on it."""
+    if has_members:
+        return []
+    copied = []
+    seen = set()
+    for item in machine_rows or []:
+        if isinstance(item, dict):
+            user_id = item.get("user_id")
+            role = item.get("user_role")
+        else:
+            user_id = getattr(item, "user_id", None)
+            role = getattr(item, "user_role", None)
+        try:
+            user_id = int(user_id)
+        except (TypeError, ValueError):
+            continue
+        role = str(role or "").strip()
+        if user_id <= 0 or not role:
+            continue
+        key = (user_id, role)
+        if key in seen:
+            continue
+        seen.add(key)
+        copied.append(key)
+    return copied
+
+
 @bean
 class ServiceInfoSyncUseCaseImpl(ServiceInfoSyncUseCase):
     check_permissions_uc: CheckAccountPermissionUseCase
     get_user_action: GetUserAction
     update_service_uc: UpdateServiceUseCase
     service_api: ServiceApi
+    service_duty_uc: ServiceDutyUseCase
 
     def sync_state(self, session: Session, service: str) -> dict:
         session = self.get_user_action.run(session)
@@ -111,6 +151,7 @@ class ServiceInfoSyncUseCaseImpl(ServiceInfoSyncUseCase):
                 }
             synced_at = datetime.now(timezone.utc)
             ServiceM.update(info_synced_at=synced_at).where(ServiceM.id == row.id).execute()
+        team = self._copy_machine_team(row.id, self._machine_for(name, (body or {}).get("machine")))
         clear_singleton_cache(None)
         return {
             "service": name,
@@ -119,8 +160,21 @@ class ServiceInfoSyncUseCaseImpl(ServiceInfoSyncUseCase):
             "updated": updated,
             "skipped": skipped,
             "info_synced_at": synced_at.isoformat(),
+            "team": team,
             **lists,
         }
+
+    def fill_empty_team(self, session: Session, body: dict) -> dict:
+        session = self.get_user_action.run(session)
+        self.check_permissions_uc.check_permission(session, USER_PERMISSION_SERVICE_EDIT)
+        name = _required_name((body or {}).get("service"))
+        row = ServiceM.select(ServiceM.id).where(ServiceM.name == name).first()
+        if row is None:
+            return {"service": name, "copied": 0, "skipped": "no card"}
+        team = self._copy_machine_team(row.id, self._machine_for(name, (body or {}).get("machine")))
+        if team.get("copied"):
+            clear_singleton_cache(None)
+        return {"service": name, **team}
 
     def _create(self, session: Session, name: str, info: dict) -> tuple[ServiceM, list[str]]:
         """Title falls back to the service name and the repository to deploy://name when taken."""
@@ -153,6 +207,39 @@ class ServiceInfoSyncUseCaseImpl(ServiceInfoSyncUseCase):
                     raise CoreException(message=conflict_message(error))
                 if field not in skipped:
                     skipped.append(field)
+
+    def _machine_for(self, name: str, given) -> str:
+        ip = machine_ip(given)
+        if ip:
+            return ip
+        try:
+            listing = self.service_api.search_deploys(Deploy(name=name), with_machines=False)
+        except BaseException:
+            return ""
+        for deploy in getattr(listing, "deploys", None) or []:
+            if (getattr(deploy, "name", None) or "").strip() != name:
+                continue
+            found = machine_ip(getattr(deploy, "machine", None))
+            if found:
+                return found
+        return ""
+
+    def _copy_machine_team(self, service_id: int, ip: str) -> dict:
+        has_members = UserServiceRolesM.select().where(UserServiceRolesM.service_id == service_id).exists()
+        if has_members:
+            return {"copied": 0, "skipped": "team not empty"}
+        if not ip:
+            return {"copied": 0, "skipped": "no machine"}
+        machine_rows = list(UserMachineRolesM.select().where(UserMachineRolesM.ip == ip))
+        copied = rows_for_empty_team(False, machine_rows)
+        if not copied:
+            return {"copied": 0, "skipped": "machine team empty"}
+        UserServiceRolesM.insert_many([
+            {"service_id": service_id, "user_id": user_id, "user_role": role}
+            for user_id, role in copied
+        ]).execute()
+        self.service_duty_uc.ensure_singleton(service_id)
+        return {"copied": len(copied), "machine": ip}
 
     @staticmethod
     def _update(service_id: int, updates: dict) -> list[str]:

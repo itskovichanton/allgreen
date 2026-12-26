@@ -134,6 +134,10 @@ class Controller:
         return await self.action_runner.run(self.service_info_sync_uc.apply,
                                             call={"session": caller.session, "body": body}, unbox_call=True)
 
+    async def fill_empty_service_team(self, caller: Caller, body: dict):
+        return await self.action_runner.run(self.service_info_sync_uc.fill_empty_team,
+                                            call={"session": caller.session, "body": body}, unbox_call=True)
+
     async def get_user(self, caller: Caller, user_id: int):
         return await self.action_runner.run(self.get_user_uc.get,
                                             call={"session": caller.session, "user_id": user_id}, unbox_call=True)
